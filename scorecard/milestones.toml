@@ -1,0 +1,14 @@
+schema_version = 1
+last_updated = "2026-12-06"
+audit_wave = "wave-4-complete"
+
+[[item]]
+id = "WAVE-4"
+title = "Wave 4 Full-Repo Audit, Hardening & Scorecard DB v3"
+kind = "audit_wave"
+status = "completed"
+target_release = "1.4.0"
+started_at = "2026-12-06"
+completed_at = "2026-12-06"
+exit_criteria = "Zero clippy warnings, 100% workspace Cargo/Vitest/Python/i18n/contract checks green, quality_check.py --desktop --smoke pass"
+summary = "Full security, Rust idiom/concurrency, Svelte 5 reactivity/a11y/i18n, Cargo workspace, docs contract, CI, and relational DB v3 overhaul."

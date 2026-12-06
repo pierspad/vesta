@@ -1,11 +1,6 @@
 schema_version = 1
 last_updated = "2026-11-22"
-audit_wave = "wave-3-complete"
-
-# status legend:
-#   "pass"    -> verified control active and complete
-#   "partial" -> control exists but has documented Stage-1 exceptions/gaps
-#   "fail"    -> critical/high control gap open
+audit_wave = "wave-4-complete"
 
 [[item]]
 id = "REL-01"

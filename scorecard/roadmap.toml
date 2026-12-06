@@ -1,0 +1,48 @@
+schema_version = 1
+last_updated = "2026-12-06"
+audit_wave = "wave-4-complete"
+
+[[item]]
+id = "RM-001"
+area = "quality_ci"
+title = "Add Playwright visual & RTL (ar) layout regression checks across plugin screens"
+status = "planned"
+priority = "P1"
+effort = "S"
+milestone_id = ""
+depends_on = []
+promoted_feature_id = ""
+design_notes = "Extend tests/e2e/ to verify computed contrast, no horizontal overflow on Arabic RTL, and plugin screen navigation."
+acceptance = "npx playwright test passes across desktop Chromium + Arabic RTL layout assertions."
+created_at = "2026-12-06"
+updated_at = "2026-12-06"
+
+[[item]]
+id = "RM-002"
+area = "cli_mcp"
+title = "Emit structured JSONL progress events across all standalone engine CLIs"
+status = "planned"
+priority = "P2"
+effort = "M"
+milestone_id = ""
+depends_on = []
+promoted_feature_id = ""
+design_notes = "Unify --json progress framing across vesta-cli and standalone engine CLIs for consistent plugin/MCP streaming."
+acceptance = "All 8 processing CLIs emit typed JSONL progress events documented in docs/CLI.md."
+created_at = "2026-12-06"
+updated_at = "2026-12-06"
+
+[[item]]
+id = "RM-003"
+area = "transcribe"
+title = "Surface whisper-bench hardware recommendation directly in WhisperSettingsPanel"
+status = "proposed"
+priority = "P2"
+effort = "M"
+milestone_id = ""
+depends_on = []
+promoted_feature_id = ""
+design_notes = "Expose cached benchmark summary or one-click launch from Settings -> STT."
+acceptance = "GUI recommends CPU/Vulkan/cloud tier from observed whisper-bench telemetry."
+created_at = "2026-12-06"
+updated_at = "2026-12-06"

@@ -1,6 +1,6 @@
 schema_version = 1
 last_updated = "2026-11-23"
-audit_wave = "wave-3-complete"
+audit_wave = "wave-4-complete"
 
 [[item]]
 id = "FC-01"
