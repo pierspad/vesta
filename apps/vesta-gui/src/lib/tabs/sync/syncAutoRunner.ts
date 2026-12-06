@@ -1,12 +1,101 @@
 import { invokeCommand as invoke } from "$lib/services/tauriClient";
 import { localWhisperOperation } from "$lib/utils/asyncControl.svelte";
+import { aiStore } from "$lib/stores/aiStore.svelte";
 import { autoSyncStore, type AutoSyncProgressPayload } from "$lib/stores/autoSyncStore.svelte";
+import { guidanceStore } from "$lib/stores/guidanceStore.svelte";
 import type { TranscribeTierEntry } from "$lib/config/transcribeTiers";
 import { loadAndValidateApiKeys } from "$lib/config/apiKeys";
 import { transcribeProviders } from "$lib/config/transcribeProviders";
 import { isLocalTranscribeProvider } from "$lib/workflows/transcription";
 import { errorMessage } from "$lib/utils/errorMessage";
+import type { SnackbarIcon, SnackbarVariant } from "$lib/stores/snackbarStore.svelte";
 import type { SyncStatus } from "./syncFormatters";
+
+type AutoSyncSnackbar = (
+  message: string,
+  variant?: SnackbarVariant,
+  duration?: number,
+  icon?: SnackbarIcon,
+) => void;
+type AutoSyncTranslate = (key: string, params?: Record<string, string | number>) => string;
+
+/** Request cancellation of an active auto-sync run. */
+export async function cancelSyncAutoSync(
+  showSnackbar: AutoSyncSnackbar,
+  t: AutoSyncTranslate,
+): Promise<void> {
+  if (!autoSyncStore.isAutoSyncing || autoSyncStore.isCancelling) return;
+  try {
+    if (!(await autoSyncStore.operation.cancel(() => invoke("sync_cancel_auto_sync")))) return;
+    autoSyncStore.message = t("sync.autoSyncCancelling");
+  } catch (e) {
+    showSnackbar(`${t("sync.cancelFailed")} — ${errorMessage(e)}`, "error");
+  }
+}
+
+/** Explain why auto-sync cannot start and guide the user to missing files or models. */
+export function notifyBlockedAutoSync(ctx: {
+  selectedEngine: TranscribeTierEntry | null | undefined;
+  isLoaded: boolean;
+  hasAudio: boolean;
+  pulseFiles: () => void;
+  showSnackbar: AutoSyncSnackbar;
+  t: AutoSyncTranslate;
+}): void {
+  if (autoSyncStore.isAutoSyncing || localWhisperOperation.busy || aiStore.killSwitchActive) return;
+  if (!ctx.selectedEngine) {
+    ctx.showSnackbar(ctx.t("transcribe.blocked.missingModel"), "error", undefined, "settings");
+    guidanceStore.guideToSettings({ sourceTab: "sync", section: "whisper", targetId: "whisper-models" });
+    return;
+  }
+  if (!ctx.isLoaded) {
+    ctx.pulseFiles();
+    ctx.showSnackbar(ctx.t("sync.dropSrtFirst"), "warning");
+    return;
+  }
+  if (!ctx.hasAudio) {
+    ctx.pulseFiles();
+    ctx.showSnackbar(ctx.t("sync.needVideoForAnchor"), "warning");
+  }
+}
+
+/** Validate preconditions and launch auto-sync when ready. */
+export async function startSyncAutoSync(ctx: {
+  quick: boolean;
+  isLoaded: boolean;
+  hasMedia: boolean;
+  selectedEngine: TranscribeTierEntry | null | undefined;
+  checkWhisperModels: () => Promise<void>;
+  onStatus: (status: SyncStatus) => void;
+  refreshAfterSync: () => Promise<void>;
+  showSnackbar: AutoSyncSnackbar;
+  t: AutoSyncTranslate;
+}): Promise<void> {
+  if (autoSyncStore.isAutoSyncing || aiStore.killSwitchActive) return;
+  if (!ctx.isLoaded) {
+    ctx.showSnackbar(ctx.t("sync.dropSrtFirst"), "warning");
+    return;
+  }
+  if (!ctx.hasMedia) {
+    ctx.showSnackbar(ctx.t("sync.needVideoForAnchor"), "warning");
+    return;
+  }
+  if (!ctx.selectedEngine) {
+    ctx.showSnackbar(ctx.t("transcribe.blocked.missingModel"), "error", undefined, "settings");
+    guidanceStore.guideToSettings({ sourceTab: "sync", section: "whisper", targetId: "whisper-models" });
+    return;
+  }
+
+  await executeAutoSync({
+    quick: ctx.quick,
+    entry: ctx.selectedEngine,
+    checkWhisperModels: ctx.checkWhisperModels,
+    onStatus: ctx.onStatus,
+    refreshAfterSync: ctx.refreshAfterSync,
+    showSnackbar: ctx.showSnackbar,
+    t: ctx.t,
+  });
+}
 
 interface ExecuteAutoSyncParams {
   quick: boolean;

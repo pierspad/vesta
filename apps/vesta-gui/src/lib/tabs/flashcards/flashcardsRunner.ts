@@ -1,15 +1,20 @@
 import { invokeCommand as invoke } from "$lib/services/tauriClient";
 import { listen } from "@tauri-apps/api/event";
+import { join } from "@tauri-apps/api/path";
 import * as vestaConfig from "$lib/config/vestaConfig";
 import { languages } from "$lib/config/languages";
 import { CARD_TEMPLATES_UPDATED_EVENT, NOTE_TYPES_UPDATED_EVENT, type NoteTypeDef } from "$lib/types/noteTypes";
 import type { CardFilterSettings } from "$lib/types/flashcardFilterTypes";
 import type { MediaSettings } from "$lib/utils/mediaSettings";
 import { buildFlashcardConfig } from "$lib/utils/flashcardConfig";
+import { runFlashcardSeries } from "$lib/workflows/flashcardSeries";
+import { guardedOpen, guardedSave } from "$lib/utils/dialogGuard";
+import { getFileName } from "$lib/utils/models";
 import { deriveDeckNameFromFile, type EpisodeEntry } from "$lib/utils/seriesFileMatching";
 import { defaultOutputDirectory } from "$lib/utils/defaultOutputDirectory";
 import { ankiStore } from "$lib/stores/ankiStore.svelte";
 import { generationStore } from "$lib/stores/generationStore.svelte";
+import { previewStore } from "$lib/stores/previewStore.svelte";
 import { snackbar } from "$lib/stores/snackbarStore.svelte";
 import { errorMessage } from "$lib/utils/errorMessage";
 
@@ -215,5 +220,216 @@ export function setupFlashcardsWindowSubscriptions({
     window.removeEventListener("resize", updateLayoutWidth);
     resizeObserver?.disconnect();
   };
+}
+
+export async function checkFfmpegAvailable(): Promise<boolean> {
+  try {
+    return await invoke<boolean>("flashcard_check_deps");
+  } catch {
+    return false;
+  }
+}
+
+export async function selectFlashcardsOutputDir(
+  t: (key: string, params?: Record<string, string | number>) => string,
+): Promise<string | null> {
+  const selected = await guardedOpen({ directory: true });
+  if (!selected) return null;
+  const dir = selected as string;
+  vestaConfig.setItem(OUTPUT_DIR_KEY, dir);
+  generationStore.addLog(`${t("flashcards.outputDirSet")}`, "output", dir);
+  return dir;
+}
+
+export async function exportDuelingForEpisode({
+  ep,
+  fromPreview = false,
+  outputDir,
+  cardFilters,
+  mediaSettings,
+  videoHwAccel,
+  activeNoteType,
+  getEpisodeNoteType,
+  targetLanguage,
+  t,
+  isExporting,
+  setExporting,
+}: {
+  ep: EpisodeEntry | undefined;
+  fromPreview?: boolean;
+  outputDir: string;
+  cardFilters: CardFilterSettings;
+  mediaSettings: MediaSettings;
+  videoHwAccel: string;
+  activeNoteType: NoteTypeDef;
+  getEpisodeNoteType: (ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">) => NoteTypeDef;
+  targetLanguage: string;
+  t: (key: string, params?: Record<string, string | number>) => string;
+  isExporting: () => boolean;
+  setExporting: (value: boolean) => void;
+}): Promise<void> {
+  if (generationStore.isBusy || !ep?.targetSubsPath || !ep?.nativeSubsPath || isExporting()) return;
+  const baseName = (deriveDeckNameFromFile(ep) || "dueling").replace(/[\\/:*?"<>|]/g, "_");
+  const defaultFilename = `${baseName}.dueling.ass`;
+  const defaultPath = outputDir ? await join(outputDir, defaultFilename) : defaultFilename;
+  const selected = await guardedSave({
+    defaultPath,
+    filters: [
+      { name: "ASS Subtitles", extensions: ["ass"] },
+      { name: "SRT Subtitles", extensions: ["srt"] },
+    ],
+  });
+  if (!selected || generationStore.isBusy) return;
+
+  const format = selected.toLowerCase().endsWith(".srt") ? "srt" : "ass";
+  const config = buildFirstEpisodeFlashcardConfig({
+    ep,
+    outputDir,
+    cardFilters,
+    mediaSettings: { ...mediaSettings, ...ep.mediaOverrides },
+    videoHwAccel,
+    activeNoteType,
+    getEpisodeNoteType,
+    targetLanguage,
+  });
+  if (fromPreview) {
+    await previewStore.applyOverrides(config);
+  }
+
+  setExporting(true);
+  try {
+    const result = await invoke<{
+      output_path: string;
+      format: "ass" | "srt";
+      line_count: number;
+      matched_count: number;
+    }>("flashcard_export_dueling", {
+      config,
+      options: {
+        format,
+        output_path: selected,
+        target_first: true,
+        include_unmatched: true,
+      },
+    });
+    const msg = t("flashcards.duelingExported", {
+      count: result.line_count,
+      file: getFileName(result.output_path),
+    });
+    generationStore.addLog(msg, "output", result.output_path);
+    snackbar.show(msg, "success");
+  } catch (e) {
+    const msg = errorMessage(e);
+    generationStore.error = msg;
+    snackbar.show(msg, "error");
+  } finally {
+    setExporting(false);
+  }
+}
+
+export async function runFlashcardsGenerationFlow({
+  episodes,
+  subtitleLanguages,
+  outputDir,
+  cardFilters,
+  mediaSettings,
+  videoHwAccel,
+  activeNoteType,
+  automaticNoteType,
+  getEpisodeNoteType,
+  detectEpisodeLanguage,
+  getPreferredAudioLanguageCodeForEpisode,
+  getStudiedLanguagePreference,
+  pickAudioTrackIndex,
+  t,
+  isCancelled,
+  resetCancel,
+  canRunFlashcards,
+  onMissingRequirements,
+  setEpisodeProgress,
+}: {
+  episodes: EpisodeEntry[];
+  subtitleLanguages: Record<string, string | null>;
+  outputDir: string;
+  cardFilters: CardFilterSettings;
+  mediaSettings: MediaSettings;
+  videoHwAccel: string;
+  activeNoteType: NoteTypeDef;
+  automaticNoteType: boolean;
+  getEpisodeNoteType: (ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">) => NoteTypeDef;
+  detectEpisodeLanguage: (path: string) => Promise<string | null>;
+  getPreferredAudioLanguageCodeForEpisode: (ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">) => string;
+  getStudiedLanguagePreference: () => string;
+  pickAudioTrackIndex: (ep: EpisodeEntry, language: string) => Promise<number | null>;
+  t: (key: string, params?: Record<string, string | number>) => string;
+  isCancelled: () => boolean;
+  resetCancel: () => void;
+  canRunFlashcards: boolean;
+  onMissingRequirements: () => void;
+  setEpisodeProgress: (current: number, total: number) => void;
+}): Promise<void> {
+  if (generationStore.isBusy || previewStore.loading) return;
+  resetCancel();
+  if (!canRunFlashcards) {
+    onMissingRequirements();
+    generationStore.error = t("flashcards.requiredFieldsMissing");
+    return;
+  }
+
+  const run = generationStore.operation.begin();
+  if (!run) return;
+  try {
+    await Promise.all(episodes.map((ep) => detectEpisodeLanguage(ep.targetSubsPath)));
+    if (isCancelled()) return;
+    await runFlashcardSeries({
+      generationStore,
+      episodes: episodes.map((ep) => ({
+        ...ep,
+        detectedLanguage: subtitleLanguages[ep.targetSubsPath] || ep.detectedLanguage,
+      })),
+      t,
+      getEpisodeNoteType,
+      outputDir,
+      cardFilters,
+      videoHwAccel,
+      activeNoteType,
+      automaticNoteType,
+      ankiStore: {
+        dictionaryLookup: ankiStore.dictionaryLookup,
+        autoCardFont: ankiStore.autoCardFont,
+        embedCardFont: ankiStore.embedCardFont,
+      },
+      previewStore,
+      getEpisodeMediaSettings: (episode) => ({
+        ...mediaSettings,
+        ...episode.mediaOverrides,
+      }),
+      getAudioTrackLanguageForEpisode: getPreferredAudioLanguageCodeForEpisode,
+      pickAudioTrackIndexForEpisode: pickAudioTrackIndex,
+      getStudiedLanguagePreference,
+      maybeAutoImportToAnki: (apkgPath) => maybeAutoImportApkgToAnki(apkgPath, t),
+      invoke,
+      isCancelled,
+      setEpisodeProgress,
+    });
+  } finally {
+    run.finish();
+  }
+}
+
+export async function cancelFlashcardsGeneration(
+  setCancelRequested: (value: boolean) => void,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): Promise<void> {
+  if (!generationStore.isBusy || generationStore.operation.cancelRequested) return;
+  setCancelRequested(true);
+  try {
+    if (!(await generationStore.operation.cancel(() => invoke("flashcard_cancel")))) return;
+    generationStore.addLog(`${t("flashcards.cancelled")}`, "warning");
+  } catch (e) {
+    setCancelRequested(false);
+    generationStore.addLog(`${t("sync.cancelFailed")} — ${errorMessage(e)}`, "error");
+    snackbar.show(errorMessage(e), "error");
+  }
 }
 

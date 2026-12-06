@@ -153,6 +153,7 @@ paths = [
   "apps/vesta-gui/src-tauri/src/commands/extract*",
   "apps/vesta-gui/src-tauri/src/commands/ocr*",
   "apps/vesta-gui/src/lib/tabs/ExtractTab.svelte",
+  "apps/vesta-gui/src/lib/tabs/extract/**",
   "apps/vesta-gui/src/lib/components/SubtitleTrackCard.svelte",
   "apps/vesta-gui/src/lib/components/AspectRatioLock.svelte",
   "apps/vesta-gui/src/lib/modals/SubtitlePreviewModal.svelte",
@@ -173,6 +174,7 @@ paths = [
   "apps/vesta-gui/src/lib/tabs/PluginsTab.svelte",
   "apps/vesta-gui/src/lib/tabs/plugins/**",
   "apps/vesta-gui/src/lib/components/PluginRenderer.svelte",
+  "apps/vesta-gui/src/lib/components/plugin-renderer/**",
   "docs/plugin-sdk/**",
   "docs/PLUGINS.md",
 ]

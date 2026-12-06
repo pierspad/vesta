@@ -1,101 +1,53 @@
 <script lang="ts">
   import { FlashcardAudioSelection } from "$lib/workflows/flashcardAudioSelection.svelte";
   import { RequirementFeedback } from "$lib/utils/requirementFeedback.svelte";
-  import { expandFlashcardFiles } from "$lib/workflows/flashcardFileDiscovery";
-  import { runFlashcardSeries } from "$lib/workflows/flashcardSeries";
   import { FlashcardPreviewController } from "$lib/workflows/flashcardPreview";
   import { invokeCommand as invoke } from "$lib/services/tauriClient";
-  import { guardedOpen, guardedSave } from "$lib/utils/dialogGuard";
-  import { join } from "@tauri-apps/api/path";
   import { setupWebviewDragDrop } from "$lib/utils/dragDrop";
-  import { resolveEpisodeNoteType } from "$lib/utils/episodeNoteType";
   import { onDestroy, onMount, untrack } from "svelte";
   import { locale } from "$lib/i18n";
-  import { getFileName } from "$lib/utils/models";
-  import {
-    type EpisodeEntry,
-    VIDEO_EXTENSIONS,
-    AUDIO_EXTENSIONS,
-    deriveDeckNameFromFile,
-    mergeSeriesDroppedFiles,
-    isSubtitleFile,
-    isMediaFile,
-    detectMediaType,
-    pickBestAudioTrackIndex,
-  } from "$lib/utils/seriesFileMatching";
-  import {
-    listNoteTypes,
-    loadLastUsedNoteTypeId,
-    saveActiveNoteTypeId,
-    ACTIVE_NOTE_TYPE_CHANGED_EVENT,
-    type NoteTypeDef,
-  } from "$lib/types/noteTypes";
+  import type { EpisodeEntry } from "$lib/utils/seriesFileMatching";
+  import { saveActiveNoteTypeId } from "$lib/types/noteTypes";
   import { snackbar, createSnackbarNotifier } from "$lib/stores/snackbarStore.svelte";
   import { smartMatchingStore } from "$lib/stores/smartMatchingStore.svelte";
   import { uiMode } from "$lib/stores/uiModeStore.svelte";
-  import { ankiStore } from "$lib/stores/ankiStore.svelte";
   import { fontStore } from "$lib/stores/fontStore.svelte";
   import FlashcardsPreviewModal from "$lib/modals/FlashcardsPreviewModal.svelte";
   import { previewStore } from "$lib/stores/previewStore.svelte";
-  import type { EpisodeMediaOverrides, AudioTrackInfo, EpisodeMediaOverrideKey } from "$lib/types/flashcardMediaTypes";
-  import {
-    loadMediaSettings,
-    saveMediaSettings,
-    type MediaSettings,
-  } from "$lib/utils/mediaSettings";
-  import type { CardFilterSettings } from "$lib/types/flashcardFilterTypes";
+  import type { AudioTrackInfo } from "$lib/types/flashcardMediaTypes";
   import CardFiltersPanel from "$lib/panels/CardFiltersPanel.svelte";
-  import { episodeMediaEditorStore } from "$lib/stores/episodeMediaEditorStore.svelte";
   import AudioClipsPanel from "$lib/panels/AudioClipsPanel.svelte";
   import SnapshotsPanel from "$lib/panels/SnapshotsPanel.svelte";
   import VideoClipsPanel from "$lib/panels/VideoClipsPanel.svelte";
   import FilesOutputPanel from "$lib/panels/FilesOutputPanel.svelte";
   import { generationStore, SERIES_OUTPUT_MODE_KEY } from "$lib/stores/generationStore.svelte";
   import FlashcardsWorkspace from "./flashcards/FlashcardsWorkspace.svelte";
-  import {
-    type PanelId,
-    computeEffectiveColumnCount,
-  } from "$lib/utils/flashcardLayout";
+  import { type PanelId, computeEffectiveColumnCount } from "$lib/utils/flashcardLayout";
   import * as vestaConfig from "$lib/config/vestaConfig";
   import { errorMessage } from "$lib/utils/errorMessage";
-  import { pickEpisodeFile } from "$lib/workflows/episodeFilePicker";
-  import { type EpisodeFileField } from "./flashcards/EpisodeEditorModal.svelte";
-  import FlashcardsFooterBar, { type GenerationRequirement } from "./flashcards/FlashcardsFooterBar.svelte";
+  import FlashcardsFooterBar from "./flashcards/FlashcardsFooterBar.svelte";
   import FlashcardsBanners from "./flashcards/FlashcardsBanners.svelte";
   import FlashcardsOverlays from "./flashcards/FlashcardsOverlays.svelte";
   import { handleFlashcardsKeydown } from "./flashcards/flashcardsKeyboard";
   import {
-    buildFlashcardNoteTypeOptions,
-    type CardFilterTracker,
-    computeBottomContextMenuPos,
-    enforceCardFilterCoherence,
-    isEpisodeFileCompatible,
-    mergePluginHandoffEpisode,
-    normalizeSelectedPaths,
-  } from "./flashcards/flashcardsHelpers";
-  import {
-    OUTPUT_DIR_KEY,
     buildFirstEpisodeFlashcardConfig,
-    loadInitialFlashcardsOutputDir,
+    cancelFlashcardsGeneration,
+    checkFfmpegAvailable,
+    exportDuelingForEpisode,
     loadInitialFlashcardsCpuCores,
-    maybeAutoImportApkgToAnki,
+    loadInitialFlashcardsOutputDir,
+    runFlashcardsGenerationFlow,
+    selectFlashcardsOutputDir,
     setupFlashcardsWindowSubscriptions,
     subscribeFlashcardProgressEvents,
   } from "./flashcards/flashcardsRunner";
+  import { pickAudioTrackIndexForEpisode } from "./flashcards/flashcardsEpisodeActions";
   import {
-    buildEpisodeMediaOverrideDiffFor,
-    clearEpisodesMediaOverrides,
-    detectEpisodeLanguageCached,
-    isEpisodeMediaOverrideChanged,
-    isFontBannerDismissedPref,
-    loadDefaultLanguagePref,
-    mergeEditedEpisodeIntoList,
-    persistFontBannerDismissal,
-    removeEpisodeInList,
-    swapAllEpisodesSubsInList,
-    swapEpisodeSubsInList,
-    updateEpisodesMediaOverrides,
-  } from "./flashcards/flashcardsEpisodes";
+    DEFAULT_FLASHCARDS_LANGUAGE_KEY,
+    FlashcardsSettingsState,
+    computeGenerationRequirements,
+  } from "./flashcards/flashcardsSettingsState.svelte";
+  import { FlashcardsEpisodeController } from "./flashcards/flashcardsEpisodeController.svelte";
 
   interface Props {
     active?: boolean;
@@ -114,568 +66,81 @@
   let t = $derived($locale);
   let dropMediaHint = $derived(t("flashcards.dropMediaHint"));
   let dropSubtitleHint = $derived(t("flashcards.dropSubtitleHint"));
-
-  let outputDir = $state("");
-
-  // AudioTrackInfo / EpisodeMediaOverrides live in flashcardMediaTypes.ts so
-  // the extracted media-settings panel components can import them too.
-
-  const audioSelection = new FlashcardAudioSelection(
-    path => invoke<AudioTrackInfo[]>("flashcard_list_audio_tracks", { path }),
-    () => getPreferredAudioLanguageCode(),
-    index => { mediaSettings.audioTrackIndex = index; },
-    error => generationStore.addLog(`${t("flashcards.audioTracksError")}: ${errorMessage(error)}`, "warning"),
-  );
-
-  const DEFAULT_FLASHCARDS_LANGUAGE_KEY = "vesta-default-flashcards-language";
-  const DEFAULT_NATIVE_LANGUAGE_KEY = "vesta-default-native-language";
-  const DEFAULT_TARGET_LANGUAGE_KEY = "vesta-default-target-language";
-  const SERIES_MODE_KEY = "vesta-flashcards-series-mode";
-  const SMART_MATCHING_RULES_KEY = "vesta-flashcards-smart-matching-rules";
-  const ANKI_FIELDS_PANEL_OPEN_KEY = "vesta-flashcards-anki-fields-panel-open";
-
-  let smartFileMatchingEnabled = $derived(uiMode.easyMode || smartMatchingStore.enabled);
-
-  let smartMatchingRules = $derived(smartMatchingStore.rules);
-  let episodeContextMenu = $state<{ x: number; y: number; idx: number; field?: EpisodeFileField } | null>(null);
-  let bottomContextMenu = $state<{ x: number; y: number; section: "overview" | "anki" } | null>(null);
-
-  function openBottomContextMenu(event: MouseEvent, section: "overview" | "anki") {
-    event.preventDefault();
-    bottomContextMenu = computeBottomContextMenuPos(event, section);
-  }
-
-  function closeBottomContextMenu() {
-    bottomContextMenu = null;
-  }
-
-  // ─── Series Mode State ───────────────────────────────────────────────────
-
-  let episodes = $state<EpisodeEntry[]>([]);
-  let seriesCurrentEpisode = $state(0);
-  let seriesTotalEpisodes = $state(0);
-  let editingEpisodeIndex = $state<number | null>(null);
-  let editingEpisode = $state<EpisodeEntry | null>(null);
-  let initialEditingEpisodeStr = $state("");
-  let dismissedFontBannerLang = $state<string | null>(null);
-  const showSnackbar = createSnackbarNotifier();
-
-  function getStudiedLanguagePreference(): string {
-    const episode = episodes.find(ep => ep.targetSubsPath);
-    return (episode ? getEpisodeNoteType(episode).language : "") || noteTypeLanguage || loadDefaultLanguagePref(DEFAULT_FLASHCARDS_LANGUAGE_KEY);
-  }
-
-  function isFontBannerDismissed(lang: string): boolean {
-    return isFontBannerDismissedPref(lang, dismissedFontBannerLang);
-  }
-
-  function dismissFontBanner(lang: string, permanent: boolean = false) {
-    dismissedFontBannerLang = lang;
-    if (permanent && persistFontBannerDismissal(lang)) {
-      showSnackbar(t("flashcards.dontShowAgain"));
-    }
-  }
-
-  let proactiveLang = $derived(getStudiedLanguagePreference());
-  let proactiveFont = $derived(fontStore.getFontForLanguage(proactiveLang));
-
-  function getNativeLanguagePreference(): string {
-    return (
-      loadDefaultLanguagePref(DEFAULT_NATIVE_LANGUAGE_KEY) ||
-      loadDefaultLanguagePref(DEFAULT_TARGET_LANGUAGE_KEY, "it")
-    );
-  }
-
-  function getEpisodeMediaSettings(ep: EpisodeEntry): Required<EpisodeMediaOverrides> {
-    return { ...mediaSettings, ...(ep.mediaOverrides || {}) };
-  }
-
-  function mediaOverrideClass(key: EpisodeMediaOverrideKey): string {
-    const episode = episodeMediaEditorStore.episode;
-    return isEpisodeMediaOverrideChanged(
-      key,
-      episodeMediaEditorStore.overrides,
-      episode,
-      mediaSettings,
-      episodeMediaEditorStore.audioTracks,
-      episode ? getPreferredAudioLanguageCodeForEpisode(episode) : "",
-    )
-      ? "media-override-glow"
-      : "";
-  }
-
-  function getPreferredAudioLanguageCodeForEpisode(ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">): string {
-    return getEpisodeNoteType(ep).language || noteTypeLanguage;
-  }
-
-  function mergeSeriesDroppedFilesIntoEpisodes(subtitleFiles: string[], mediaFiles: string[]) {
-    episodes = mergeSeriesDroppedFiles(
-      episodes,
-      subtitleFiles,
-      mediaFiles,
-      smartMatchingRules,
-      getStudiedLanguagePreference(),
-      getNativeLanguagePreference(),
-    );
-  }
-
-  function expandSeriesFilesWithSmartMatches(subtitleFiles: string[], mediaFiles: string[]) {
-    return expandFlashcardFiles(subtitleFiles, mediaFiles, {
-      enabled: smartFileMatchingEnabled,
-      rules: smartMatchingRules,
-      targetLanguage: getStudiedLanguagePreference(),
-      nativeLanguage: getNativeLanguagePreference(),
-      invoke,
-    });
-  }
-
-  async function addSeriesMultipleFiles() {
-    try {
-      const raw = await guardedOpen({
-        multiple: true,
-        filters: [
-          {
-            name: `SRT / ${t("flashcards.mediaFiles")}`,
-            extensions: ["srt", "ass", "ssa", "vtt", ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS],
-          },
-        ],
-      });
-      const selected = normalizeSelectedPaths(raw);
-      if (selected.length > 0) {
-        await handleFileDrop(selected);
-      }
-    } catch (e) {
-      generationStore.error = `${t("flashcards.errorSelectingFile")}: ${errorMessage(e)}`;
-    }
-  }
-
-
-
-  function removeEpisode(idx: number) {
-    episodes = removeEpisodeInList(episodes, idx);
-    closeEpisodeContextMenu();
-  }
-
-  let inspectedMatchPath = $state("");
-  let inspectedMatch = $state<EpisodeEntry | null>(null);
-  let editingEpisodeField = $state<EpisodeFileField | null>(null);
-  let audioClipsPanel: AudioClipsPanel | undefined = $state();
-  async function previewEpisodeAudio(idx: number) {
-    closeEpisodeContextMenu();
-    await audioClipsPanel?.previewEpisode(idx);
-  }
-  async function editContextEpisode() {
-    const context = episodeContextMenu;
-    if (!context) return;
-    if (!context.field) { openEpisodeEditor(context.idx); return; }
-    const episode = episodes[context.idx];
-    closeEpisodeContextMenu();
-    if (!episode) return;
-    try {
-      const replacement = await pickEpisodeFile(episode, context.field);
-      if (!replacement || episodes[context.idx] !== episode) return;
-      episodes = episodes.map((item, idx) => idx === context.idx ? replacement : item);
-      showSnackbar(t("flashcards.fileReplaced", { file: getFileName(replacement[context.field]) }), "success");
-    } catch (error) {
-      generationStore.error = `${t("flashcards.errorSelectingFile")}: ${errorMessage(error)}`;
-    }
-  }
-  function openEpisodeEditor(idx: number, field?: EpisodeFileField) {
-    editingEpisodeField = field ?? null;
-    const episode = episodes[idx];
-    if (!episode) return;
-    closeEpisodeContextMenu();
-    editingEpisodeIndex = idx;
-    editingEpisode = { ...episode };
-    initialEditingEpisodeStr = JSON.stringify(episode);
-  }
-
-  function openEpisodeContextMenu(event: MouseEvent, idx: number, field?: EpisodeFileField) {
-    event.preventDefault();
-    episodeContextMenu = { x: event.clientX, y: event.clientY, idx, field };
-  }
-
-  function closeEpisodeContextMenu() {
-    episodeContextMenu = null;
-  }
-
-  let mediaNoteTypeId = $state("default");
-  let initialMediaNoteTypeId = $state("default");
-
-  async function openEpisodeMediaSettings(idx: number) {
-    const episode = episodes[idx];
-    if (!episode || !episode.mediaPath) return;
-
-    closeEpisodeContextMenu();
-    mediaNoteTypeId = episode.noteTypeId || "default";
-    initialMediaNoteTypeId = mediaNoteTypeId;
-    episodeMediaEditorStore.begin(idx, episode, getEpisodeMediaSettings(episode));
-
-    if (episode.mediaType === "video") {
-      const tracks = await listAudioTracksForEpisode(episode);
-      if (episodeMediaEditorStore.episodeIndex === idx) {
-        episodeMediaEditorStore.setAudioTracks(tracks);
-        if (episodeMediaEditorStore.overrides && episode.mediaOverrides?.audioTrackIndex === undefined) {
-          episodeMediaEditorStore.update(
-            "audioTrackIndex",
-            pickBestAudioTrackIndex(tracks, getPreferredAudioLanguageCodeForEpisode(episode)),
-          );
-        }
-      }
-    }
-
-    episodeMediaEditorStore.captureBaseline();
-  }
-
-  function closeEpisodeEditor() {
-    const initialId = initialEditingEpisodeStr ? JSON.parse(initialEditingEpisodeStr).noteTypeId : undefined;
-    if (editingEpisode?.noteTypeId && editingEpisode.noteTypeId !== initialId) {
-      saveActiveNoteTypeId(editingEpisode.noteTypeId);
-    }
-    editingEpisodeIndex = null;
-    editingEpisode = null;
-    initialEditingEpisodeStr = "";
-  }
-
-  function closeEpisodeMediaSettings() {
-    episodeMediaEditorStore.close();
-  }
-
-  function syncEpisodeEditor() {
-    if (editingEpisodeIndex === null || !editingEpisode) return;
-    episodes = mergeEditedEpisodeIntoList(episodes, editingEpisodeIndex, editingEpisode);
-  }
-
-  function revertEpisodeEditor() {
-    if (editingEpisodeIndex !== null && initialEditingEpisodeStr) {
-      const restored = JSON.parse(initialEditingEpisodeStr);
-      editingEpisode = restored;
-      episodes = episodes.map((ep, idx) =>
-        idx === editingEpisodeIndex ? restored : ep
-      );
-    }
-    closeEpisodeEditor();
-  }
-
-  function saveEpisodeMediaSettings() {
-    const idx = episodeMediaEditorStore.episodeIndex;
-    const overrides = episodeMediaEditorStore.overrides;
-    if (idx === null || !overrides) return;
-    const episode = episodeMediaEditorStore.episode;
-    const mediaOverrides = buildEpisodeMediaOverrideDiffFor(
-      overrides,
-      episode,
-      mediaSettings,
-      episodeMediaEditorStore.audioTracks,
-      episode ? getPreferredAudioLanguageCodeForEpisode(episode) : "",
-    );
-    episodes = updateEpisodesMediaOverrides(episodes, idx, mediaOverrides, mediaNoteTypeId);
-    if (mediaNoteTypeId !== "default" && mediaNoteTypeId !== initialMediaNoteTypeId) saveActiveNoteTypeId(mediaNoteTypeId);
-    closeEpisodeMediaSettings();
-  }
-
-  function resetEpisodeMediaSettings() {
-    const idx = episodeMediaEditorStore.episodeIndex;
-    if (idx === null) return;
-    episodes = clearEpisodesMediaOverrides(episodes, idx);
-    closeEpisodeMediaSettings();
-  }
-
-  async function selectEpisodeFile(field: EpisodeFileField) {
-    if (!editingEpisode) return;
-    try {
-      const episode = editingEpisode;
-      const replacement = await pickEpisodeFile(episode, field);
-      if (!replacement || editingEpisode !== episode) return;
-      editingEpisode = replacement;
-      syncEpisodeEditor();
-      showSnackbar(
-        t("flashcards.fileReplaced", { file: getFileName(replacement[field]) }),
-        "success",
-      );
-    } catch (e) {
-      generationStore.error = `${t("flashcards.errorSelectingFile")}: ${errorMessage(e)}`;
-    }
-  }
-
-  function replaceEpisodeFileFromDrop(paths: string[], position?: { x: number; y: number }): boolean {
-    if (generationStore.isBusy || !editingEpisode || !position) return false;
-    const target = document.elementFromPoint(position.x, position.y)?.closest<HTMLElement>("[data-episode-file-field]");
-    const field = target?.dataset.episodeFileField as EpisodeFileField | undefined;
-    if (!field || target?.dataset.disabled === "true") return true;
-
-    const replacement = paths.find((path) => isEpisodeFileCompatible(field, path));
-    if (!replacement) {
-      showSnackbar(
-        field === "mediaPath" ? dropMediaHint : dropSubtitleHint,
-        "error",
-      );
-      return true;
-    }
-
-    editingEpisode = {
-      ...editingEpisode,
-      [field]: replacement,
-      subtitleLanguage:
-        field === "targetSubsPath" && replacement !== editingEpisode.targetSubsPath
-          ? undefined
-          : editingEpisode.subtitleLanguage,
-      detectedLanguage:
-        field === "targetSubsPath" && replacement !== editingEpisode.targetSubsPath
-          ? undefined
-          : editingEpisode.detectedLanguage,
-      mediaType: field === "mediaPath" ? detectMediaType(getFileName(replacement)) : editingEpisode.mediaType,
-    };
-    syncEpisodeEditor();
-    showSnackbar(
-      t("flashcards.fileReplaced", { file: getFileName(replacement) }),
-      "success",
-    );
-    return true;
-  }
-
-  function clearEpisodeField(field: EpisodeFileField) {
-    if (!editingEpisode || !editingEpisode[field]) return;
-    editingEpisode = {
-      ...editingEpisode,
-      [field]: "",
-      subtitleLanguage: field === "targetSubsPath" ? undefined : editingEpisode.subtitleLanguage,
-      detectedLanguage: field === "targetSubsPath" ? undefined : editingEpisode.detectedLanguage,
-      mediaType: field === "mediaPath" ? "none" : editingEpisode.mediaType,
-    };
-    syncEpisodeEditor();
-  }
-
-  function clearAllEpisodes() {
-    episodes = [];
-  }
-
-  function swapEpisodeSubs(idx: number) {
-    episodes = swapEpisodeSubsInList(episodes, idx);
-  }
-
-  function swapAllEpisodesSubs() {
-    episodes = swapAllEpisodesSubsInList(episodes);
-  }
-
-  let hasMedia = $derived(episodes.some((ep) => ep.mediaType !== "none"));
-  let hasVideo = $derived(episodes.some((ep) => ep.mediaType === "video"));
-  let hasAudio = $derived(hasMedia);
-
-  let showAnkiFields = true;
-  let hasAnyFiles = $derived(episodes.length > 0);
   let HINT_LOAD_TARGET_FIRST = $derived(t("flashcards.hintLoadTargetFirst"));
   let HINT_LOAD_MEDIA_FIRST = $derived(t("flashcards.hintLoadMediaFirst"));
   let HINT_LOAD_VIDEO_FIRST = $derived(t("flashcards.hintLoadVideoFirst"));
-  const PANEL_INFO_BUTTON_CLASS =
-    "text-gray-500 hover:text-emerald-300 transition-colors";
 
-  // Movie-mode media settings — same shape as EpisodeMediaOverrides so a
-  // per-episode override is just a partial diff against this object (see
-  // getGenericMediaSettings / getEpisodeMediaSettings below).
-  let mediaSettings = $state<MediaSettings>(loadMediaSettings());
-  // "auto" = GPU encoder when available (default), "off" = force libx264 (expert mode).
-  // Not part of EpisodeMediaOverrides: it's a global preference, not overridable per-episode.
-  let videoHwAccel = $state(
-    (() => {
-      try {
-        return vestaConfig.getItem("vesta-video-hw-accel") === "off" ? "off" : "auto";
-      } catch {
-        return "auto";
-      }
-    })(),
+  let outputDir = $state("");
+  let seriesCurrentEpisode = $state(0);
+  let seriesTotalEpisodes = $state(0);
+  let ffmpegAvailable = $state<boolean | null>(null);
+  let expandedPathField = $state<string | null>(null);
+  let exportingDueling = $state(false);
+  let audioClipsPanel: AudioClipsPanel | undefined = $state();
+  let layoutHostEl = $state<HTMLElement | null>(null);
+  let layoutWidth = $state(typeof window !== "undefined" ? window.innerWidth : 1700);
+  let generationPromptOpen = $state(false);
+  let unlisten: (() => void) | null = null;
+  let removeWindowSubscriptions: (() => void) | null = null;
+  let activeListener = true;
+  let loadedAudioMedia: string | undefined;
+  let lastAppliedHandoffNonce = 0;
+  let cancelRequested = false;
+
+  const showSnackbar = createSnackbarNotifier();
+  const requirementFeedback = new RequirementFeedback<"files">();
+
+  const settings: FlashcardsSettingsState = new FlashcardsSettingsState(
+    (): EpisodeEntry[] => episodeCtrl.episodes,
+    () => showSnackbar(t("flashcards.dontShowAgain")),
   );
-  $effect(() => {
-    try {
-      vestaConfig.setItem("vesta-video-hw-accel", videoHwAccel);
-    } catch {
-      /* storage unavailable */
-    }
+  settings.mountEffects(() => generationStore.effectiveExportFormat);
+
+  const episodeCtrl: FlashcardsEpisodeController = new FlashcardsEpisodeController({
+    settings,
+    t: () => t,
+    showSnackbar,
+    smartFileMatchingEnabled: () => uiMode.easyMode || smartMatchingStore.enabled,
+    smartMatchingRules: () => smartMatchingStore.rules,
+    dropMediaHint: () => dropMediaHint,
+    dropSubtitleHint: () => dropSubtitleHint,
   });
 
-  // Tracks changes to snapshots / video clips toggles to enforce mutual exclusivity in APKG mode.
-  let prevGenerateSnapshots = true;
-  let prevGenerateVideoClips = false;
+  const audioSelection = new FlashcardAudioSelection(
+    (path) => invoke<AudioTrackInfo[]>("flashcard_list_audio_tracks", { path }),
+    () => settings.getStudiedLanguagePreference(),
+    (index) => { settings.mediaSettings.audioTrackIndex = index; },
+    (error) => generationStore.addLog(`${t("flashcards.audioTracksError")}: ${errorMessage(error)}`, "warning"),
+  );
 
-  $effect(() => {
-    if (generationStore.effectiveExportFormat === "apkg") {
-      if (mediaSettings.generateSnapshots && mediaSettings.generateVideoClips) {
-        if (mediaSettings.generateSnapshots !== prevGenerateSnapshots) {
-          mediaSettings.generateVideoClips = false;
-        } else if (mediaSettings.generateVideoClips !== prevGenerateVideoClips) {
-          mediaSettings.generateSnapshots = false;
-        } else {
-          mediaSettings.generateVideoClips = false;
-        }
-      }
-    }
-    prevGenerateSnapshots = mediaSettings.generateSnapshots;
-    prevGenerateVideoClips = mediaSettings.generateVideoClips;
-  });
-
-  // ─── Card Filters ────────────────────────────────────────────────────────
-  // Card-length/duration filters — single reactive object (see
-  // flashcardFilterTypes.ts) so CardFiltersPanel.svelte can own the panel UI
-  // via one bind:filters prop, same pattern as mediaSettings.
-  let cardFilters = $state<CardFilterSettings>({
-    enabled: false,
-    minChars: 8,
-    maxChars: 120,
-    minCharsEnabled: false,
-    maxCharsEnabled: false,
-    minDurationMs: 500,
-    maxDurationMs: 8000,
-    minDurationEnabled: false,
-    maxDurationEnabled: false,
-    combineSentences: false,
-    continuationChars: ",、→",
-  });
-
-  const cardFilterTracker: CardFilterTracker = {
-    prevMinChars: undefined,
-    prevMaxChars: undefined,
-    prevMinDuration: undefined,
-    prevMaxDuration: undefined,
-  };
-
-  $effect(() => {
-    enforceCardFilterCoherence(cardFilters, cardFilterTracker);
-  });
-
-  // One effect for the whole blob: every media setting now survives a restart,
-  // not just the two dimensions that used to have their own keys.
-  $effect(() => {
-    saveMediaSettings($state.snapshot(mediaSettings));
-  });
-
-  // Export format state lives in exportFormatStore (generationStore only
-  // delegates to it), and its setters persist to vestaConfig on their own —
-  // no per-tab sync $effects needed.
   $effect(() => {
     try { vestaConfig.setItem(SERIES_OUTPUT_MODE_KEY, generationStore.seriesOutputMode); } catch {}
   });
 
-  let handleCpuCoresChanged = (e: Event) => {
-    generationStore.cpuCores = (e as CustomEvent<number>).detail;
-  };
-  let handleFfmpegUpdated = () => {
-    invoke<boolean>("flashcard_check_deps")
-      .then((ok) => (ffmpegAvailable = ok))
-      .catch(() => {});
-  };
-
-  // ─── Easy/Expert mode ──────────────────────────────────────────────────────
-  // In Easy mode advanced choices collapse to sane defaults: forced .apkg
-  // export, CPU cores = n-1, automatic deck name. The corresponding UI is
-  // hidden while the user only decides which media to include.
-  let easyMode = $derived(uiMode.easyMode);
-
-  // Responsive columns: auto-collapse from 3 -> 2 -> 1 based on available width.
-  let layoutHostEl = $state<HTMLElement | null>(null);
-  let layoutWidth = $state(
-    typeof window !== "undefined" ? window.innerWidth : 1700,
-  );
-  let effectiveColumnCount = $derived(computeEffectiveColumnCount(layoutWidth));
-
-  let filesHelpContent = $derived(t("flashcards.filesHelp"));
-
-  let noteTypeLanguage = $state("");
-
-  // ── Note type selection ──────────────────────────────────────────────────
-  // One select replaces the old "language + seven field pills" duplication. The
-  // chosen note type drives the export name, the study language, and which of the
-  // nine fields are active. Predefined note types are generated per language and
-  // locked to all fields; custom ones are created and edited in Settings. The
-  // active field set is read-only here — editing lives in Settings by design.
-  let noteTypeList = $state<NoteTypeDef[]>(listNoteTypes());
-  let fallbackNoteTypeId = $state(loadLastUsedNoteTypeId());
-  let selectedNoteTypeId = $derived(episodes[0]?.noteTypeId || "default");
-  let automaticNoteType = $derived(!episodes[0]?.noteTypeId);
-  let activeNoteType = $derived(getEpisodeNoteType(episodes[0] || { targetSubsPath: "" }));
-  let automaticEpisodeNoteType = $derived(getEpisodeNoteType({ ...episodes[0], targetSubsPath: episodes[0]?.targetSubsPath || "", noteTypeId: undefined }));
-  let subtitleLanguages = $state<Record<string, string | null>>({});
-  const languageRequests = new Map<string, Promise<string | null>>();
-
-  function getEpisodeNoteType(ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">): NoteTypeDef {
-    return resolveEpisodeNoteType({ ...ep, detectedLanguage: subtitleLanguages[ep.targetSubsPath] || ep.detectedLanguage }, noteTypeList, fallbackNoteTypeId);
-  }
-
-  function detectEpisodeLanguage(path: string): Promise<string | null> {
-    return detectEpisodeLanguageCached(path, languageRequests, (resolvedPath, language) => {
-      subtitleLanguages[resolvedPath] = language;
-    });
-  }
+  $effect(() => { audioSelection.updateLanguage(); });
 
   $effect(() => {
-    const paths = [...new Set(episodes.map(ep => ep.targetSubsPath).filter(Boolean))];
-    void Promise.all(paths.map(detectEpisodeLanguage));
+    const firstMedia = episodeCtrl.episodes[0]?.mediaPath;
+    if (firstMedia === loadedAudioMedia) return;
+    loadedAudioMedia = firstMedia;
+    untrack(() => { void audioSelection.load(firstMedia || ""); });
   });
-
-  function setEpisodeNoteType(index: number, id: string) {
-    const noteTypeId = id === "default" || id === "auto" ? undefined : id;
-    episodes = episodes.map((ep, i) => i === index ? { ...ep, noteTypeId } : ep);
-    if (noteTypeId) { saveActiveNoteTypeId(noteTypeId); fallbackNoteTypeId = loadLastUsedNoteTypeId(); }
-  }
-
-
-  $effect(() => {
-    const handler = () => {
-      fallbackNoteTypeId = loadLastUsedNoteTypeId();
-    };
-    window.addEventListener(ACTIVE_NOTE_TYPE_CHANGED_EVENT, handler);
-    return () => {
-      window.removeEventListener(ACTIVE_NOTE_TYPE_CHANGED_EVENT, handler);
-    };
-  });
-
-  let noteTypeOptions = $derived(
-    buildFlashcardNoteTypeOptions(noteTypeList, automaticEpisodeNoteType, t),
-  );
-
-  function selectNoteType(id: string) {
-    if (episodes.length === 1) setEpisodeNoteType(0, id);
-    else saveActiveNoteTypeId(id);
-  }
-
-  // The automatic deck name and generation run-state (isProcessing,
-  // progress, progressMessage, progressStage, logs, error, result) live in
-  // generationStore now — see generationStore.svelte.ts.
-
-  let ffmpegAvailable = $state<boolean | null>(null);
-
-  let previewMediaPath = $derived.by(() => {
-    if (episodes.length > 0) {
-      return episodes[0].mediaPath;
-    }
-    return "";
-  });
-
-  let previewMediaType = $derived.by(() => {
-    if (episodes.length > 0) {
-      return episodes[0].mediaType;
-    }
-    return "none";
-  });
-
-  let expandedPathField = $state<string | null>(null);
-
-  let unlisten: (() => void) | null = null;
-  let activeListener = true;
 
   $effect(() => {
     if (active) {
       const cleanupDragDrop = setupWebviewDragDrop({
-        setDraggingOver: (v) => (isDraggingOver = editingEpisode || generationStore.isBusy ? false : v),
+        setDraggingOver: (v) =>
+          (episodeCtrl.isDraggingOver = episodeCtrl.editingEpisode || generationStore.isBusy ? false : v),
         onDrop: (paths, position) => {
           if (generationStore.isBusy) return;
           // A drop while the editor is open always belongs to the modal. It
           // either replaces the explicitly hovered field or is ignored; it
           // must never leak through and append a new Files & Output row.
-          if (editingEpisode) {
-            replaceEpisodeFileFromDrop(paths, position);
+          if (episodeCtrl.editingEpisode) {
+            episodeCtrl.replaceEpisodeFileFromDrop(paths, position);
             return;
           }
-          void handleFileDrop(paths);
+          void episodeCtrl.handleFileDrop(paths);
         },
         onError: (e) => console.warn("Failed to set up drag-drop listener in FlashcardsTab:", e),
       });
@@ -685,220 +150,94 @@
       };
     }
   });
-  let removeWindowSubscriptions: (() => void) | null = null;
-  let isDraggingOver = $state(false);
-  let hasLoggedDragOver = false;
-
-  // Note type names now come from the selected note type rather than the global
-  // card template, so this just refreshes the list when custom note types change.
-  function refreshNoteTypes() {
-    noteTypeList = listNoteTypes();
-  }
-  let canRunFlashcards = $derived(
-    episodes.length > 0 && episodes.every((ep) => ep.targetSubsPath) && Boolean(outputDir),
-  );
-
-  let isApkgSwitchEnabled = $derived(
-    episodes.length > 1 &&
-      generationStore.effectiveExportFormat === "apkg" &&
-      !generationStore.isBusy &&
-      !generationStore.result,
-  );
-
-  type RequirementPanelId = "files";
-
-  let generationPromptOpen = $state(false);
-  const requirementFeedback = new RequirementFeedback<RequirementPanelId>();
-
-  let generationRequirements = $derived.by((): GenerationRequirement[] => {
-    const missing: GenerationRequirement[] = [];
-    if (episodes.length === 0) {
-      missing.push({
-        panel: "files",
-        label: t("flashcards.reqAddEpisode"),
-      });
-    } else if (episodes.some((ep) => !ep.targetSubsPath)) {
-      missing.push({
-        panel: "files",
-        label: t("flashcards.reqSubsAllEpisodes"),
-      });
-    }
-    if (!outputDir) {
-      missing.push({
-        panel: "files",
-        label: `${t("flashcards.outputDir")}`,
-      });
-    }
-    return missing;
-  });
-
-  let generationRequirementsText = $derived(
-    generationRequirements.map((item) => item.label).join(", "),
-  );
-
-  function panelHighlightClass(panelId: RequirementPanelId): string {
-    return requirementFeedback.classFor(panelId);
-  }
-
-  function promptMissingGenerationRequirements() {
-    if (canRunFlashcards) return;
-    generationPromptOpen = true;
-    requirementFeedback.pulse(generationRequirements.map(item => item.panel));
-  }
-
-  function closeGenerationPrompt() {
-    generationPromptOpen = false;
-  }
-
-
-  function getPreferredAudioLanguageCode(): string {
-    return getStudiedLanguagePreference();
-  }
-
-  // scoreAudioTrackForLanguage/pickBestAudioTrackIndex sono importate da
-  // seriesFileMatching.ts (vedi cima del file).
-
-  async function listAudioTracksForEpisode(ep: EpisodeEntry): Promise<AudioTrackInfo[]> {
-    if (!ep.mediaPath || ep.mediaType !== "video") return [];
-    try {
-      return await invoke<AudioTrackInfo[]>("flashcard_list_audio_tracks", {
-        path: ep.mediaPath,
-      });
-    } catch (e) {
-      generationStore.addLog(`${t("flashcards.audioTracksError")}: ${errorMessage(e)}`, "warning", getFileName(ep.mediaPath));
-      return [];
-    }
-  }
-
-  async function pickAudioTrackIndexForEpisode(ep: EpisodeEntry, language: string): Promise<number | null> {
-    const tracks = await listAudioTracksForEpisode(ep);
-    return pickBestAudioTrackIndex(tracks, language);
-  }
-
-
-  let loadedAudioMedia: string | undefined;
-
-  $effect(() => { audioSelection.updateLanguage(); });
-
-  $effect(() => {
-    const firstMedia = episodes[0]?.mediaPath;
-    if (firstMedia === loadedAudioMedia) return;
-    loadedAudioMedia = firstMedia;
-    untrack(() => { void audioSelection.load(firstMedia || ""); });
-  });
-
-  let lastAppliedHandoffNonce = 0;
-
-  function applyPluginHandoff(handoff: { videoPath: string; subtitlePath: string; subtitleLanguage?: string }) {
-    if (generationStore.isBusy) return;
-    const merged = mergePluginHandoffEpisode(episodes, handoff);
-    if (!merged) return;
-
-    if (merged.mediaOrTargetChanged) {
-      previewStore.close();
-      if (editingEpisodeIndex === 0) closeEpisodeEditor();
-      if (episodeMediaEditorStore.episodeIndex === 0) closeEpisodeMediaSettings();
-      if (generationStore.result) {
-        generationStore.result = null;
-        generationStore.error = null;
-      }
-    }
-
-    episodes = merged.nextEpisodes;
-
-    if (
-      !merged.mediaChanged &&
-      merged.nextMediaType === "video" &&
-      merged.nextMediaPath &&
-      !audioSelection.loading &&
-      audioSelection.tracks.length === 0
-    ) {
-      loadedAudioMedia = merged.nextMediaPath;
-      void audioSelection.load(merged.nextMediaPath);
-    }
-  }
 
   $effect(() => {
     const handoff = pluginHandoff;
     if (!handoff || handoff.nonce === lastAppliedHandoffNonce) return;
     if (generationStore.isBusy) return;
     lastAppliedHandoffNonce = handoff.nonce;
-    untrack(() => applyPluginHandoff(handoff));
+    untrack(() =>
+      episodeCtrl.applyPluginHandoff(handoff, audioSelection, (path) => {
+        loadedAudioMedia = path;
+      }),
+    );
   });
 
-  // ─── File Drag-and-Drop Handler ───────────────────────────────────────────
-  // getFileExtension/isSubtitleFile/isMediaFile/classifySubtitles/
-  // deriveDeckNameFromFile is imported from
-  // seriesFileMatching.ts (see top of file).
+  let easyMode = $derived(uiMode.easyMode);
+  let effectiveColumnCount = $derived(computeEffectiveColumnCount(layoutWidth));
+  let hasMedia = $derived(episodeCtrl.episodes.some((ep) => ep.mediaType !== "none"));
+  let hasVideo = $derived(episodeCtrl.episodes.some((ep) => ep.mediaType === "video"));
+  let hasAudio = $derived(hasMedia);
+  let hasAnyFiles = $derived(episodeCtrl.episodes.length > 0);
+  let proactiveLang = $derived(settings.getStudiedLanguagePreference());
+  let proactiveFont = $derived(fontStore.getFontForLanguage(proactiveLang));
+  let selectedNoteTypeId = $derived(episodeCtrl.episodes[0]?.noteTypeId || "default");
+  let automaticNoteType = $derived(!episodeCtrl.episodes[0]?.noteTypeId);
+  let activeNoteType = $derived(settings.getEpisodeNoteType(episodeCtrl.episodes[0] || { targetSubsPath: "" }));
+  let automaticEpisodeNoteType = $derived(
+    settings.getEpisodeNoteType({
+      ...episodeCtrl.episodes[0],
+      targetSubsPath: episodeCtrl.episodes[0]?.targetSubsPath || "",
+      noteTypeId: undefined,
+    }),
+  );
+  let noteTypeOptions = $derived(settings.buildNoteTypeOptions(automaticEpisodeNoteType, t));
+  let previewMediaPath = $derived(episodeCtrl.episodes[0]?.mediaPath ?? "");
+  let previewMediaType = $derived(episodeCtrl.episodes[0]?.mediaType ?? "none");
+  let canRunFlashcards = $derived(
+    episodeCtrl.episodes.length > 0 && episodeCtrl.episodes.every((ep) => ep.targetSubsPath) && Boolean(outputDir),
+  );
+  let isApkgSwitchEnabled = $derived(
+    episodeCtrl.episodes.length > 1 &&
+      generationStore.effectiveExportFormat === "apkg" &&
+      !generationStore.isBusy &&
+      !generationStore.result,
+  );
+  let generationRequirements = $derived(computeGenerationRequirements(episodeCtrl.episodes, outputDir, t));
+  let generationRequirementsText = $derived(generationRequirements.map((item) => item.label).join(", "));
 
-  async function handleFileDrop(paths: string[]) {
-    if (generationStore.isBusy || !paths || paths.length === 0) {
-      return;
-    }
-
-    const subtitleFiles = paths.filter(isSubtitleFile);
-    const mediaFiles = paths.filter(isMediaFile);
-
-    if (subtitleFiles.length === 0 && mediaFiles.length === 0) {
-      return;
-    }
-
-    if (subtitleFiles.length > 0 || mediaFiles.length > 0) {
-      try {
-        const expanded = await expandSeriesFilesWithSmartMatches(
-          subtitleFiles,
-          mediaFiles,
-        );
-        mergeSeriesDroppedFilesIntoEpisodes(expanded.subtitleFiles, expanded.mediaFiles);
-        generationStore.addLog(`${episodes.length} ${t("flashcards.seriesEpisodesAdded")}`, "target-subs");
-      } catch (e: any) {
-        console.error("[DragDrop] Errore nell'elaborazione smart della serie:", e);
-      }
-    }
+  function selectNoteType(id: string) {
+    if (episodeCtrl.episodes.length === 1) episodeCtrl.setEpisodeNoteType(0, id);
+    else saveActiveNoteTypeId(id);
   }
 
-  async function handleHtmlDrop(e: DragEvent) {
-    e.preventDefault();
-    isDraggingOver = false;
-    hasLoggedDragOver = false;
-    if (generationStore.isBusy) return;
-
-    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const files = Array.from(e.dataTransfer.files);
-      const paths: string[] = [];
-
-      files.forEach((file) => {
-        const path = (file as any).path;
-        if (path) {
-          paths.push(path);
-        }
-      });
-
-      if (paths.length > 0) {
-        await handleFileDrop(paths);
-      }
-    }
+  async function previewEpisodeAudio(idx: number) {
+    episodeCtrl.closeEpisodeContextMenu();
+    await audioClipsPanel?.previewEpisode(idx);
   }
+
+  function promptMissingGenerationRequirements() {
+    if (canRunFlashcards) return;
+    generationPromptOpen = true;
+    requirementFeedback.pulse(generationRequirements.map((item) => item.panel));
+  }
+
+  function closeGenerationPrompt() {
+    generationPromptOpen = false;
+  }
+
+  const handleCpuCoresChanged = (e: Event) => {
+    generationStore.cpuCores = (e as CustomEvent<number>).detail;
+  };
+  const handleFfmpegUpdated = () => {
+    invoke<boolean>("flashcard_check_deps")
+      .then((ok) => (ffmpegAvailable = ok))
+      .catch(() => {});
+  };
 
   onMount(async () => {
-    refreshNoteTypes();
+    settings.refreshNoteTypes();
     removeWindowSubscriptions = setupFlashcardsWindowSubscriptions({
       defaultLanguageKey: DEFAULT_FLASHCARDS_LANGUAGE_KEY,
       getLayoutHost: () => layoutHostEl,
-      onNoteTypesChanged: refreshNoteTypes,
-      onLanguageDefaultChanged: (code) => { noteTypeLanguage = code; },
+      onNoteTypesChanged: settings.refreshNoteTypes,
+      onLanguageDefaultChanged: (code) => { settings.noteTypeLanguage = code; },
       onLayoutWidthChanged: (width) => { layoutWidth = width; },
     });
 
-    noteTypeLanguage = loadDefaultLanguagePref(DEFAULT_FLASHCARDS_LANGUAGE_KEY);
+    settings.loadInitialNoteTypeLanguage();
     outputDir = await loadInitialFlashcardsOutputDir();
-
-    try {
-      ffmpegAvailable = await invoke<boolean>("flashcard_check_deps");
-    } catch {
-      ffmpegAvailable = false;
-    }
-
+    ffmpegAvailable = await checkFfmpegAvailable();
     await loadInitialFlashcardsCpuCores();
 
     // This async onMount can resume after its component has been destroyed.
@@ -915,9 +254,7 @@
       getSeriesProgress: () => ({ current: seriesCurrentEpisode, total: seriesTotalEpisodes }),
       translate: (key, params) => t(key, params),
     })
-      .then((fn) => {
-        unlisten = fn;
-      })
+      .then((fn) => { unlisten = fn; })
       .catch(console.error);
   });
 
@@ -932,20 +269,16 @@
     requirementFeedback.clear();
   });
 
-  async function maybeAutoImportToAnki(apkgPath: string) {
-    await maybeAutoImportApkgToAnki(apkgPath, t);
-  }
-
   function buildConfig() {
     return buildFirstEpisodeFlashcardConfig({
-      ep: episodes[0],
+      ep: episodeCtrl.episodes[0],
       outputDir,
-      cardFilters,
-      mediaSettings,
-      videoHwAccel,
+      cardFilters: settings.cardFilters,
+      mediaSettings: settings.mediaSettings,
+      videoHwAccel: settings.videoHwAccel,
       activeNoteType,
-      getEpisodeNoteType,
-      targetLanguage: getStudiedLanguagePreference(),
+      getEpisodeNoteType: settings.getEpisodeNoteType,
+      targetLanguage: settings.getStudiedLanguagePreference(),
     });
   }
 
@@ -963,99 +296,60 @@
     missingRequirementsMessage: () => t("flashcards.requiredFieldsMissing"),
     addLog: (message, level) => generationStore.addLog(message, level),
   });
+
   async function selectOutputDir() {
     try {
-      const selected = await guardedOpen({ directory: true });
-      if (selected) {
-        outputDir = selected as string;
-        vestaConfig.setItem(OUTPUT_DIR_KEY, outputDir);
-        generationStore.addLog(`${t("flashcards.outputDirSet")}`, "output", outputDir);
-      }
+      const dir = await selectFlashcardsOutputDir(t);
+      if (dir) outputDir = dir;
     } catch (e) {
       generationStore.error = `${t("flashcards.errorSelectingDir")}: ${errorMessage(e)}`;
     }
   }
 
-  async function loadPreview() {
-    await flashcardPreview.load();
-  }
-
-  let exportingDueling = $state(false);
-
-  async function exportDuelingForEpisode(ep: EpisodeEntry | undefined, fromPreview = false) {
-    if (generationStore.isBusy || !ep?.targetSubsPath || !ep?.nativeSubsPath || exportingDueling) return;
-    const baseName = (deriveDeckNameFromFile(ep) || "dueling").replace(/[\\/:*?"<>|]/g, "_");
-    const defaultFilename = `${baseName}.dueling.ass`;
-    const defaultPath = outputDir ? await join(outputDir, defaultFilename) : defaultFilename;
-    const selected = await guardedSave({
-      defaultPath,
-      filters: [
-        { name: "ASS Subtitles", extensions: ["ass"] },
-        { name: "SRT Subtitles", extensions: ["srt"] },
-      ],
-    });
-    if (!selected || generationStore.isBusy) return;
-
-    const format = selected.toLowerCase().endsWith(".srt") ? "srt" : "ass";
-    const config = buildFirstEpisodeFlashcardConfig({
+  function handleExportDueling(ep: EpisodeEntry | undefined, fromPreview = false) {
+    return exportDuelingForEpisode({
       ep,
+      fromPreview,
       outputDir,
-      cardFilters: $state.snapshot(cardFilters),
-      mediaSettings: { ...$state.snapshot(mediaSettings), ...ep.mediaOverrides },
-      videoHwAccel,
+      cardFilters: $state.snapshot(settings.cardFilters),
+      mediaSettings: $state.snapshot(settings.mediaSettings),
+      videoHwAccel: settings.videoHwAccel,
       activeNoteType,
-      getEpisodeNoteType,
-      targetLanguage: getStudiedLanguagePreference(),
+      getEpisodeNoteType: settings.getEpisodeNoteType,
+      targetLanguage: settings.getStudiedLanguagePreference(),
+      t,
+      isExporting: () => exportingDueling,
+      setExporting: (value) => { exportingDueling = value; },
     });
-    if (fromPreview) {
-      await previewStore.applyOverrides(config);
-    }
-
-    exportingDueling = true;
-    try {
-      const result = await invoke<{
-        output_path: string;
-        format: "ass" | "srt";
-        line_count: number;
-        matched_count: number;
-      }>("flashcard_export_dueling", {
-        config,
-        options: {
-          format,
-          output_path: selected,
-          target_first: true,
-          include_unmatched: true,
-        },
-      });
-      const msg = t("flashcards.duelingExported", {
-        count: result.line_count,
-        file: getFileName(result.output_path),
-      });
-      generationStore.addLog(msg, "output", result.output_path);
-      snackbar.show(msg, "success");
-    } catch (e) {
-      const msg = errorMessage(e);
-      generationStore.error = msg;
-      snackbar.show(msg, "error");
-    } finally {
-      exportingDueling = false;
-    }
   }
 
-  let cancelRequested = false;
-
-  async function startSeriesGeneration() {
-    await runFlashcardSeries({
-      generationStore, episodes: $state.snapshot(episodes).map(ep => ({ ...ep, detectedLanguage: subtitleLanguages[ep.targetSubsPath] || ep.detectedLanguage })), t,
-      getEpisodeNoteType,
-      outputDir, cardFilters: $state.snapshot(cardFilters), videoHwAccel, activeNoteType, automaticNoteType,
-      ankiStore: { dictionaryLookup: ankiStore.dictionaryLookup, autoCardFont: ankiStore.autoCardFont, embedCardFont: ankiStore.embedCardFont },
-      previewStore,
-      getEpisodeMediaSettings: ((defaults) => (episode: EpisodeEntry) => ({ ...defaults, ...episode.mediaOverrides }))($state.snapshot(mediaSettings)),
-      getAudioTrackLanguageForEpisode: getPreferredAudioLanguageCodeForEpisode,
-      pickAudioTrackIndexForEpisode,
-      getStudiedLanguagePreference, maybeAutoImportToAnki, invoke,
+  function startGeneration() {
+    return runFlashcardsGenerationFlow({
+      episodes: $state.snapshot(episodeCtrl.episodes),
+      subtitleLanguages: settings.subtitleLanguages,
+      outputDir,
+      cardFilters: $state.snapshot(settings.cardFilters),
+      mediaSettings: $state.snapshot(settings.mediaSettings),
+      videoHwAccel: settings.videoHwAccel,
+      activeNoteType,
+      automaticNoteType,
+      getEpisodeNoteType: settings.getEpisodeNoteType,
+      detectEpisodeLanguage: settings.detectEpisodeLanguage,
+      getPreferredAudioLanguageCodeForEpisode: settings.getPreferredAudioLanguageCodeForEpisode,
+      getStudiedLanguagePreference: settings.getStudiedLanguagePreference,
+      pickAudioTrackIndex: (ep, language) =>
+        pickAudioTrackIndexForEpisode(ep, language, (error, fileName) => {
+          generationStore.addLog(
+            `${t("flashcards.audioTracksError")}: ${errorMessage(error)}`,
+            "warning",
+            fileName,
+          );
+        }),
+      t,
       isCancelled: () => cancelRequested,
+      resetCancel: () => { cancelRequested = false; },
+      canRunFlashcards,
+      onMissingRequirements: promptMissingGenerationRequirements,
       setEpisodeProgress: (current, total) => {
         seriesCurrentEpisode = current;
         seriesTotalEpisodes = total;
@@ -1063,35 +357,8 @@
     });
   }
 
-  async function startGeneration() {
-    if (generationStore.isBusy || previewStore.loading) return;
-    cancelRequested = false;
-    if (!canRunFlashcards) {
-      promptMissingGenerationRequirements();
-      generationStore.error = t("flashcards.requiredFieldsMissing");
-      return;
-    }
-
-    const run = generationStore.operation.begin();
-    if (!run) return;
-    try {
-      await Promise.all(episodes.map(ep => detectEpisodeLanguage(ep.targetSubsPath)));
-      if (cancelRequested) return;
-      await startSeriesGeneration();
-    } finally { run.finish(); }
-  }
-
-  async function cancelGeneration() {
-    if (!generationStore.isBusy || generationStore.operation.cancelRequested) return;
-    cancelRequested = true;
-    try {
-      if (!await generationStore.operation.cancel(() => invoke("flashcard_cancel"))) return;
-      generationStore.addLog(`${t("flashcards.cancelled")}`, "warning");
-    } catch (e) {
-      cancelRequested = false;
-      generationStore.addLog(`${t("sync.cancelFailed")} — ${errorMessage(e)}`, "error");
-      snackbar.show(errorMessage(e), "error");
-    }
+  function cancelGeneration() {
+    return cancelFlashcardsGeneration((value) => { cancelRequested = value; }, t);
   }
 
   function resetGeneration() {
@@ -1100,28 +367,30 @@
 
     // Clear files so the user can insert new ones
     audioSelection.reset();
-    episodes = [];
+    episodeCtrl.episodes = [];
     generationStore.deckName = "";
   }
 
   function handleGlobalKeydown(e: KeyboardEvent) {
     handleFlashcardsKeydown(e, {
       active,
-      bottomContextMenuOpen: !!bottomContextMenu,
-      episodeContextMenuIdx: episodeContextMenu?.idx ?? null,
-      episodeHasMedia: episodeContextMenu ? Boolean(episodes[episodeContextMenu.idx]?.mediaPath) : false,
+      bottomContextMenuOpen: !!episodeCtrl.bottomContextMenu,
+      episodeContextMenuIdx: episodeCtrl.episodeContextMenu?.idx ?? null,
+      episodeHasMedia: episodeCtrl.episodeContextMenu
+        ? Boolean(episodeCtrl.episodes[episodeCtrl.episodeContextMenu.idx]?.mediaPath)
+        : false,
       previewVisible: previewStore.visible,
       canRunFlashcards,
       isBusy: generationStore.isBusy,
       isPreviewLoading: previewStore.loading,
-      onCloseBottomMenu: closeBottomContextMenu,
-      onCloseEpisodeMenu: closeEpisodeContextMenu,
-      onEditContextEpisode: () => { void editContextEpisode(); },
-      onOpenEpisodeMediaSettings: openEpisodeMediaSettings,
-      onRemoveEpisode: removeEpisode,
+      onCloseBottomMenu: episodeCtrl.closeBottomContextMenu,
+      onCloseEpisodeMenu: episodeCtrl.closeEpisodeContextMenu,
+      onEditContextEpisode: () => { void episodeCtrl.editContextEpisode(); },
+      onOpenEpisodeMediaSettings: episodeCtrl.openEpisodeMediaSettings,
+      onRemoveEpisode: episodeCtrl.removeEpisode,
       onStartGeneration: () => { void startGeneration(); },
       onCancelGeneration: () => { void cancelGeneration(); },
-      onLoadPreview: () => { void loadPreview(); },
+      onLoadPreview: () => { void flashcardPreview.load(); },
     });
   }
 </script>
@@ -1137,24 +406,24 @@
       if (e.dataTransfer) {
         e.dataTransfer.dropEffect = 'none';
       }
-      isDraggingOver = false;
+      episodeCtrl.isDraggingOver = false;
       return;
     }
     if (e.dataTransfer) {
       e.dataTransfer.dropEffect = 'copy';
     }
-    isDraggingOver = editingEpisode ? false : true;
+    episodeCtrl.isDraggingOver = episodeCtrl.editingEpisode ? false : true;
   }}
-  ondrop={handleHtmlDrop}
+  ondrop={episodeCtrl.handleHtmlDrop}
   ondragleave={(e) => {
     const rt = e.relatedTarget as HTMLElement | null;
     const ct = e.currentTarget as HTMLElement;
     if (rt && ct.contains(rt)) return;
-    isDraggingOver = false;
+    episodeCtrl.isDraggingOver = false;
   }}
 >
   <div class="flex-1 overflow-hidden overflow-x-hidden p-6 flashcards-scroll min-h-0 flex flex-col {generationStore.isBusy ? 'pointer-events-none opacity-60 select-none' : ''}">
-  {#if isDraggingOver && !editingEpisode}
+  {#if episodeCtrl.isDraggingOver && !episodeCtrl.editingEpisode}
     <div
       class="absolute inset-0 z-50 bg-violet-500/10 border-violet-400/80 text-violet-400 border-2 border-dashed rounded-2xl flex items-center justify-center pointer-events-none"
     >
@@ -1184,39 +453,39 @@
     {hasAnyFiles}
     {proactiveLang}
     {proactiveFont}
-    {isFontBannerDismissed}
+    isFontBannerDismissed={settings.isFontBannerDismissed}
     onFfmpegInstalled={(ok) => (ffmpegAvailable = ok)}
-    onDismissFontBanner={dismissFontBanner}
+    onDismissFontBanner={settings.dismissFontBanner}
   />
 
   {#if previewStore.visible}
     <FlashcardsPreviewModal
       mediaPath={previewMediaPath}
       mediaType={previewMediaType}
-      nativeSubsPath={episodes[0]?.nativeSubsPath || ""}
+      nativeSubsPath={episodeCtrl.episodes[0]?.nativeSubsPath || ""}
       {active}
       {exportingDueling}
-      onExportDueling={() => void exportDuelingForEpisode(episodes[0], true)}
+      onExportDueling={() => void handleExportDueling(episodeCtrl.episodes[0], true)}
     />
   {/if}
 
   {#snippet panelContent(panelId: PanelId)}
     {#if panelId === "files"}
       <FilesOutputPanel
-        highlightClass={panelHighlightClass('files')}
-        {episodes}
-        {getEpisodeNoteType}
+        highlightClass={requirementFeedback.classFor('files')}
+        episodes={episodeCtrl.episodes}
+        getEpisodeNoteType={settings.getEpisodeNoteType}
         {noteTypeOptions}
-        contextTarget={episodeContextMenu}
-        onAddFiles={addSeriesMultipleFiles}
-        onClearAll={clearAllEpisodes}
+        contextTarget={episodeCtrl.episodeContextMenu}
+        onAddFiles={episodeCtrl.addSeriesMultipleFiles}
+        onClearAll={episodeCtrl.clearAllEpisodes}
         {showSnackbar}
-        onSwapAll={swapAllEpisodesSubs}
-        onSwap={swapEpisodeSubs}
-        onEdit={openEpisodeEditor}
-        onMediaSettings={openEpisodeMediaSettings}
-        onRemove={removeEpisode}
-        onContextMenu={openEpisodeContextMenu}
+        onSwapAll={episodeCtrl.swapAllEpisodesSubs}
+        onSwap={episodeCtrl.swapEpisodeSubs}
+        onEdit={episodeCtrl.openEpisodeEditor}
+        onMediaSettings={episodeCtrl.openEpisodeMediaSettings}
+        onRemove={episodeCtrl.removeEpisode}
+        onContextMenu={episodeCtrl.openEpisodeContextMenu}
         {outputDir}
         onExpand={(field) => (expandedPathField = field)}
         onSelectOutput={selectOutputDir}
@@ -1225,28 +494,28 @@
     {:else if panelId === "audioClips"}
       <AudioClipsPanel
         bind:this={audioClipsPanel}
-        bind:settings={mediaSettings}
+        bind:settings={settings.mediaSettings}
         {active}
         {hasAudio}
         mediaType={previewMediaType}
         audioTracks={audioSelection.tracks}
         audioTracksLoading={audioSelection.loading}
         hintLoadMediaFirst={HINT_LOAD_MEDIA_FIRST}
-        firstEpisodeMediaPath={episodes[0]?.mediaPath || ""}
-        firstEpisodeSubsPath={episodes[0]?.targetSubsPath || ""}
-        {episodes}
+        firstEpisodeMediaPath={episodeCtrl.episodes[0]?.mediaPath || ""}
+        firstEpisodeSubsPath={episodeCtrl.episodes[0]?.targetSubsPath || ""}
+        episodes={episodeCtrl.episodes}
         onTrackPicked={() => (audioSelection.automatic = false)}
       />
     {:else if panelId === "snapshots"}
       <SnapshotsPanel
-        bind:settings={mediaSettings}
+        bind:settings={settings.mediaSettings}
         {hasVideo}
         effectiveExportFormat={generationStore.effectiveExportFormat}
         hintLoadVideoFirst={HINT_LOAD_VIDEO_FIRST}
       />
     {:else if panelId === "videoClips"}
       <VideoClipsPanel
-        bind:settings={mediaSettings}
+        bind:settings={settings.mediaSettings}
         {hasVideo}
         effectiveExportFormat={generationStore.effectiveExportFormat}
         hintLoadVideoFirst={HINT_LOAD_VIDEO_FIRST}
@@ -1254,12 +523,11 @@
     {:else if panelId === "cardFilters"}
       <div class="space-y-4">
         <CardFiltersPanel
-          bind:filters={cardFilters}
+          bind:filters={settings.cardFilters}
           {hasAnyFiles}
           hintLoadTargetFirst={HINT_LOAD_TARGET_FIRST}
         />
       </div>
-
     {/if}
   {/snippet}
 
@@ -1270,48 +538,43 @@
   </div>
 
   <FlashcardsOverlays
-    {episodes}
+    episodes={episodeCtrl.episodes}
     {outputDir}
-    {episodeContextMenu}
-    {bottomContextMenu}
-    {inspectedMatch}
-    {inspectedMatchPath}
-    {editingEpisode}
-    {editingEpisodeIndex}
-    {editingEpisodeField}
+    episodeContextMenu={episodeCtrl.episodeContextMenu}
+    bottomContextMenu={episodeCtrl.bottomContextMenu}
+    inspectedMatch={episodeCtrl.inspectedMatch}
+    inspectedMatchPath={episodeCtrl.inspectedMatchPath}
+    editingEpisode={episodeCtrl.editingEpisode}
+    editingEpisodeIndex={episodeCtrl.editingEpisodeIndex}
+    editingEpisodeField={episodeCtrl.editingEpisodeField}
     {expandedPathField}
     {noteTypeOptions}
     {activeNoteType}
     {dropMediaHint}
     {dropSubtitleHint}
-    generateAudio={mediaSettings.generateAudio}
-    bind:mediaNoteTypeId
-    {initialMediaNoteTypeId}
-    {getEpisodeNoteType}
-    {mediaOverrideClass}
-    onCloseEpisodeContextMenu={closeEpisodeContextMenu}
-    onInspectMatch={(ep, path) => { inspectedMatch = ep; inspectedMatchPath = path; }}
-    onCloseInspectMatch={() => (inspectedMatch = null)}
-    onEditContextEpisode={editContextEpisode}
-    onOpenEpisodeMediaSettings={openEpisodeMediaSettings}
+    generateAudio={settings.mediaSettings.generateAudio}
+    bind:mediaNoteTypeId={episodeCtrl.mediaNoteTypeId}
+    initialMediaNoteTypeId={episodeCtrl.initialMediaNoteTypeId}
+    getEpisodeNoteType={settings.getEpisodeNoteType}
+    mediaOverrideClass={settings.mediaOverrideClass}
+    onCloseEpisodeContextMenu={episodeCtrl.closeEpisodeContextMenu}
+    onInspectMatch={episodeCtrl.inspectMatch}
+    onCloseInspectMatch={episodeCtrl.closeInspectMatch}
+    onEditContextEpisode={episodeCtrl.editContextEpisode}
+    onOpenEpisodeMediaSettings={episodeCtrl.openEpisodeMediaSettings}
     onPreviewEpisodeAudio={previewEpisodeAudio}
-    onExportDuelingEpisode={(idx) => void exportDuelingForEpisode(episodes[idx], false)}
-    onRemoveEpisode={removeEpisode}
-    onCloseBottomContextMenu={closeBottomContextMenu}
+    onExportDuelingEpisode={(idx) => void handleExportDueling(episodeCtrl.episodes[idx], false)}
+    onRemoveEpisode={episodeCtrl.removeEpisode}
+    onCloseBottomContextMenu={episodeCtrl.closeBottomContextMenu}
     {onGoToSettings}
-    onUpdateEditingNoteType={(id) => {
-      if (editingEpisode) {
-        editingEpisode.noteTypeId = id === "default" ? undefined : id;
-        syncEpisodeEditor();
-      }
-    }}
-    onCloseEpisodeEditor={closeEpisodeEditor}
-    onRevertEpisodeEditor={revertEpisodeEditor}
-    onSelectEpisodeFile={selectEpisodeFile}
-    onClearEpisodeField={clearEpisodeField}
+    onUpdateEditingNoteType={episodeCtrl.updateEditingNoteType}
+    onCloseEpisodeEditor={episodeCtrl.closeEpisodeEditor}
+    onRevertEpisodeEditor={episodeCtrl.revertEpisodeEditor}
+    onSelectEpisodeFile={episodeCtrl.selectEpisodeFile}
+    onClearEpisodeField={episodeCtrl.clearEpisodeField}
     onExpandPathField={(field) => (expandedPathField = field)}
-    onSaveEpisodeMediaSettings={saveEpisodeMediaSettings}
-    onResetEpisodeMediaSettings={resetEpisodeMediaSettings}
+    onSaveEpisodeMediaSettings={episodeCtrl.saveEpisodeMediaSettings}
+    onResetEpisodeMediaSettings={episodeCtrl.resetEpisodeMediaSettings}
   />
   </div>
 
@@ -1323,15 +586,15 @@
     {automaticNoteType}
     {selectedNoteTypeId}
     {selectNoteType}
-    {episodes}
+    episodes={episodeCtrl.episodes}
     {isApkgSwitchEnabled}
     {canRunFlashcards}
     {generationPromptOpen}
     {generationRequirements}
     {generationRequirementsText}
-    onOpenBottomContextMenu={openBottomContextMenu}
+    onOpenBottomContextMenu={episodeCtrl.openBottomContextMenu}
     {onGoToSettings}
-    onPreview={loadPreview}
+    onPreview={() => { void flashcardPreview.load(); }}
     onStartGeneration={startGeneration}
     onCancelGeneration={cancelGeneration}
     onResetGeneration={resetGeneration}
