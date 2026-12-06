@@ -4,26 +4,26 @@ version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Standalone Whisper transcription benchmark GUI. Ships CPU+Vulkan in-process and fetches CUDA/ROCm/SYCL worker binaries on demand based on detected hardware."
-authors = ["Pierpaolo Spadafora <pierpaolospadafora@proton.me>"]
-license = "GPL-3.0-only"
+authors.workspace = true
+license.workspace = true
 
 [build-dependencies]
-tauri-build = { version = "2.7", features = [] }
+tauri-build = { workspace = true }
 
 [dependencies]
-tauri = { version = "2.12", features = [] }
-serde = { workspace = true, features = ["derive"] }
+tauri = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["full"] }
-tokio-util = "0.7"
+tokio = { workspace = true }
+tokio-util = { workspace = true }
 tempfile = { workspace = true }
 num_cpus = { workspace = true }
 vesta-transcribe = { workspace = true }
-ffmpeg-sidecar = { version = "2.7.0", features = ["download_ffmpeg"] }
+ffmpeg-sidecar = { workspace = true }
 reqwest = { workspace = true, features = ["stream"] }
 futures = { workspace = true }
-sha2 = "0.11"
-zip = "9"
+sha2 = { workspace = true }
+zip = { workspace = true }
 
 # Same split as the main vesta app: portal-based dialogs on Linux.
 [target.'cfg(target_os = "linux")'.dependencies]
