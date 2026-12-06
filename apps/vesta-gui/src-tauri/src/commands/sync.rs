@@ -92,14 +92,14 @@ pub fn sync_get_status(state: State<'_, AppSyncState>) -> Result<SyncStatus, Str
 
 use std::collections::HashSet;
 
-fn map_subtitle_to_info(
+fn build_subtitle_info(
     engine: &SyncEngine,
     sub: &vesta_parser::Subtitle,
-    anchor_ids: &HashSet<u32>,
-) -> Option<SubtitleInfo> {
+    is_anchor: bool,
+) -> SubtitleInfo {
     let (synced_start_ms, synced_end_ms, offset_ms) = engine.get_synced_info_for(sub);
 
-    Some(SubtitleInfo {
+    SubtitleInfo {
         id: sub.id,
         start_ms: sub.start.milliseconds,
         end_ms: sub.end.milliseconds,
@@ -107,8 +107,8 @@ fn map_subtitle_to_info(
         synced_start_ms,
         synced_end_ms,
         offset_ms,
-        is_anchor: anchor_ids.contains(&sub.id),
-    })
+        is_anchor,
+    }
 }
 
 #[tauri::command]
@@ -133,7 +133,7 @@ pub fn sync_get_subtitles_range(
         .iter()
         .skip(start_idx)
         .take(count)
-        .filter_map(|sub| map_subtitle_to_info(engine, sub, &anchor_ids))
+        .map(|sub| build_subtitle_info(engine, sub, anchor_ids.contains(&sub.id)))
         .collect();
 
     Ok(subtitles)
@@ -150,11 +150,12 @@ pub fn sync_get_subtitle(state: State<'_, AppSyncState>, id: u32) -> Result<Subt
         .get_subtitle(id)
         .ok_or(format!("Subtitle {} not found", id))?;
 
-    let anchors = engine.get_anchors();
-    let anchor_ids: HashSet<u32> = anchors.iter().map(|a| a.subtitle_index).collect();
+    let is_anchor = engine
+        .get_anchors()
+        .iter()
+        .any(|anchor| anchor.subtitle_index == id);
 
-    map_subtitle_to_info(engine, sub, &anchor_ids)
-        .ok_or(format!("Failed to synchronize subtitle {}", id))
+    Ok(build_subtitle_info(engine, sub, is_anchor))
 }
 
 #[tauri::command]
@@ -392,7 +393,7 @@ pub async fn sync_prepare_media_for_playback(
 fn get_status_from_engine(engine: &SyncEngine) -> SyncStatus {
     SyncStatus {
         is_loaded: true,
-        srt_path: Some(engine.export_state().srt_path),
+        srt_path: Some(engine.srt_path().to_string()),
         video_path: engine.get_video_path().map(String::from),
         total_subtitles: engine.total_subtitles(),
         anchor_count: engine.anchor_count(),
@@ -479,5 +480,37 @@ mod history_tests {
         // Playback preparation registers native and transcoded files in allowlist.
         allow_playback_media_path(Some(&reloaded_allowlist), &transcoded_path);
         assert!(reloaded_allowlist.is_allowed(&transcoded_path));
+    }
+
+    #[test]
+    fn status_and_subtitle_info_report_srt_path_and_anchor_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let srt_path = dir.path().join("subs.srt");
+        std::fs::write(
+            &srt_path,
+            "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:03,000 --> 00:00:04,000\nTwo\n",
+        )
+        .unwrap();
+        let mut engine = SyncEngine::new(&srt_path).unwrap();
+        engine.add_anchor(1, 1_500, true).unwrap();
+
+        let status = get_status_from_engine(&engine);
+        assert_eq!(status.srt_path.as_deref(), srt_path.to_str());
+
+        let sub1 = engine.get_subtitle(1).unwrap();
+        let info1 = build_subtitle_info(
+            &engine,
+            sub1,
+            engine.get_anchors().iter().any(|a| a.subtitle_index == 1),
+        );
+        assert!(info1.is_anchor);
+
+        let sub2 = engine.get_subtitle(2).unwrap();
+        let info2 = build_subtitle_info(
+            &engine,
+            sub2,
+            engine.get_anchors().iter().any(|a| a.subtitle_index == 2),
+        );
+        assert!(!info2.is_anchor);
     }
 }

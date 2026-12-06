@@ -88,12 +88,15 @@ async fn run_inner(cli: Cli) -> Result<()> {
         return Ok(());
     }
     if let Some(index) = cli.track {
+        let Some(output) = cli.output.as_deref() else {
+            anyhow::bail!("--track requires --output");
+        };
         vesta_extract::embedded::extract_embedded_subtitle(
             &cli.ffmpeg,
             &cli.ffprobe,
             &cli.input,
             index,
-            cli.output.as_deref().expect("clap requires output"),
+            output,
         )
         .await?;
         return Ok(());
@@ -184,5 +187,20 @@ mod tests {
                 .unwrap()
                 .list_tracks
         );
+    }
+
+    #[tokio::test]
+    async fn track_without_output_returns_error_instead_of_panicking() {
+        let cli = Cli {
+            input: PathBuf::from("film.mkv"),
+            list_tracks: false,
+            track: Some(0),
+            ffmpeg: "ffmpeg".to_string(),
+            ffprobe: "ffprobe".to_string(),
+            format: "debug".to_string(),
+            output: None,
+        };
+        let err = run_inner(cli).await.unwrap_err();
+        assert!(err.to_string().contains("--track requires --output"));
     }
 }

@@ -142,6 +142,35 @@ fn validate_icon_path(icon: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn normalize_plugin_scopes(
+    plugin_id: &str,
+    raw_scopes: &[String],
+) -> Result<Vec<String>, String> {
+    let mut normalized = Vec::new();
+    for raw in raw_scopes {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(format!(
+                "Plugin '{plugin_id}' declares an empty permission scope"
+            ));
+        }
+        let canonical = match trimmed.to_ascii_lowercase().as_str() {
+            "network" => "network",
+            "filesystem:downloads" => "filesystem:downloads",
+            "vesta:cli" => "vesta:cli",
+            _ => {
+                return Err(format!(
+                    "Plugin '{plugin_id}' declares unsupported permission scope '{trimmed}'"
+                ));
+            }
+        };
+        if !normalized.iter().any(|existing| existing == canonical) {
+            normalized.push(canonical.to_string());
+        }
+    }
+    Ok(normalized)
+}
+
 impl PluginManifest {
     /// Validates the manifest fields and ensures security constraints.
     pub fn validate(&self) -> Result<(), String> {
@@ -205,6 +234,9 @@ impl PluginManifest {
         {
             validate_icon_path(icon)?;
         }
+
+        // Validate permission scopes
+        normalize_plugin_scopes(&self.id, &self.permissions.scopes)?;
 
         Ok(())
     }
@@ -465,5 +497,44 @@ mod tests {
             vec!["network", "filesystem:downloads"]
         );
         assert!(list_manifest.validate().is_ok());
+    }
+
+    #[test]
+    fn test_validate_rejects_unknown_or_empty_permission_scopes() {
+        let mut manifest = PluginManifest {
+            id: "scope-test".to_string(),
+            name: "Scope Test".to_string(),
+            version: "1.0.0".to_string(),
+            api_version: 1,
+            description: None,
+            long_description: None,
+            readme: None,
+            icon: None,
+            author: None,
+            homepage: None,
+            repository: None,
+            entry: PluginEntry {
+                command: vec!["python3".to_string(), "main.py".to_string()],
+                os: None,
+            },
+            permissions: PluginPermissions {
+                scopes: vec![
+                    "Network".to_string(),
+                    "filesystem:downloads".to_string(),
+                    "VESTA:CLI".to_string(),
+                ],
+            },
+            tab: None,
+            settings: None,
+        };
+        assert!(manifest.validate().is_ok());
+
+        for bad_scope in ["shell:exec", "filesystem:root", "   ", "admin"] {
+            manifest.permissions.scopes = vec![bad_scope.to_string()];
+            assert!(
+                manifest.validate().is_err(),
+                "expected validate() to reject scope {bad_scope:?}"
+            );
+        }
     }
 }

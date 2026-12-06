@@ -1,4 +1,9 @@
-//! Local stdio MCP adapter. Engines remain independent of MCP and Tauri.
+//! Local stdio Model Context Protocol (MCP) server for Vesta.
+//!
+//! Exposes Vesta's subtitle, flashcard, translation, transcription, OCR,
+//! AnkiConnect, and plugin capabilities over JSON-RPC stdio while enforcing
+//! configured read/output directory boundaries and keeping core engines
+//! independent of MCP and Tauri.
 mod jobs;
 mod paths;
 mod provider_config;
@@ -498,13 +503,12 @@ impl VestaMcp {
         let paths = self.paths.clone();
         let anchors = request.anchors;
         let result = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-            let raw_subs = vesta_parser::SrtParser::parse_file(&input)
-                .map_err(|e| format!("Cannot parse SRT input: {e}"))?;
-            if raw_subs.is_empty() {
-                return Err("Input contains no subtitles".into());
-            }
             let mut engine = vesta_sync::SyncEngine::new(&input)
                 .map_err(|e| format!("Cannot load SRT for sync: {e}"))?;
+            let subtitle_count = engine.total_subtitles();
+            if subtitle_count == 0 {
+                return Err("Input contains no subtitles".into());
+            }
             if let Some(anchors) = anchors {
                 let mut seen = std::collections::HashSet::new();
                 let mut timed = Vec::with_capacity(anchors.len());
@@ -520,8 +524,8 @@ impl VestaMcp {
                     if !seen.insert(id) {
                         return Err(format!("Duplicate anchor for subtitle {id}"));
                     }
-                    let sub = raw_subs
-                        .get(&id)
+                    let sub = engine
+                        .get_subtitle(id)
                         .ok_or_else(|| format!("Subtitle {id} not found in input SRT"))?;
                     let orig_ms = i64::try_from(sub.start.total_milliseconds())
                         .map_err(|_| "Subtitle timestamp exceeds supported range".to_string())?;
@@ -544,10 +548,18 @@ impl VestaMcp {
                     Ok(())
                 })?;
             } else {
-                let mut ordered: Vec<_> = raw_subs.values().collect();
-                ordered.sort_by_key(|s| (s.start.total_milliseconds(), s.id));
-                let first = ordered.first().ok_or("Input contains no subtitles")?;
-                let last = ordered.last().ok_or("Input contains no subtitles")?;
+                let (first_id, first_orig, last_id, last_orig) = {
+                    let mut ordered = engine.get_all_subtitles();
+                    ordered.sort_by_key(|s| (s.start.total_milliseconds(), s.id));
+                    let first = *ordered.first().ok_or("Input contains no subtitles")?;
+                    let last = *ordered.last().ok_or("Input contains no subtitles")?;
+                    (
+                        first.id,
+                        first.start.total_milliseconds(),
+                        last.id,
+                        last.start.total_milliseconds(),
+                    )
+                };
                 let map_ts = |orig_ms: u64| -> Result<i64, String> {
                     let scaled = ((orig_ms as f64) * speed).round();
                     if !scaled.is_finite()
@@ -558,15 +570,13 @@ impl VestaMcp {
                     }
                     Ok((scaled as i64).saturating_add(offset_ms))
                 };
-                let first_orig = first.start.total_milliseconds();
-                let last_orig = last.start.total_milliseconds();
                 let first_corr = map_ts(first_orig)?;
                 let last_corr = map_ts(last_orig)?;
                 engine.group_anchor_edits(|eng| -> Result<(), String> {
-                    eng.add_anchor(first.id, first_corr, true)
+                    eng.add_anchor(first_id, first_corr, true)
                         .map_err(|e| e.to_string())?;
-                    if last.id != first.id && last_orig > first_orig {
-                        eng.add_anchor(last.id, last_corr, true)
+                    if last_id != first_id && last_orig > first_orig {
+                        eng.add_anchor(last_id, last_corr, true)
                             .map_err(|e| e.to_string())?;
                     }
                     Ok(())
@@ -581,7 +591,7 @@ impl VestaMcp {
             }
             Ok(json!({
                 "output_path": out_path,
-                "subtitle_count": raw_subs.len(),
+                "subtitle_count": subtitle_count,
                 "anchor_count": engine.anchor_count(),
                 "average_offset_ms": engine.get_average_offset().round() as i64,
             }))
@@ -900,6 +910,9 @@ impl VestaMcp {
             return Err(format!("Plugin '{}' is disabled", req.plugin_id));
         }
 
+        let scopes = extract_and_normalize_plugin_scopes(&req.plugin_id, &plugin)?;
+        let has_downloads_scope = scopes.iter().any(|s| s == "filesystem:downloads");
+
         let cmd_args = resolve_plugin_command(&plugin)?;
         if cmd_args.is_empty() {
             return Err("Empty plugin entry command".into());
@@ -912,7 +925,10 @@ impl VestaMcp {
             dir.join(&req.plugin_id)
         };
         let data_dir = plugin_dir.join("data");
-        let _ = std::fs::create_dir_all(&data_dir);
+        tokio::fs::create_dir_all(&data_dir)
+            .await
+            .map_err(|e| format!("Failed to create plugin data directory: {e}"))?;
+        let downloads_dir = has_downloads_scope.then(|| resolve_downloads_dir(&data_dir));
 
         let mut command = tokio::process::Command::new(&cmd_args[0]);
         if cmd_args.len() > 1 {
@@ -924,17 +940,50 @@ impl VestaMcp {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
+            .env_clear();
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        for key in PLUGIN_ENV_ALLOWLIST {
+            if let Some(val) = std::env::var_os(key) {
+                command.env(key, val);
+            }
+        }
+        command
+            .env("PYTHONUTF8", "1")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
             .env("VESTA_PLUGIN_ID", &req.plugin_id)
             .env("VESTA_API_VERSION", "1")
-            .env("VESTA_DATA_DIR", data_dir.to_string_lossy().as_ref());
+            .env("VESTA_DATA_DIR", data_dir.as_os_str())
+            .env("VESTA_PLUGIN_SCOPES", scopes.join(","));
+        if let Some(ref dl_dir) = downloads_dir {
+            command.env("VESTA_DOWNLOADS_DIR", dl_dir.as_os_str());
+        }
 
         let mut child = command
             .spawn()
             .map_err(|e| format!("Failed to spawn plugin process: {e}"))?;
 
-        let result = run_plugin_rpc_session(&mut child, &req, &plugin, &data_dir).await;
-        let _ = child.kill().await;
-        let _ = child.wait().await;
+        let result = run_plugin_rpc_session(
+            &mut child,
+            &req,
+            &plugin,
+            &data_dir,
+            &scopes,
+            downloads_dir.as_deref(),
+        )
+        .await;
+        if result.is_ok() {
+            if tokio::time::timeout(std::time::Duration::from_millis(100), child.wait())
+                .await
+                .is_err()
+            {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+            }
+        } else {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+        }
         result.map(Json)
     }
 
@@ -1318,6 +1367,149 @@ impl VestaMcp {
 
 const MAX_PLUGIN_RPC_LINE_BYTES: usize = 4 * 1024 * 1024;
 
+const PLUGIN_ENV_ALLOWLIST: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "SystemRoot",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_RUNTIME_DIR",
+];
+
+fn resolve_downloads_dir(data_dir: &Path) -> PathBuf {
+    dirs::download_dir()
+        .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
+        .unwrap_or_else(|| data_dir.join("downloads"))
+}
+
+fn extract_and_normalize_plugin_scopes(
+    plugin_id: &str,
+    plugin: &Value,
+) -> Result<Vec<String>, String> {
+    let raw_permissions = plugin
+        .get("manifest")
+        .and_then(|m| m.get("permissions"))
+        .filter(|v| !v.is_null())
+        .or_else(|| plugin.get("permissions").filter(|v| !v.is_null()));
+
+    let Some(perms_val) = raw_permissions else {
+        return Ok(Vec::new());
+    };
+
+    let raw_scopes: Vec<String> = match perms_val {
+        Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                item.as_str().map(str::to_string).ok_or_else(|| {
+                    format!("Plugin '{plugin_id}' declares non-string permission scope")
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .filter(|item| {
+                !item.starts_with("sharedCredential:")
+                    && !item.starts_with("shared_credential:")
+                    && !item.starts_with("sharedCredentials:")
+                    && !item.starts_with("shared:")
+            })
+            .collect(),
+        Value::Object(obj) => match obj.get("scopes") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    item.as_str().map(str::to_string).ok_or_else(|| {
+                        format!("Plugin '{plugin_id}' declares non-string permission scope")
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => {
+                return Err(format!(
+                    "Plugin '{plugin_id}' permissions.scopes must be an array"
+                ));
+            }
+        },
+        _ => {
+            return Err(format!(
+                "Plugin '{plugin_id}' permissions must be an array or object"
+            ));
+        }
+    };
+
+    let mut normalized = Vec::new();
+    for raw in raw_scopes {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(format!(
+                "Plugin '{plugin_id}' declares an empty permission scope"
+            ));
+        }
+        let canonical = match trimmed.to_ascii_lowercase().as_str() {
+            "network" => "network",
+            "filesystem:downloads" => "filesystem:downloads",
+            "vesta:cli" => "vesta:cli",
+            _ => {
+                return Err(format!(
+                    "Plugin '{plugin_id}' declares unsupported permission scope '{trimmed}'"
+                ));
+            }
+        };
+        if !normalized.iter().any(|existing| existing == canonical) {
+            normalized.push(canonical.to_string());
+        }
+    }
+    Ok(normalized)
+}
+
+async fn send_plugin_shutdown<
+    W: tokio::io::AsyncWrite + Unpin,
+    R: tokio::io::AsyncBufRead + Unpin,
+>(
+    stdin: &mut W,
+    reader: &mut R,
+) {
+    use tokio::io::AsyncWriteExt;
+    let shutdown_req = json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "shutdown",
+        "params": {}
+    });
+    if let Ok(shutdown_json) = serde_json::to_string(&shutdown_req) {
+        let shutdown_line = shutdown_json + "\n";
+        if stdin.write_all(shutdown_line.as_bytes()).await.is_ok() && stdin.flush().await.is_ok() {
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(400), async {
+                while let Ok(Some(line)) =
+                    read_bounded_rpc_line(reader, MAX_PLUGIN_RPC_LINE_BYTES).await
+                {
+                    if let Ok(val) = serde_json::from_str::<Value>(line.trim())
+                        && val.get("id").and_then(|v| v.as_u64()) == Some(3)
+                        && val.get("method").is_none()
+                    {
+                        break;
+                    }
+                }
+            })
+            .await;
+        }
+    }
+}
+
 fn validate_plugin_id(id: &str) -> Result<(), String> {
     if id.is_empty()
         || id.len() > 128
@@ -1368,12 +1560,26 @@ async fn run_plugin_rpc_session(
     req: &PluginCallRequest,
     plugin: &Value,
     data_dir: &Path,
+    scopes: &[String],
+    downloads_dir: Option<&Path>,
 ) -> Result<Value, String> {
     use tokio::io::{AsyncWriteExt, BufReader};
 
     let mut stdin = child.stdin.take().ok_or("Failed to capture stdin")?;
     let stdout = child.stdout.take().ok_or("Failed to capture stdout")?;
     let mut reader = BufReader::new(stdout);
+
+    let mut permissions_obj = serde_json::Map::new();
+    permissions_obj.insert(
+        "scopes".to_string(),
+        Value::Array(scopes.iter().cloned().map(Value::String).collect()),
+    );
+    if let Some(dl_dir) = downloads_dir {
+        permissions_obj.insert(
+            "downloadsDir".to_string(),
+            Value::String(dl_dir.to_string_lossy().into_owned()),
+        );
+    }
 
     let init_req = json!({
         "jsonrpc": "2.0",
@@ -1384,7 +1590,8 @@ async fn run_plugin_rpc_session(
             "dataDir": data_dir.to_string_lossy(),
             "locale": "en",
             "expertMode": req.expert_mode.unwrap_or(false),
-            "settings": plugin.get("settings").cloned().unwrap_or(json!({}))
+            "settings": plugin.get("settings").cloned().unwrap_or(json!({})),
+            "permissions": Value::Object(permissions_obj),
         }
     });
     let init_line = serde_json::to_string(&init_req).map_err(|e| e.to_string())? + "\n";
@@ -1393,14 +1600,30 @@ async fn run_plugin_rpc_session(
         .await
         .map_err(|e| e.to_string())?;
     stdin.flush().await.map_err(|e| e.to_string())?;
-    let init_reply = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        read_bounded_rpc_line(&mut reader, MAX_PLUGIN_RPC_LINE_BYTES),
-    )
+    let init_val = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let line = read_bounded_rpc_line(&mut reader, MAX_PLUGIN_RPC_LINE_BYTES)
+                .await?
+                .ok_or_else(|| "Plugin process closed stdout during initialize".to_string())?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+                continue;
+            };
+            if val.get("id").and_then(|v| v.as_u64()) == Some(1) && val.get("method").is_none() {
+                break Ok::<Value, String>(val);
+            }
+        }
+    })
     .await
-    .map_err(|_| "Plugin initialize timed out after 10s".to_string())??
-    .ok_or_else(|| "Plugin process closed stdout during initialize".to_string())?;
-    let _init_val: Value = serde_json::from_str(&init_reply).map_err(|e| e.to_string())?;
+    .map_err(|_| "Plugin initialize timed out after 10s".to_string())??;
+
+    if let Some(err) = init_val.get("error").filter(|e| !e.is_null()) {
+        send_plugin_shutdown(&mut stdin, &mut reader).await;
+        return Err(format!("Plugin initialize RPC error: {err}"));
+    }
 
     let method = if req.widget_id.is_some() {
         "event"
@@ -1499,10 +1722,12 @@ async fn run_plugin_rpc_session(
     .map_err(|_| "Plugin RPC call timed out after 30s".to_string())??;
     let resp: Value = serde_json::from_str(&response_line).map_err(|e| e.to_string())?;
 
-    if let Some(err) = resp.get("error") {
+    if let Some(err) = resp.get("error").filter(|e| !e.is_null()) {
+        send_plugin_shutdown(&mut stdin, &mut reader).await;
         return Err(format!("Plugin RPC error: {err}"));
     }
 
+    send_plugin_shutdown(&mut stdin, &mut reader).await;
     Ok(resp.get("result").cloned().unwrap_or(json!({})))
 }
 
@@ -2744,5 +2969,240 @@ assert any(r.get("id") == 3 and r.get("result") == {"status": "ok"} for r in res
             let req: ManageLocalModelsRequest = serde_json::from_value(bad).unwrap();
             assert!(mcp.manage_local_models(Parameters(req)).await.is_err());
         }
+    }
+
+    static TEST_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    struct EnvGuard(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (key, prev) in self.0.drain(..).rev() {
+                // SAFETY: tests holding TEST_ENV_LOCK serialize all process env mutations.
+                unsafe {
+                    match prev {
+                        Some(val) => std::env::set_var(key, val),
+                        None => std::env::remove_var(key),
+                    }
+                }
+            }
+        }
+    }
+
+    fn setup_mock_plugin(
+        root: &Path,
+        plugin_id: &str,
+        script: &str,
+        permissions: Value,
+    ) -> (VestaMcp, PathBuf) {
+        let read_root = root.join("read");
+        let output_root = root.join("output");
+        let plugins_dir = root.join("plugins");
+        let installed_dir = plugins_dir.join("installed").join(plugin_id);
+        std::fs::create_dir_all(&read_root).unwrap();
+        std::fs::create_dir_all(&output_root).unwrap();
+        std::fs::create_dir_all(&installed_dir).unwrap();
+        std::fs::write(installed_dir.join("main.py"), script).unwrap();
+
+        let registry = json!({
+            "plugins": [{
+                "id": plugin_id,
+                "name": format!("Test {plugin_id}"),
+                "version": "0.1.0",
+                "enabled": true,
+                "settings": {},
+                "manifest": {
+                    "id": plugin_id,
+                    "name": format!("Test {plugin_id}"),
+                    "version": "0.1.0",
+                    "apiVersion": 1,
+                    "entry": {
+                        "command": ["python3", "-u", "main.py"]
+                    },
+                    "permissions": permissions
+                }
+            }]
+        });
+        std::fs::write(
+            plugins_dir.join("plugins.json"),
+            serde_json::to_string_pretty(&registry).unwrap(),
+        )
+        .unwrap();
+
+        let paths = Paths::new(vec![read_root], output_root).unwrap();
+        (
+            VestaMcp::with_plugins_dir(paths, ProviderConfig::default(), Some(plugins_dir)),
+            installed_dir,
+        )
+    }
+
+    #[tokio::test]
+    async fn call_plugin_strips_secret_env_vars_and_passes_scopes() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"import json, os, sys
+
+init_params = {}
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    req = json.loads(line)
+    m = req.get("method")
+    if m == "initialize":
+        init_params = req.get("params", {})
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"status": "ok"}}), flush=True)
+    elif m == "render":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"env": dict(os.environ), "init": init_params}}), flush=True)
+    elif m == "shutdown":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"status": "ok"}}), flush=True)
+        break
+"#;
+        let (mcp, _) = setup_mock_plugin(
+            dir.path(),
+            "env-isolation",
+            script,
+            json!(["filesystem:downloads", "network"]),
+        );
+
+        let result = {
+            let _lock = TEST_ENV_LOCK.lock().await;
+            let _restore = EnvGuard(vec![
+                ("OPENAI_API_KEY", std::env::var_os("OPENAI_API_KEY")),
+                ("GEMINI_API_KEY", std::env::var_os("GEMINI_API_KEY")),
+            ]);
+            // SAFETY: serialized under TEST_ENV_LOCK.
+            unsafe {
+                std::env::set_var("OPENAI_API_KEY", "sk-secret-openai-test");
+                std::env::set_var("GEMINI_API_KEY", "gm-secret-gemini-test");
+            }
+            mcp.call_plugin(Parameters(PluginCallRequest {
+                plugin_id: "env-isolation".to_string(),
+                screen: Some("main".to_string()),
+                widget_id: None,
+                event_type: None,
+                values: None,
+                expert_mode: Some(false),
+            }))
+            .await
+            .unwrap()
+            .0
+        };
+
+        let env_map = result["env"].as_object().unwrap();
+        assert!(!env_map.contains_key("OPENAI_API_KEY"));
+        assert!(!env_map.contains_key("GEMINI_API_KEY"));
+        assert_eq!(env_map["VESTA_PLUGIN_ID"], "env-isolation");
+        assert_eq!(env_map["VESTA_API_VERSION"], "1");
+        assert_eq!(
+            env_map["VESTA_PLUGIN_SCOPES"],
+            "filesystem:downloads,network"
+        );
+        assert!(env_map.contains_key("VESTA_DATA_DIR"));
+        assert!(env_map.contains_key("VESTA_DOWNLOADS_DIR"));
+        assert_eq!(
+            result["init"]["permissions"]["scopes"],
+            json!(["filesystem:downloads", "network"])
+        );
+        assert!(result["init"]["permissions"]["downloadsDir"].is_string());
+    }
+
+    #[tokio::test]
+    async fn call_plugin_ignores_startup_notifications_checks_init_error_and_sends_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"import json, os, sys
+
+# Emit blank line and startup notification before responding to initialize.
+print("", flush=True)
+print(json.dumps({"jsonrpc": "2.0", "method": "ui.log", "params": {"level": "info", "msg": "booting"}}), flush=True)
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    req = json.loads(line)
+    m = req.get("method")
+    if m == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"status": "ok"}}), flush=True)
+    elif m == "render":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"root": {"type": "text", "text": "ok"}}}), flush=True)
+    elif m == "shutdown":
+        marker = os.path.join(os.environ["VESTA_DATA_DIR"], "shutdown.marker")
+        with open(marker, "w", encoding="utf-8") as fh:
+            fh.write("shutdown-received")
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"status": "ok"}}), flush=True)
+        break
+"#;
+        let (mcp, installed_dir) =
+            setup_mock_plugin(dir.path(), "startup-notif", script, json!([]));
+        let res = mcp
+            .call_plugin(Parameters(PluginCallRequest {
+                plugin_id: "startup-notif".to_string(),
+                screen: Some("main".to_string()),
+                widget_id: None,
+                event_type: None,
+                values: None,
+                expert_mode: None,
+            }))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(res["root"]["text"], "ok");
+        assert_eq!(
+            std::fs::read_to_string(installed_dir.join("data").join("shutdown.marker")).unwrap(),
+            "shutdown-received"
+        );
+
+        // Initialize error must abort the session before invoking render.
+        let err_dir = tempfile::tempdir().unwrap();
+        let err_script = r#"import json, sys
+for line in sys.stdin:
+    req = json.loads(line)
+    if req.get("method") == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32000, "message": "init denied"}}), flush=True)
+    elif req.get("method") == "shutdown":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"status": "ok"}}), flush=True)
+        break
+"#;
+        let (err_mcp, _) = setup_mock_plugin(err_dir.path(), "init-err", err_script, json!([]));
+        let Err(err) = err_mcp
+            .call_plugin(Parameters(PluginCallRequest {
+                plugin_id: "init-err".to_string(),
+                screen: Some("main".to_string()),
+                widget_id: None,
+                event_type: None,
+                values: None,
+                expert_mode: None,
+            }))
+            .await
+        else {
+            panic!("expected initialize error");
+        };
+        assert!(err.contains("Plugin initialize RPC error"), "{err}");
+
+        // Unsupported manifest permission scope is rejected before spawning.
+        let bad_scope_dir = tempfile::tempdir().unwrap();
+        let (bad_scope_mcp, _) = setup_mock_plugin(
+            bad_scope_dir.path(),
+            "bad-scope",
+            script,
+            json!(["shell:exec"]),
+        );
+        let Err(scope_err) = bad_scope_mcp
+            .call_plugin(Parameters(PluginCallRequest {
+                plugin_id: "bad-scope".to_string(),
+                screen: None,
+                widget_id: None,
+                event_type: None,
+                values: None,
+                expert_mode: None,
+            }))
+            .await
+        else {
+            panic!("expected unsupported scope error");
+        };
+        assert!(
+            scope_err.contains("unsupported permission scope"),
+            "{scope_err}"
+        );
     }
 }

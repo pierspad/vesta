@@ -97,8 +97,10 @@ pub async fn plugin_render(
             is_expert,
         )
         .await?;
-    if let Some(allowlist) = app.try_state::<MediaAllowlist>() {
-        allowlist_plugin_media_paths(&mut res, &allowlist);
+    if let Some(allowlist) = app.try_state::<MediaAllowlist>()
+        && let Some((data_dir, downloads_dir)) = state.allowed_media_roots(&plugin_id).await
+    {
+        allowlist_plugin_media_paths(&mut res, &allowlist, &data_dir, downloads_dir.as_deref());
     }
     Ok(res)
 }
@@ -117,8 +119,10 @@ pub async fn plugin_dispatch_event(
     let mut res = state
         .dispatch_event(Some(app.clone()), &plugin_id, &event, &loc, is_expert)
         .await?;
-    if let Some(allowlist) = app.try_state::<MediaAllowlist>() {
-        allowlist_plugin_media_paths(&mut res, &allowlist);
+    if let Some(allowlist) = app.try_state::<MediaAllowlist>()
+        && let Some((data_dir, downloads_dir)) = state.allowed_media_roots(&plugin_id).await
+    {
+        allowlist_plugin_media_paths(&mut res, &allowlist, &data_dir, downloads_dir.as_deref());
     }
     Ok(res)
 }

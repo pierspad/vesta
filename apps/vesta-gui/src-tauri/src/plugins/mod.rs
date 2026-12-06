@@ -10,7 +10,7 @@ use manifest::PluginManifest;
 use registry::{InstalledPlugin, PluginRegistry};
 use runtime::PluginRuntimeManager;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -149,7 +149,24 @@ pub fn resolve_plugin_icon_data_url(
 impl PluginManager {
     pub fn new(base_dir: PathBuf) -> Self {
         let registry_file = base_dir.join("plugins.json");
-        let registry = PluginRegistry::load_from_file(&registry_file).unwrap_or_default();
+        let registry = match PluginRegistry::load_from_file(&registry_file) {
+            Ok(reg) => reg,
+            Err(err) => {
+                eprintln!("Warning: {err}");
+                if registry_file.exists() {
+                    let ts = Utc::now().timestamp();
+                    let backup_path = base_dir.join(format!("plugins.json.corrupt.{ts}"));
+                    if let Err(rename_err) = fs::rename(&registry_file, &backup_path) {
+                        eprintln!(
+                            "Warning: Failed to back up corrupt registry {} to {}: {rename_err}",
+                            registry_file.display(),
+                            backup_path.display()
+                        );
+                    }
+                }
+                PluginRegistry::default()
+            }
+        };
         Self {
             base_dir,
             registry_file,
@@ -162,10 +179,30 @@ impl PluginManager {
         self.base_dir.join("installed")
     }
 
+    /// Returns the plugin's `data_dir` and optional `downloads_dir` (when
+    /// `filesystem:downloads` is granted) for media allowlisting.
+    pub async fn allowed_media_roots(&self, plugin_id: &str) -> Option<(PathBuf, Option<PathBuf>)> {
+        let scopes = {
+            let reg = self.registry.lock().await;
+            let plugin = reg.get(plugin_id)?;
+            manifest::normalize_plugin_scopes(
+                &plugin.manifest.id,
+                &plugin.manifest.permissions.scopes,
+            )
+            .ok()?
+        };
+        let data_dir = self.plugins_dir().join(plugin_id).join("data");
+        let has_downloads = scopes.iter().any(|s| s == "filesystem:downloads");
+        let downloads_dir = has_downloads.then(|| runtime::resolve_downloads_dir(&data_dir));
+        Some((data_dir, downloads_dir))
+    }
+
     /// Returns list of all installed plugins.
     pub async fn list(&self) -> Vec<InstalledPlugin> {
-        let reg = self.registry.lock().await;
-        let mut list = reg.list();
+        let mut list = {
+            let reg = self.registry.lock().await;
+            reg.list()
+        };
         for plugin in &mut list {
             if plugin.icon_url.is_none() {
                 let plugin_dir = self.plugins_dir().join(&plugin.id);
@@ -256,41 +293,77 @@ impl PluginManager {
         {
             return Err("Plugin release tag and manifest version do not match".into());
         }
+        let target_dir = plugins_dir.join(&manifest.id);
+        let backup = staging.path().join("previous");
+        let data = target_dir.join("data");
+        let (had_previous, existing_installed_at, existing_settings, enabled) = {
+            let reg = self.registry.lock().await;
+            let existing = reg.get(&manifest.id);
+            if existing.is_some_and(|plugin| plugin.source_url != source.original_url) {
+                return Err("A plugin with this ID is installed from a different source".into());
+            }
+            if update_id.is_some() && existing.is_none() {
+                return Err("Plugin was uninstalled while checking for an update".into());
+            }
+            if update_id.is_some()
+                && let Some(plugin) = existing
+            {
+                let existing_scopes: HashSet<String> = manifest::normalize_plugin_scopes(
+                    &plugin.manifest.id,
+                    &plugin.manifest.permissions.scopes,
+                )?
+                .into_iter()
+                .collect();
+                let incoming_scopes =
+                    manifest::normalize_plugin_scopes(&manifest.id, &manifest.permissions.scopes)?;
+                if incoming_scopes
+                    .iter()
+                    .any(|scope| !existing_scopes.contains(scope))
+                {
+                    return Err(
+                        "Update requests additional permissions. Inspect and install it explicitly."
+                            .into(),
+                    );
+                }
+            }
+            let had_previous = target_dir.exists();
+            if had_previous && incoming.join("data").exists() {
+                return Err("Plugin update archive must not contain a data directory".into());
+            }
+            (
+                had_previous,
+                existing.map(|plugin| plugin.installed_at.clone()),
+                existing
+                    .map(|plugin| plugin.settings.clone())
+                    .unwrap_or_default(),
+                existing.is_none_or(|plugin| plugin.enabled),
+            )
+        };
+
+        if had_previous {
+            self.runtime.stop_plugin(&manifest.id).await;
+        }
+
         let mut reg = self.registry.lock().await;
         let existing = reg.get(&manifest.id);
         if existing.is_some_and(|plugin| plugin.source_url != source.original_url) {
             return Err("A plugin with this ID is installed from a different source".into());
         }
         if update_id.is_some() && existing.is_none() {
-            return Err("Plugin was uninstalled while checking for an update".into());
+            return Err("Plugin was uninstalled while updating".into());
         }
-        if update_id.is_some()
-            && existing.is_some_and(|plugin| {
-                manifest
-                    .permissions
-                    .scopes
-                    .iter()
-                    .any(|scope| !plugin.manifest.permissions.scopes.contains(scope))
-            })
-        {
-            return Err(
-                "Update requests additional permissions. Inspect and install it explicitly.".into(),
-            );
-        }
-        let existing_installed_at = existing.map(|plugin| plugin.installed_at.clone());
+        let existing_installed_at = existing
+            .map(|plugin| plugin.installed_at.clone())
+            .or(existing_installed_at);
         let existing_settings = existing
             .map(|plugin| plugin.settings.clone())
-            .unwrap_or_default();
-        let enabled = existing.is_none_or(|plugin| plugin.enabled);
-        let target_dir = plugins_dir.join(&manifest.id);
-        let backup = staging.path().join("previous");
+            .unwrap_or(existing_settings);
+        let enabled = existing.map_or(enabled, |plugin| plugin.enabled);
         let had_previous = target_dir.exists();
-        let data = target_dir.join("data");
         if had_previous && incoming.join("data").exists() {
             return Err("Plugin update archive must not contain a data directory".into());
         }
         if had_previous {
-            self.runtime.stop_plugin(&manifest.id).await;
             fs::rename(&target_dir, &backup).map_err(|e| e.to_string())?;
         }
         let publish = (|| -> Result<(), String> {
@@ -370,10 +443,12 @@ impl PluginManager {
 
     /// Disables a plugin, terminating its child process if running.
     pub async fn disable(&self, id: &str) -> Result<(), String> {
+        {
+            let mut reg = self.registry.lock().await;
+            reg.set_enabled(id, false)?;
+            reg.save_to_file(&self.registry_file)?;
+        }
         self.runtime.stop_plugin(id).await;
-        let mut reg = self.registry.lock().await;
-        reg.set_enabled(id, false)?;
-        reg.save_to_file(&self.registry_file)?;
         Ok(())
     }
 
@@ -384,10 +459,12 @@ impl PluginManager {
         }
 
         {
-            let reg = self.registry.lock().await;
+            let mut reg = self.registry.lock().await;
             if reg.get(id).is_none() {
                 return Err(format!("Plugin '{id}' is not installed"));
             }
+            reg.remove(id);
+            reg.save_to_file(&self.registry_file)?;
         }
 
         self.runtime.stop_plugin(id).await;
@@ -408,9 +485,6 @@ impl PluginManager {
                 .map_err(|e| format!("Failed to delete plugin files: {e}"))?;
         }
 
-        let mut reg = self.registry.lock().await;
-        reg.remove(id);
-        reg.save_to_file(&self.registry_file)?;
         Ok(())
     }
 
@@ -611,10 +685,48 @@ fn resolve_local_media_path(raw: &str) -> PathBuf {
     PathBuf::from(trimmed)
 }
 
+const ALLOWED_PLUGIN_MEDIA_EXTENSIONS: &[&str] = &[
+    "mp4", "mkv", "webm", "mov", "avi", "m4v", "mp3", "wav", "ogg", "flac", "m4a", "aac", "opus",
+    "png", "jpg", "jpeg", "webp", "gif", "svg",
+];
+
+struct AllowedMediaRoots {
+    data_dir: Option<PathBuf>,
+    downloads_dir: Option<PathBuf>,
+}
+
+impl AllowedMediaRoots {
+    fn new(data_dir: &Path, downloads_dir: Option<&Path>) -> Self {
+        Self {
+            data_dir: fs::canonicalize(data_dir).ok(),
+            downloads_dir: downloads_dir.and_then(|d| fs::canonicalize(d).ok()),
+        }
+    }
+
+    fn contains(&self, canonical_file: &Path) -> bool {
+        self.data_dir
+            .as_ref()
+            .is_some_and(|root| canonical_file.starts_with(root))
+            || self
+                .downloads_dir
+                .as_ref()
+                .is_some_and(|root| canonical_file.starts_with(root))
+    }
+}
+
+fn is_allowed_plugin_media_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            ALLOWED_PLUGIN_MEDIA_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+        })
+}
+
 fn allowlist_media_field(
     obj: &mut serde_json::Map<String, serde_json::Value>,
     key: &str,
     allowlist: &crate::media_stream::MediaAllowlist,
+    roots: &AllowedMediaRoots,
 ) {
     let Some(val) = obj.get_mut(key) else {
         return;
@@ -626,45 +738,63 @@ fn allowlist_media_field(
         return;
     }
     let resolved = resolve_local_media_path(raw);
-    if allowlist.allow_file(&resolved).is_ok() && raw.trim().starts_with('~') {
-        *val = serde_json::Value::String(resolved.to_string_lossy().into_owned());
+    let Ok(link_meta) = fs::symlink_metadata(&resolved) else {
+        return;
+    };
+    if link_meta.file_type().is_symlink() {
+        return;
+    }
+    let Ok(canonical) = fs::canonicalize(&resolved) else {
+        return;
+    };
+    if !roots.contains(&canonical) || !is_allowed_plugin_media_extension(&canonical) {
+        return;
+    }
+    if allowlist.allow_file(&canonical).is_ok() && raw.trim().starts_with('~') {
+        *val = serde_json::Value::String(canonical.to_string_lossy().into_owned());
     }
 }
 
 fn allowlist_widget_tree(
     node: &mut serde_json::Value,
     allowlist: &crate::media_stream::MediaAllowlist,
+    roots: &AllowedMediaRoots,
 ) {
     let Some(obj) = node.as_object_mut() else {
         return;
     };
     if obj.get("type").and_then(|v| v.as_str()) == Some("mediaPlayer") {
-        allowlist_media_field(obj, "src", allowlist);
-        allowlist_media_field(obj, "poster", allowlist);
+        allowlist_media_field(obj, "src", allowlist, roots);
+        allowlist_media_field(obj, "poster", allowlist, roots);
     }
     if let Some(serde_json::Value::Array(children)) = obj.get_mut("children") {
         for child in children {
-            allowlist_widget_tree(child, allowlist);
+            allowlist_widget_tree(child, allowlist, roots);
         }
     }
 }
 
-/// Registers local filesystem paths referenced by `mediaPlayer` widgets in `MediaAllowlist`.
+/// Registers local media paths referenced by `mediaPlayer` widgets in `MediaAllowlist`
+/// when they reside inside the plugin's `data_dir` (or `downloads_dir` if granted) and
+/// carry an allowed media/image extension.
 pub fn allowlist_plugin_media_paths(
     response: &mut serde_json::Value,
     allowlist: &crate::media_stream::MediaAllowlist,
+    data_dir: &Path,
+    downloads_dir: Option<&Path>,
 ) {
     let Some(obj) = response.as_object_mut() else {
         return;
     };
+    let roots = AllowedMediaRoots::new(data_dir, downloads_dir);
     if let Some(root) = obj.get_mut("root") {
-        allowlist_widget_tree(root, allowlist);
+        allowlist_widget_tree(root, allowlist, &roots);
     }
     if let Some(serde_json::Value::Object(footer)) = obj.get_mut("footer") {
         for slot in ["left", "center", "right"] {
             if let Some(serde_json::Value::Array(nodes)) = footer.get_mut(slot) {
                 for node in nodes {
-                    allowlist_widget_tree(node, allowlist);
+                    allowlist_widget_tree(node, allowlist, &roots);
                 }
             }
         }
@@ -673,13 +803,13 @@ pub fn allowlist_plugin_media_paths(
         if let Some(serde_json::Value::Object(insert)) = patch.get_mut("insert")
             && let Some(node) = insert.get_mut("node")
         {
-            allowlist_widget_tree(node, allowlist);
+            allowlist_widget_tree(node, allowlist, &roots);
         }
         if let Some(serde_json::Value::Object(set_props)) = patch.get_mut("setProps") {
             for props in set_props.values_mut() {
                 if let Some(props_obj) = props.as_object_mut() {
-                    allowlist_media_field(props_obj, "src", allowlist);
-                    allowlist_media_field(props_obj, "poster", allowlist);
+                    allowlist_media_field(props_obj, "src", allowlist, &roots);
+                    allowlist_media_field(props_obj, "poster", allowlist, &roots);
                 }
             }
         }
@@ -976,12 +1106,25 @@ for line in sys.stdin:
     #[test]
     fn allowlist_plugin_media_paths_registers_local_media_player_sources() {
         let dir = tempfile::tempdir().unwrap();
-        let video = dir.path().join("clip.mp4");
-        let poster = dir.path().join("thumb.jpg");
-        let patched = dir.path().join("patched.mp3");
+        let data_dir = dir.path().join("data");
+        let downloads_dir = dir.path().join("downloads");
+        let outside_dir = dir.path().join("outside");
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::create_dir_all(&downloads_dir).unwrap();
+        fs::create_dir_all(&outside_dir).unwrap();
+
+        let video = data_dir.join("clip.mp4");
+        let poster = data_dir.join("thumb.jpg");
+        let patched = data_dir.join("patched.mp3");
+        let non_media = data_dir.join("secret.txt");
+        let dl_video = downloads_dir.join("ep.mkv");
+        let outside_video = outside_dir.join("host_secret.mp4");
         fs::write(&video, b"mp4").unwrap();
         fs::write(&poster, b"jpg").unwrap();
         fs::write(&patched, b"mp3").unwrap();
+        fs::write(&non_media, b"text").unwrap();
+        fs::write(&dl_video, b"mkv").unwrap();
+        fs::write(&outside_video, b"mp4").unwrap();
 
         let allowlist = crate::media_stream::MediaAllowlist::default();
         let mut response = serde_json::json!({
@@ -992,6 +1135,19 @@ for line in sys.stdin:
                         "type": "mediaPlayer",
                         "src": video.to_string_lossy(),
                         "poster": poster.to_string_lossy()
+                    },
+                    {
+                        "type": "mediaPlayer",
+                        "src": non_media.to_string_lossy(),
+                        "poster": outside_video.to_string_lossy()
+                    },
+                    {
+                        "type": "mediaPlayer",
+                        "src": dl_video.to_string_lossy()
+                    },
+                    {
+                        "type": "mediaPlayer",
+                        "src": "/etc/passwd"
                     },
                     {
                         "type": "mediaPlayer",
@@ -1006,9 +1162,76 @@ for line in sys.stdin:
             }
         });
 
-        allowlist_plugin_media_paths(&mut response, &allowlist);
+        // Without downloads scope, downloads_dir is NOT allowed
+        allowlist_plugin_media_paths(&mut response, &allowlist, &data_dir, None);
         assert!(allowlist.is_allowed(&video));
         assert!(allowlist.is_allowed(&poster));
         assert!(allowlist.is_allowed(&patched));
+        assert!(!allowlist.is_allowed(&non_media));
+        assert!(!allowlist.is_allowed(&outside_video));
+        assert!(!allowlist.is_allowed(&dl_video));
+        assert!(!allowlist.is_allowed(Path::new("/etc/passwd")));
+
+        // With downloads scope, downloads_dir media IS allowed, outside/non-media still rejected
+        allowlist_plugin_media_paths(&mut response, &allowlist, &data_dir, Some(&downloads_dir));
+        assert!(allowlist.is_allowed(&dl_video));
+        assert!(!allowlist.is_allowed(&outside_video));
+        assert!(!allowlist.is_allowed(&non_media));
+    }
+
+    #[test]
+    fn corrupt_plugins_json_is_backed_up_before_default_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry_file = dir.path().join("plugins.json");
+        fs::write(&registry_file, "{not valid json!!!").unwrap();
+
+        let pm = PluginManager::new(dir.path().to_path_buf());
+        assert!(!registry_file.exists());
+        let backups: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("plugins.json.corrupt.")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(
+            fs::read_to_string(backups[0].path()).unwrap(),
+            "{not valid json!!!"
+        );
+        drop(pm);
+    }
+
+    #[tokio::test]
+    async fn update_checks_normalized_scopes_for_permission_escalation() {
+        let base = tempfile::tempdir().unwrap();
+        let manager = PluginManager::new(base.path().join("plugins"));
+        let source = base.path().join("source");
+        fs::create_dir(&source).unwrap();
+
+        let mut manifest = make_test_manifest(None, None);
+        manifest.permissions.scopes = vec!["network".to_string()];
+        let manifest_path = source.join("vesta-plugin.json");
+        fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        manager
+            .install(source.to_str().unwrap(), None)
+            .await
+            .unwrap();
+
+        // Case/whitespace equivalent scope is not an escalation
+        manifest.version = "1.1.0".to_string();
+        manifest.permissions.scopes = vec![" Network ".to_string()];
+        fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let updated = manager.update(&manifest.id, None).await.unwrap();
+        assert_eq!(updated.version, "1.1.0");
+
+        // Adding a new scope is rejected as escalation
+        manifest.version = "1.2.0".to_string();
+        manifest.permissions.scopes = vec!["network".to_string(), "vesta:cli".to_string()];
+        fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let err = manager.update(&manifest.id, None).await.unwrap_err();
+        assert!(err.contains("additional permissions"), "{err}");
     }
 }

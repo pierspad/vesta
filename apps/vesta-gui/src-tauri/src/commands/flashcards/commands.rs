@@ -7,6 +7,25 @@ use vesta_flashcards::{
 
 use crate::commands::media::{resolve_ffmpeg_path, resolve_ffprobe_path};
 
+static MEDIA_HEAD_CLIENT: std::sync::LazyLock<Result<reqwest::Client, String>> =
+    std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .map_err(|error| error.to_string())
+    });
+
+static FFMPEG_DOWNLOAD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn safe_local_media_arg(media_path: &str) -> std::borrow::Cow<'_, str> {
+    let path = std::path::Path::new(media_path);
+    if path.is_relative() && (media_path.starts_with('-') || media_path.contains(':')) {
+        std::borrow::Cow::Owned(format!("./{media_path}"))
+    } else {
+        std::borrow::Cow::Borrowed(media_path)
+    }
+}
+
 async fn resolve_media_tools(app: &AppHandle) -> MediaTools {
     MediaTools {
         ffmpeg: resolve_ffmpeg_path(Some(app)).await,
@@ -246,10 +265,7 @@ pub async fn setup_media_status(app: AppHandle) -> Result<SetupMediaStatus, Stri
     } else {
         match ffmpeg_sidecar::download::ffmpeg_download_url() {
             Ok(url) => {
-                let client = reqwest::Client::builder()
-                    .timeout(std::time::Duration::from_secs(10))
-                    .build()
-                    .map_err(|error| error.to_string())?;
+                let client = MEDIA_HEAD_CLIENT.as_ref().map_err(Clone::clone)?;
                 match client.head(url).send().await {
                     Ok(response) if response.status().is_success() => response
                         .headers()
@@ -271,6 +287,8 @@ pub async fn setup_media_status(app: AppHandle) -> Result<SetupMediaStatus, Stri
 #[tauri::command]
 pub async fn flashcard_download_ffmpeg(app: AppHandle) -> Result<bool, String> {
     use ffmpeg_sidecar::download::{download_ffmpeg_package, ffmpeg_download_url, unpack_ffmpeg};
+
+    let _download_guard = FFMPEG_DOWNLOAD_LOCK.lock().await;
 
     let app_data = app
         .path()
@@ -449,19 +467,25 @@ pub async fn flashcard_merge_apkg(
 #[tauri::command]
 pub async fn flashcard_media_duration(app: AppHandle, path: String) -> Result<f64, String> {
     let ffprobe = resolve_ffprobe_path(Some(&app)).await;
-    let output = tokio::process::Command::new(ffprobe)
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            &path,
-        ])
-        .output()
-        .await
-        .map_err(|e| e.to_string())?;
+    let safe_path = safe_local_media_arg(&path);
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        vesta_flashcards::media::media_command(&ffprobe)
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                "-i",
+                safe_path.as_ref(),
+            ])
+            .output(),
+    )
+    .await
+    .map_err(|_| "Media duration probe timed out after 15s".to_string())?
+    .map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).into_owned());
     }
@@ -473,5 +497,36 @@ pub async fn flashcard_media_duration(app: AppHandle, path: String) -> Result<f6
         Ok(duration)
     } else {
         Err("Invalid media duration".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_local_media_arg_prefixes_risky_relative_paths() {
+        assert_eq!(safe_local_media_arg("-evil.mp4"), "./-evil.mp4");
+        assert_eq!(safe_local_media_arg("http:clip.mkv"), "./http:clip.mkv");
+        assert_eq!(safe_local_media_arg("clip.mp4"), "clip.mp4");
+        assert_eq!(safe_local_media_arg("sub/clip.mp4"), "sub/clip.mp4");
+        #[cfg(unix)]
+        {
+            assert_eq!(safe_local_media_arg("/tmp/-evil.mp4"), "/tmp/-evil.mp4");
+            assert_eq!(safe_local_media_arg("/tmp/a:b.mp4"), "/tmp/a:b.mp4");
+        }
+    }
+
+    #[test]
+    fn shared_media_head_client_initializes() {
+        assert!(MEDIA_HEAD_CLIENT.is_ok());
+    }
+
+    #[tokio::test]
+    async fn download_lock_serializes_concurrent_acquisitions() {
+        let guard = FFMPEG_DOWNLOAD_LOCK.lock().await;
+        assert!(FFMPEG_DOWNLOAD_LOCK.try_lock().is_err());
+        drop(guard);
+        assert!(FFMPEG_DOWNLOAD_LOCK.try_lock().is_ok());
     }
 }

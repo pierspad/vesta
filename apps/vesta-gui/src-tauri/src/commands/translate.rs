@@ -463,7 +463,7 @@ fn latest_translated_subtitles(
     let output_path = PathBuf::from(output);
     let mut cache = cache
         .lock()
-        .map_err(|_| "Cache anteprima traduzione non disponibile".to_string())?;
+        .map_err(|_| "Translation preview cache is unavailable".to_string())?;
 
     let Some(output_stamp) = file_stamp(&output_path)? else {
         if cache
@@ -478,7 +478,7 @@ fn latest_translated_subtitles(
     let Some(input_stamp) = file_stamp(&input_path)? else {
         cache.entry = None;
         return Err(format!(
-            "Errore lettura file originale: file non trovato: {input}"
+            "Failed to read original file: file not found: {input}"
         ));
     };
 
@@ -510,7 +510,7 @@ fn latest_translated_subtitles(
                 ),
                 Err(error) => {
                     cache.entry = None;
-                    return Err(format!("Errore lettura file originale: {error}"));
+                    return Err(format!("Failed to read original file: {error}"));
                 }
             }
         }
@@ -523,7 +523,7 @@ fn latest_translated_subtitles(
         Ok(subtitles) => subtitles,
         Err(error) => {
             cache.entry = None;
-            return Err(format!("Errore lettura file tradotto: {error}"));
+            return Err(format!("Failed to read translated file: {error}"));
         }
     };
     let mut translated_ids: Vec<u32> = translated_subs.keys().copied().collect();
@@ -594,9 +594,9 @@ fn latest_translated_subtitles_uncached(
         return Ok(vec![]);
     };
     let original_subs = SrtParser::parse_file(input)
-        .map_err(|error| format!("Errore lettura file originale: {error}"))?;
+        .map_err(|error| format!("Failed to read original file: {error}"))?;
     let translated_subs = SrtParser::parse_file(output)
-        .map_err(|error| format!("Errore lettura file tradotto: {error}"))?;
+        .map_err(|error| format!("Failed to read translated file: {error}"))?;
     let mut ids: Vec<_> = translated_subs.keys().copied().collect();
     ids.sort_unstable();
     let start = ids.len().saturating_sub(count);
@@ -837,16 +837,25 @@ mod context_tests {
         assert!(cache.lock().unwrap().entry.is_none());
 
         std::fs::write(&output, "malformed SRT data").unwrap();
-        assert!(
-            latest_translated_subtitles(
-                &cache,
-                input.to_str().unwrap(),
-                output.to_str().unwrap(),
-                1
-            )
-            .is_err()
-        );
+        let malformed = latest_translated_subtitles(
+            &cache,
+            input.to_str().unwrap(),
+            output.to_str().unwrap(),
+            1,
+        )
+        .unwrap_err();
+        assert!(malformed.starts_with("Failed to read translated file:"));
         assert!(cache.lock().unwrap().entry.is_none());
+
+        std::fs::remove_file(&input).unwrap();
+        let missing = latest_translated_subtitles(
+            &cache,
+            input.to_str().unwrap(),
+            output.to_str().unwrap(),
+            1,
+        )
+        .unwrap_err();
+        assert!(missing.starts_with("Failed to read original file: file not found:"));
     }
 
     #[test]

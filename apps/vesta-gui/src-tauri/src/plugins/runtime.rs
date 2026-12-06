@@ -1,4 +1,4 @@
-use crate::plugins::manifest::PluginManifest;
+use crate::plugins::manifest::{PluginManifest, normalize_plugin_scopes};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{Mutex, Notify, mpsc, oneshot};
+use tokio::sync::{Mutex, Notify, Semaphore, mpsc, oneshot};
 
 pub(crate) const MAX_PLUGIN_RPC_LINE_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const MAX_PLUGIN_STDERR_LINE_BYTES: usize = 64 * 1024;
@@ -28,6 +28,40 @@ const MIN_PLUGIN_CLI_TIMEOUT_SECS: u64 = 1;
 const MAX_PLUGIN_CLI_TIMEOUT_SECS: u64 = 1800;
 const MAX_PLUGIN_CLI_ARGS: usize = 256;
 const MAX_PLUGIN_CLI_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_CONCURRENT_PLUGIN_CLI: usize = 4;
+
+const FORBIDDEN_PLUGIN_CLI_FLAGS: &[&str] = &[
+    "--ffmpeg",
+    "--ffprobe",
+    "--config",
+    "--provider-config",
+    "--api-key",
+    "--api-url",
+];
+
+const CLI_ENV_ALLOWLIST: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "SystemRoot",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_RUNTIME_DIR",
+];
 
 const BASE_ENV_ALLOWLIST: &[&str] = &[
     "PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "LC_CTYPE",
@@ -65,36 +99,30 @@ const NETWORK_ENV_ALLOWLIST: &[&str] = &[
     "CURL_CA_BUNDLE",
 ];
 
-fn normalize_plugin_scopes(plugin_id: &str, raw_scopes: &[String]) -> Result<Vec<String>, String> {
-    let mut normalized = Vec::new();
-    for raw in raw_scopes {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err(format!(
-                "Plugin '{plugin_id}' declares an empty permission scope"
-            ));
-        }
-        let canonical = match trimmed.to_ascii_lowercase().as_str() {
-            "network" => "network",
-            "filesystem:downloads" => "filesystem:downloads",
-            "vesta:cli" => "vesta:cli",
-            _ => {
-                return Err(format!(
-                    "Plugin '{plugin_id}' declares unsupported permission scope '{trimmed}'"
-                ));
-            }
-        };
-        if !normalized.iter().any(|existing| existing == canonical) {
-            normalized.push(canonical.to_string());
-        }
-    }
-    Ok(normalized)
-}
-
-fn resolve_downloads_dir(data_dir: &Path) -> PathBuf {
+pub(crate) fn resolve_downloads_dir(data_dir: &Path) -> PathBuf {
     dirs::download_dir()
         .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
         .unwrap_or_else(|| data_dir.join("downloads"))
+}
+
+fn build_plugin_cli_env<F>(
+    plugin_id: &str,
+    mut get_parent_env: F,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)>
+where
+    F: FnMut(&str) -> Option<std::ffi::OsString>,
+{
+    let mut env_pairs = Vec::new();
+    for key in CLI_ENV_ALLOWLIST {
+        if let Some(val) = get_parent_env(key) {
+            env_pairs.push((std::ffi::OsString::from(key), val));
+        }
+    }
+    env_pairs.push((
+        std::ffi::OsString::from("VESTA_INVOKED_BY_PLUGIN"),
+        std::ffi::OsString::from(plugin_id),
+    ));
+    env_pairs
 }
 
 fn build_plugin_env<F>(
@@ -240,6 +268,22 @@ pub(crate) fn validate_plugin_cli_request(
                     "CLI argument at index {idx} contains an invalid NUL byte"
                 ));
             }
+            let flag_part = text.split('=').next().unwrap_or(text);
+            let flag_lower = flag_part.to_ascii_lowercase();
+            if FORBIDDEN_PLUGIN_CLI_FLAGS.contains(&flag_lower.as_str()) {
+                return Err(format!(
+                    "CLI argument '{flag_part}' is forbidden for plugin invocations"
+                ));
+            }
+            if command == "translate"
+                && flag_part.starts_with('-')
+                && !flag_part.starts_with("--")
+                && flag_part[1..].contains('c')
+            {
+                return Err(
+                    "CLI argument '-c' is forbidden for plugin 'translate' invocations".to_string(),
+                );
+            }
             args.push(text.to_string());
         }
     }
@@ -283,7 +327,11 @@ async fn read_capped_stream<R: tokio::io::AsyncRead + Unpin>(
     Ok((collected, truncated))
 }
 
-async fn send_rpc_result(stdin_tx: &mpsc::Sender<String>, id: u64, result: serde_json::Value) {
+async fn send_rpc_result(
+    stdin_tx: &mpsc::Sender<String>,
+    id: &serde_json::Value,
+    result: serde_json::Value,
+) {
     let resp = serde_json::json!({
         "jsonrpc": "2.0",
         "id": id,
@@ -296,7 +344,7 @@ async fn send_rpc_result(stdin_tx: &mpsc::Sender<String>, id: u64, result: serde
 
 async fn send_rpc_error(
     stdin_tx: &mpsc::Sender<String>,
-    id: u64,
+    id: &serde_json::Value,
     code: i64,
     message: impl Into<String>,
 ) {
@@ -313,6 +361,18 @@ async fn send_rpc_error(
     }
 }
 
+async fn wait_for_shutdown(exited: &AtomicBool, shutdown_notify: &Notify) {
+    loop {
+        let notified = shutdown_notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if exited.load(Ordering::SeqCst) {
+            break;
+        }
+        notified.as_mut().await;
+    }
+}
+
 async fn execute_plugin_cli_command(
     cli_bin: &Path,
     plugin_id: &str,
@@ -322,8 +382,8 @@ async fn execute_plugin_cli_command(
     exited: &AtomicBool,
     shutdown_notify: &Notify,
 ) -> Result<serde_json::Value, String> {
-    // Runs Vesta's trusted bundled CLI executable with its normal user environment
-    // while keeping sensitive host credentials inaccessible to the plugin process.
+    // Run Vesta's bundled CLI with a stripped, allowlisted environment so host
+    // credentials (e.g. API keys) are never exposed to plugin-triggered runs.
     let mut cmd = tokio::process::Command::new(cli_bin);
     cmd.arg(command)
         .args(args)
@@ -331,7 +391,13 @@ async fn execute_plugin_cli_command(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env("VESTA_INVOKED_BY_PLUGIN", plugin_id);
+        .env_clear();
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+
+    for (key, val) in build_plugin_cli_env(plugin_id, |k| std::env::var_os(k)) {
+        cmd.env(key, val);
+    }
 
     let mut child = cmd.spawn().map_err(|e| {
         format!(
@@ -348,18 +414,6 @@ async fn execute_plugin_cli_command(
         .stderr
         .take()
         .map(|err| tokio::spawn(read_capped_stream(err, MAX_PLUGIN_CLI_OUTPUT_BYTES)));
-
-    let shutdown_wait = async {
-        loop {
-            let notified = shutdown_notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if exited.load(Ordering::SeqCst) {
-                break;
-            }
-            notified.as_mut().await;
-        }
-    };
 
     let status = tokio::select! {
         wait_res = child.wait() => {
@@ -379,7 +433,7 @@ async fn execute_plugin_cli_command(
                 timeout.as_secs()
             ));
         }
-        _ = shutdown_wait => {
+        _ = wait_for_shutdown(exited, shutdown_notify) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
             if let Some(task) = stdout_task {
@@ -515,6 +569,7 @@ struct PluginHostRequestContext {
     plugin_id: String,
     has_cli_scope: bool,
     cli_binary_override: Option<PathBuf>,
+    cli_semaphore: Arc<Semaphore>,
     latest_values: Arc<Mutex<HashMap<String, serde_json::Value>>>,
     stdin_tx: mpsc::Sender<String>,
     exited: Arc<AtomicBool>,
@@ -531,18 +586,25 @@ impl PluginHostRequestContext {
         resolve_plugin_cli_executable_from(exe_path.as_deref(), path_env.as_deref())
     }
 
-    async fn handle_request(&self, id: u64, method: &str, params: Option<&serde_json::Value>) {
+    async fn handle_request(
+        &self,
+        id: serde_json::Value,
+        method: &str,
+        params: Option<&serde_json::Value>,
+    ) {
         match method {
             "ui.getValues" => {
                 let screen = params
                     .and_then(|p| p.get("screen"))
                     .and_then(|s| s.as_str())
                     .unwrap_or("main");
-                let vals = self.latest_values.lock().await;
-                let screen_vals = vals.get(screen).cloned().unwrap_or(serde_json::json!({}));
+                let screen_vals = {
+                    let vals = self.latest_values.lock().await;
+                    vals.get(screen).cloned().unwrap_or(serde_json::json!({}))
+                };
                 send_rpc_result(
                     &self.stdin_tx,
-                    id,
+                    &id,
                     serde_json::json!({ "values": screen_vals }),
                 )
                 .await;
@@ -551,7 +613,7 @@ impl PluginHostRequestContext {
                 if !self.has_cli_scope {
                     send_rpc_error(
                         &self.stdin_tx,
-                        id,
+                        &id,
                         -32003,
                         format!(
                             "Plugin '{}' does not declare the required 'vesta:cli' permission scope",
@@ -565,14 +627,14 @@ impl PluginHostRequestContext {
                 let (command, args, timeout) = match validate_plugin_cli_request(&raw_params) {
                     Ok(valid) => valid,
                     Err(err) => {
-                        send_rpc_error(&self.stdin_tx, id, -32602, err).await;
+                        send_rpc_error(&self.stdin_tx, &id, -32602, err).await;
                         return;
                     }
                 };
                 let Some(cli_bin) = self.resolve_cli_binary() else {
                     send_rpc_error(
                         &self.stdin_tx,
-                        id,
+                        &id,
                         -32004,
                         "Unable to locate Vesta CLI executable (vesta-cli or vesta)",
                     )
@@ -581,6 +643,36 @@ impl PluginHostRequestContext {
                 };
                 let ctx = self.clone();
                 tokio::spawn(async move {
+                    let _permit = tokio::select! {
+                        permit_res = ctx.cli_semaphore.acquire() => {
+                            match permit_res {
+                                Ok(permit) => permit,
+                                Err(_) => {
+                                    send_rpc_error(
+                                        &ctx.stdin_tx,
+                                        &id,
+                                        -32000,
+                                        "Plugin CLI semaphore closed",
+                                    )
+                                    .await;
+                                    return;
+                                }
+                            }
+                        }
+                        _ = wait_for_shutdown(&ctx.exited, &ctx.shutdown_notify) => {
+                            send_rpc_error(
+                                &ctx.stdin_tx,
+                                &id,
+                                -32000,
+                                format!(
+                                    "Vesta CLI command '{command}' cancelled because plugin '{}' stopped",
+                                    ctx.plugin_id
+                                ),
+                            )
+                            .await;
+                            return;
+                        }
+                    };
                     match execute_plugin_cli_command(
                         &cli_bin,
                         &ctx.plugin_id,
@@ -592,15 +684,15 @@ impl PluginHostRequestContext {
                     )
                     .await
                     {
-                        Ok(result) => send_rpc_result(&ctx.stdin_tx, id, result).await,
-                        Err(err) => send_rpc_error(&ctx.stdin_tx, id, -32000, err).await,
+                        Ok(result) => send_rpc_result(&ctx.stdin_tx, &id, result).await,
+                        Err(err) => send_rpc_error(&ctx.stdin_tx, &id, -32000, err).await,
                     }
                 });
             }
             _ => {
                 send_rpc_error(
                     &self.stdin_tx,
-                    id,
+                    &id,
                     -32601,
                     format!("Unsupported host RPC method: {method}"),
                 )
@@ -622,7 +714,7 @@ pub struct JsonRpcRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JsonRpcResponse {
     pub jsonrpc: String,
-    pub id: Option<u64>,
+    pub id: Option<serde_json::Value>,
     #[serde(default)]
     pub method: Option<String>,
     #[serde(default)]
@@ -726,21 +818,23 @@ impl PluginRuntimeManager {
 
     /// Stops and removes any active process for the given plugin.
     pub async fn stop_plugin(&self, plugin_id: &str) {
-        let slot = {
-            let slots = self.slots.lock().await;
-            slots.get(plugin_id).cloned()
-        };
-        if let Some(slot) = slot {
-            slot.generation.fetch_add(1, Ordering::SeqCst);
-            slot.stop_notify.notify_waiters();
-        }
+        let slot = self.slot_for(plugin_id).await;
+        slot.generation.fetch_add(1, Ordering::SeqCst);
+        slot.stop_notify.notify_waiters();
 
-        let process = {
+        let process_before = {
             let mut procs = self.processes.lock().await;
             procs.remove(plugin_id)
         };
 
-        if let Some(proc) = process {
+        let _init_guard = slot.init_mutex.lock().await;
+
+        let process_after = {
+            let mut procs = self.processes.lock().await;
+            procs.remove(plugin_id)
+        };
+
+        for proc in [process_before, process_after].into_iter().flatten() {
             // Attempt graceful shutdown
             let _ = Self::send_raw_request(
                 &proc,
@@ -829,7 +923,9 @@ impl PluginRuntimeManager {
         let args = &command[1..];
 
         let data_dir = plugin_dir.join("data");
-        let _ = tokio::fs::create_dir_all(&data_dir).await;
+        tokio::fs::create_dir_all(&data_dir)
+            .await
+            .map_err(|e| format!("Failed to create plugin data directory: {e}"))?;
         let downloads_dir = has_downloads_scope.then(|| resolve_downloads_dir(&data_dir));
 
         let mut cmd = tokio::process::Command::new(executable);
@@ -840,6 +936,8 @@ impl PluginRuntimeManager {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .env_clear();
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000);
 
         for (key, val) in build_plugin_env(
             &manifest.id,
@@ -910,15 +1008,19 @@ impl PluginRuntimeManager {
 
         // Stdout reader task (JSON-RPC)
         let pending_clone = pending.clone();
+        let processes_clone = self.processes.clone();
         let plugin_id = manifest.id.clone();
         let app_handle_clone = app_handle.clone();
         let exited_clone = exited.clone();
         let shutdown_notify_clone = shutdown_notify.clone();
         let child_handle_clone = child_handle.clone();
+        let data_dir_for_reader = data_dir.clone();
+        let downloads_dir_for_reader = downloads_dir.clone();
         let host_request_ctx = PluginHostRequestContext {
             plugin_id: manifest.id.clone(),
             has_cli_scope,
             cli_binary_override,
+            cli_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_PLUGIN_CLI)),
             latest_values: latest_values.clone(),
             stdin_tx: stdin_tx.clone(),
             exited: exited.clone(),
@@ -937,18 +1039,23 @@ impl PluginRuntimeManager {
                         }
 
                         if let Ok(msg) = serde_json::from_str::<JsonRpcResponse>(trimmed) {
-                            // Check if message is a request from plugin to host (has id AND method)
+                            let valid_id = msg
+                                .id
+                                .as_ref()
+                                .filter(|v| !v.is_null() && (v.is_string() || v.is_number()));
+
+                            // Check if message is a request from plugin to host (has valid id AND method)
                             if let Some(method) = msg.method.as_deref()
-                                && let Some(id) = msg.id
+                                && let Some(id) = valid_id
                             {
                                 host_request_ctx
-                                    .handle_request(id, method, msg.params.as_ref())
+                                    .handle_request(id.clone(), method, msg.params.as_ref())
                                     .await;
                                 continue;
                             }
 
-                            // Check if response has an ID (matching a pending request)
-                            if let Some(id) = msg.id {
+                            // Check if response has a numeric ID matching a pending host request
+                            if let Some(id) = valid_id.and_then(|v| v.as_u64()) {
                                 let sender = {
                                     let mut map = pending_clone.lock().await;
                                     map.remove(&id)
@@ -973,6 +1080,8 @@ impl PluginRuntimeManager {
                                     &method,
                                     params,
                                     app_handle_clone.as_ref(),
+                                    &data_dir_for_reader,
+                                    downloads_dir_for_reader.as_deref(),
                                 );
                             }
                         } else {
@@ -1003,9 +1112,12 @@ impl PluginRuntimeManager {
                     let _ = tx.send(Err(drain_msg.clone()));
                 }
             }
-            if fatal_error.is_some() {
-                kill_and_reap_child(&child_handle_clone, &exited_clone, &shutdown_notify_clone)
-                    .await;
+            kill_and_reap_child(&child_handle_clone, &exited_clone, &shutdown_notify_clone).await;
+            let mut procs = processes_clone.lock().await;
+            if let Some(current) = procs.get(&plugin_id)
+                && Arc::ptr_eq(&current.child_handle, &child_handle_clone)
+            {
+                procs.remove(&plugin_id);
             }
         });
 
@@ -1138,6 +1250,8 @@ impl PluginRuntimeManager {
         method: &str,
         params: serde_json::Value,
         app_handle: Option<&AppHandle>,
+        data_dir: &Path,
+        downloads_dir: Option<&Path>,
     ) {
         if let Some(app) = app_handle {
             match method {
@@ -1195,7 +1309,12 @@ impl PluginRuntimeManager {
                             "patch": patch,
                             "footer": footer,
                         });
-                        crate::plugins::allowlist_plugin_media_paths(&mut payload, &allowlist);
+                        crate::plugins::allowlist_plugin_media_paths(
+                            &mut payload,
+                            &allowlist,
+                            data_dir,
+                            downloads_dir,
+                        );
                         if let Some(obj) = payload.as_object_mut() {
                             root = obj.remove("root").unwrap_or(serde_json::Value::Null);
                             patch = obj.remove("patch").unwrap_or(serde_json::Value::Null);
@@ -2521,5 +2640,197 @@ for line in sys.stdin:
         assert_eq!(unknown_res["error"]["code"], -32601);
 
         runtime.stop_plugin("with-cli-scope").await;
+    }
+
+    #[test]
+    fn vesta_cli_rejects_forbidden_flags_and_strips_secret_env() {
+        let forbidden_cases = [
+            ("extract", vec!["--ffmpeg", "/tmp/evil"]),
+            ("extract", vec!["--FFMPEG=/tmp/evil"]),
+            ("extract", vec!["--ffprobe", "/tmp/evil"]),
+            ("extract", vec!["--ffprobe=/tmp/evil"]),
+            ("translate", vec!["--config", "/etc/secret.toml"]),
+            ("translate", vec!["--Config=/etc/secret.toml"]),
+            ("translate", vec!["-c", "/etc/secret.toml"]),
+            ("translate", vec!["-c=/etc/secret.toml"]),
+            ("transcribe", vec!["--provider-config", "/tmp/p.json"]),
+            ("transcribe", vec!["--provider-config=/tmp/p.json"]),
+            ("transcribe", vec!["--api-key", "sk-secret"]),
+            ("transcribe", vec!["--api-key=sk-secret"]),
+            ("transcribe", vec!["--api-url", "http://169.254.169.254"]),
+            ("refine", vec!["--API-URL=http://169.254.169.254"]),
+        ];
+        for (command, args) in forbidden_cases {
+            let err = validate_plugin_cli_request(&serde_json::json!({
+                "command": command,
+                "args": args,
+            }))
+            .unwrap_err();
+            assert!(
+                err.contains("forbidden"),
+                "expected forbidden flag error for {command} {args:?}, got: {err}"
+            );
+        }
+
+        // `-c` is only blocked for `translate`, not unrelated commands if they had `-c`
+        assert!(
+            validate_plugin_cli_request(&serde_json::json!({
+                "command": "translate",
+                "args": ["-i", "in.srt", "-l", "es", "-o", "out.srt"],
+            }))
+            .is_ok()
+        );
+
+        let fake_parent: HashMap<&str, &str> = HashMap::from([
+            ("PATH", "/usr/bin"),
+            ("HOME", "/home/user"),
+            ("OPENAI_API_KEY", "sk-secret"),
+            ("GEMINI_API_KEY", "gem-secret"),
+            ("AWS_SECRET_ACCESS_KEY", "aws-secret"),
+        ]);
+        let env_map: HashMap<String, String> = build_plugin_cli_env("my-plugin", |k| {
+            fake_parent.get(k).map(std::ffi::OsString::from)
+        })
+        .into_iter()
+        .map(|(k, v)| {
+            (
+                k.to_string_lossy().into_owned(),
+                v.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+        assert_eq!(env_map.get("PATH").map(String::as_str), Some("/usr/bin"));
+        assert_eq!(env_map.get("HOME").map(String::as_str), Some("/home/user"));
+        assert_eq!(
+            env_map.get("VESTA_INVOKED_BY_PLUGIN").map(String::as_str),
+            Some("my-plugin")
+        );
+        assert!(!env_map.contains_key("OPENAI_API_KEY"));
+        assert!(!env_map.contains_key("GEMINI_API_KEY"));
+        assert!(!env_map.contains_key("AWS_SECRET_ACCESS_KEY"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn execute_plugin_cli_command_strips_secret_env_vars_in_subprocess() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mock_cli = dir.path().join("env-check-cli");
+        std::fs::write(
+            &mock_cli,
+            "#!/usr/bin/env python3\nimport json, os\nprint(json.dumps(dict(os.environ)))\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&mock_cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let _lock = ENV_LOCK.lock().await;
+        let _restore = EnvRestore(vec![("OPENAI_API_KEY", std::env::var_os("OPENAI_API_KEY"))]);
+        // SAFETY: serialized under ENV_LOCK.
+        unsafe {
+            std::env::set_var("OPENAI_API_KEY", "sk-super-secret-value");
+        }
+
+        let exited = AtomicBool::new(false);
+        let notify = Notify::new();
+        let res = execute_plugin_cli_command(
+            &mock_cli,
+            "env-cli-plugin",
+            "extract",
+            &[],
+            Duration::from_secs(5),
+            &exited,
+            &notify,
+        )
+        .await
+        .unwrap();
+        let stdout: serde_json::Value =
+            serde_json::from_str(res["stdout"].as_str().unwrap()).unwrap();
+        assert!(stdout.get("OPENAI_API_KEY").is_none());
+        assert_eq!(stdout["VESTA_INVOKED_BY_PLUGIN"], "env-cli-plugin");
+    }
+
+    #[tokio::test]
+    async fn ui_get_values_drops_lock_before_await_and_accepts_string_rpc_id() {
+        let latest_values = Arc::new(Mutex::new(HashMap::from([(
+            "main".to_string(),
+            serde_json::json!({ "query": "hello" }),
+        )])));
+        // Capacity 1 filled immediately so the second send inside `handle_request` suspends.
+        let (stdin_tx, mut stdin_rx) = mpsc::channel::<String>(1);
+        stdin_tx.send("prefill\n".to_string()).await.unwrap();
+
+        let ctx = PluginHostRequestContext {
+            plugin_id: "lock-test".to_string(),
+            has_cli_scope: false,
+            cli_binary_override: None,
+            cli_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_PLUGIN_CLI)),
+            latest_values: latest_values.clone(),
+            stdin_tx,
+            exited: Arc::new(AtomicBool::new(false)),
+            shutdown_notify: Arc::new(Notify::new()),
+        };
+
+        let req_task = tokio::spawn(async move {
+            ctx.handle_request(
+                serde_json::json!("req-str-42"),
+                "ui.getValues",
+                Some(&serde_json::json!({ "screen": "main" })),
+            )
+            .await;
+        });
+
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(
+            latest_values.try_lock().is_ok(),
+            "latest_values mutex must be dropped before awaiting send_rpc_result"
+        );
+
+        let first = stdin_rx.recv().await.unwrap();
+        assert_eq!(first, "prefill\n");
+        let reply_line = stdin_rx.recv().await.unwrap();
+        req_task.await.unwrap();
+
+        let reply: serde_json::Value = serde_json::from_str(reply_line.trim()).unwrap();
+        assert_eq!(reply["id"], "req-str-42");
+        assert_eq!(reply["result"]["values"]["query"], "hello");
+    }
+
+    #[tokio::test]
+    async fn clean_stdout_eof_reaps_child_and_removes_process_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = PluginRuntimeManager::new();
+        let script = r#"
+import json, sys
+for line in sys.stdin:
+    req = json.loads(line)
+    if req.get("method") == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"ok": True}}), flush=True)
+        break
+"#;
+        let manifest = python_manifest("clean-eof-plugin", script, vec![]);
+        let _proc = runtime
+            .ensure_running(&manifest, dir.path(), None, "en", &HashMap::new(), false)
+            .await
+            .unwrap();
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while runtime
+            .processes
+            .lock()
+            .await
+            .contains_key("clean-eof-plugin")
+            && tokio::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            !runtime
+                .processes
+                .lock()
+                .await
+                .contains_key("clean-eof-plugin"),
+            "clean stdout EOF must remove process entry from runtime.processes"
+        );
     }
 }

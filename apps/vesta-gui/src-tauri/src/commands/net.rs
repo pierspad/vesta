@@ -14,6 +14,7 @@ static CLIENT_FOLLOW_CUSTOM: LazyLock<Result<reqwest::Client, reqwest::Error>> =
                 if attempt.previous().len() >= 10 {
                     attempt.error("Too many redirects")
                 } else if matches!(attempt.url().scheme(), "http" | "https")
+                    && !attempt.url().host_str().is_some_and(is_link_local_host)
                     && !redirect_crosses_into_local_network(
                         attempt.previous().first(),
                         attempt.url(),
@@ -101,41 +102,67 @@ const ALLOWED_HOSTS: &[&str] = &[
     "raw.githubusercontent.com",
 ];
 
+fn normalize_ip(ip: std::net::IpAddr) -> std::net::IpAddr {
+    match ip {
+        std::net::IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => std::net::IpAddr::V4(v4),
+            None => std::net::IpAddr::V6(v6),
+        },
+        v4 => v4,
+    }
+}
+
+fn is_link_local_ip(ip: &std::net::IpAddr) -> bool {
+    match normalize_ip(*ip) {
+        std::net::IpAddr::V4(v4) => v4.is_link_local(),
+        std::net::IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfe80,
+    }
+}
+
+fn is_link_local_host(host: &str) -> bool {
+    let trimmed = host.trim_matches(['[', ']']).trim_end_matches('.');
+    trimmed
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| is_link_local_ip(&ip))
+}
+
 fn is_host_allowed(host: &str) -> bool {
-    if host == "localhost" || ALLOWED_HOSTS.contains(&host) {
+    let normalized_host = host.trim_matches(['[', ']']).trim_end_matches('.');
+    if normalized_host.eq_ignore_ascii_case("localhost") || ALLOWED_HOSTS.contains(&normalized_host)
+    {
         return true;
     }
     // Local network hosts/IPs: allow both loopback and LAN inference servers
     // (e.g., LM Studio or Ollama on another machine on the same LAN) without
     // requiring a static IP allowlist.
-    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
+    if let Ok(ip) = normalized_host.parse::<std::net::IpAddr>() {
+        let ip = normalize_ip(ip);
         return ip.is_loopback() || is_private_lan_ip(&ip);
     }
-    host.ends_with(".local")
+    normalized_host.ends_with(".local")
 }
 
 fn is_private_lan_ip(ip: &std::net::IpAddr) -> bool {
-    match ip {
+    match normalize_ip(*ip) {
         std::net::IpAddr::V4(v4) => v4.is_private(),
         std::net::IpAddr::V6(v6) => {
             // fc00::/7 (ULA); explicitly exclude link-local fe80::/10 metadata range.
-            let seg0 = v6.segments()[0];
-            (0xfc00..=0xfdff).contains(&seg0)
+            (v6.segments()[0] & 0xfe00) == 0xfc00
         }
     }
 }
 
 fn is_local_or_private_host(host: &str) -> bool {
-    let trimmed = host.trim_matches(['[', ']']);
+    let trimmed = host.trim_matches(['[', ']']).trim_end_matches('.');
     if trimmed.eq_ignore_ascii_case("localhost") || trimmed.ends_with(".local") {
         return true;
     }
     if let Ok(ip) = trimmed.parse::<std::net::IpAddr>() {
-        let is_link_local = match ip {
-            std::net::IpAddr::V4(v4) => v4.is_link_local(),
-            std::net::IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfe80,
-        };
-        return ip.is_loopback() || ip.is_unspecified() || is_link_local || is_private_lan_ip(&ip);
+        let ip = normalize_ip(ip);
+        return ip.is_loopback()
+            || ip.is_unspecified()
+            || is_link_local_ip(&ip)
+            || is_private_lan_ip(&ip);
     }
     false
 }
@@ -202,7 +229,11 @@ async fn bounded_response_text(mut response: reqwest::Response) -> Result<String
         return Err(too_large());
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| e.without_url().to_string())?
+    {
         if chunk.len() > MAX_RESPONSE_BYTES - bytes.len() {
             return Err(too_large());
         }
@@ -229,6 +260,9 @@ pub async fn http_fetch(req: HttpFetchRequest) -> Result<HttpFetchResponse, Stri
     }
 
     match url.host_str() {
+        Some(host) if is_link_local_host(host) => {
+            return Err(format!("Disallowed link-local host: {host}"));
+        }
         Some(host) if is_host_allowed(host) || req.allow_custom_host => {}
         Some(host) => return Err(format!("Disallowed host: {host}")),
         None => return Err("URL is missing a host".to_string()),
@@ -260,7 +294,10 @@ pub async fn http_fetch(req: HttpFetchRequest) -> Result<HttpFetchResponse, Stri
         builder = builder.body(body);
     }
 
-    let response = builder.send().await.map_err(|e| e.to_string())?;
+    let response = builder
+        .send()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
 
     let status = response.status().as_u16();
     let final_url = response.url().to_string();
@@ -381,7 +418,16 @@ mod tests {
                 let (mut stream, _) = origin.accept().await.unwrap();
                 let mut bytes = [0u8; 4096];
                 assert!(stream.read(&mut bytes).await.unwrap() > 0);
-                stream.write_all(format!("HTTP/1.1 307 Redirect\r\nLocation: http://{target}/models\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.unwrap();
+                stream
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 307 Redirect\r\nLocation: http://{target}/models\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                let _ = stream.shutdown().await;
             }
         });
         for name in ["x-goog-api-key", "x-custom-secret"] {
@@ -470,5 +516,42 @@ mod tests {
             Some(&local_target),
             &local_target
         ));
+    }
+
+    #[test]
+    fn recognizes_trailing_dot_ipv4_mapped_and_ula_link_local_addresses() {
+        assert!(is_local_or_private_host("localhost."));
+        assert!(is_local_or_private_host("[::ffff:127.0.0.1]"));
+        assert!(is_local_or_private_host("[::ffff:169.254.169.254]"));
+        assert!(is_local_or_private_host("[fd00::1]"));
+        assert!(is_local_or_private_host("[fc00::1]"));
+        assert!(is_local_or_private_host("[fe80::1]"));
+        assert!(!is_local_or_private_host("api.openai.com."));
+        assert!(!is_host_allowed("[::ffff:169.254.169.254]"));
+    }
+
+    #[tokio::test]
+    async fn blocks_metadata_and_link_local_even_with_allow_custom_host() {
+        for url in [
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[fe80::1]/",
+            "http://[::ffff:169.254.169.254]/latest/meta-data/",
+        ] {
+            let err = http_fetch(HttpFetchRequest {
+                url: url.into(),
+                method: "GET".into(),
+                headers: vec![],
+                body: None,
+                redirect: "follow".into(),
+                timeout_ms: 1000,
+                allow_custom_host: true,
+            })
+            .await
+            .unwrap_err();
+            assert!(
+                err.contains("Disallowed link-local host"),
+                "expected link-local rejection for {url}, got: {err}"
+            );
+        }
     }
 }

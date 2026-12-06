@@ -1,7 +1,17 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{io::Write, path::Path, process::Command, time::Duration};
+use std::{path::Path, process::Command, time::Duration};
 use tauri::{Emitter, Manager};
+use tokio::io::AsyncWriteExt;
+
+static UPDATE_CLIENT: std::sync::LazyLock<Result<reqwest::Client, String>> =
+    std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .user_agent("Vesta-update-check")
+            .timeout(Duration::from_secs(300))
+            .build()
+            .map_err(|e| e.to_string())
+    });
 
 const RELEASE_API: &str = "https://api.github.com/repos/pierspad/vesta/releases/latest";
 const RELEASE_TAG_API_PREFIX: &str = "https://api.github.com/repos/pierspad/vesta/releases/tags/";
@@ -144,11 +154,7 @@ pub async fn install_release_update(app: tauri::AppHandle, version: String) -> R
             "This installation must be updated via its package manager or the release page.".into(),
         );
     }
-    let client = reqwest::Client::builder()
-        .user_agent("Vesta-update-check")
-        .timeout(Duration::from_secs(300))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = UPDATE_CLIENT.as_ref().map_err(Clone::clone)?;
     let release_url = if version.starts_with('v')
         && version[1..].chars().all(|c| c.is_ascii_digit() || c == '.')
         && version.matches('.').count() == 2
@@ -185,7 +191,9 @@ pub async fn install_release_update(app: tauri::AppHandle, version: String) -> R
         .app_cache_dir()
         .map_err(|e| e.to_string())?
         .join("updates");
-    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    tokio::fs::create_dir_all(&directory)
+        .await
+        .map_err(|e| e.to_string())?;
     let extension = match install.channel.as_str() {
         "windows" => "exe",
         "deb" => "deb",
@@ -197,7 +205,10 @@ pub async fn install_release_update(app: tauri::AppHandle, version: String) -> R
         .tempdir_in(&directory)
         .map_err(|e| e.to_string())?;
     let destination = stage.path().join(format!("vesta-update.{extension}"));
-    let mut file = std::fs::File::create(&destination).map_err(|e| e.to_string())?;
+    let file = tokio::fs::File::create(&destination)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut writer = tokio::io::BufWriter::with_capacity(64 * 1024, file);
     let mut response = client
         .get(&asset.browser_download_url)
         .send()
@@ -214,15 +225,19 @@ pub async fn install_release_update(app: tauri::AppHandle, version: String) -> R
             return Err("Unexpected download size".into());
         }
         hasher.update(&chunk);
-        file.write_all(&chunk).map_err(|e| e.to_string())?;
+        writer.write_all(&chunk).await.map_err(|e| e.to_string())?;
         let percent = (downloaded * 100 / asset.size) as u32;
         if percent != last_percent {
             last_percent = percent;
             let _ = app.emit("update-download-progress", percent);
         }
     }
-    file.sync_all().map_err(|e| e.to_string())?;
-    drop(file);
+    writer.flush().await.map_err(|e| e.to_string())?;
+    writer
+        .into_inner()
+        .sync_all()
+        .await
+        .map_err(|e| e.to_string())?;
     if downloaded != asset.size
         || hasher
             .finalize()
@@ -302,5 +317,22 @@ mod tests {
         ] {
             assert!(validate_installer_url(bad, "v0.34.1").is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn shared_update_client_initializes() {
+        assert!(UPDATE_CLIENT.is_ok());
+    }
+
+    #[tokio::test]
+    async fn buffered_async_write_flushes_and_syncs() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("payload.bin");
+        let file = tokio::fs::File::create(&dest).await.unwrap();
+        let mut writer = tokio::io::BufWriter::with_capacity(64 * 1024, file);
+        writer.write_all(b"installer-bytes").await.unwrap();
+        writer.flush().await.unwrap();
+        writer.into_inner().sync_all().await.unwrap();
+        assert_eq!(tokio::fs::read(&dest).await.unwrap(), b"installer-bytes");
     }
 }
