@@ -8,8 +8,34 @@ set -euo pipefail
 PROJECT_ROOT="$(git rev-parse --show-toplevel)"
 cd "$PROJECT_ROOT"
 
+# Fast path: when pushing remote ref deletions only (every local object SHA is
+# all zeros), no commits or files are being pushed.
+PUSH_STDIN=""
+HAS_REF_UPDATES=0
+ALL_DELETES=1
+if [ ! -t 0 ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -z "$line" ] && continue
+    PUSH_STDIN+="${line}"$'\n'
+    read -r _local_ref local_sha _remote_ref _remote_sha _extra <<< "$line"
+    if [ -z "${local_sha:-}" ]; then
+      ALL_DELETES=0
+      continue
+    fi
+    HAS_REF_UPDATES=1
+    if [[ ! "$local_sha" =~ ^0{40}(0{24})?$ ]]; then
+      ALL_DELETES=0
+    fi
+  done
+fi
+
+if [ "$HAS_REF_UPDATES" -eq 1 ] && [ "$ALL_DELETES" -eq 1 ]; then
+  echo "ℹ️  Remote ref deletion only; skipping pre-push checks."
+  exit 0
+fi
+
 # Fail fast before native compilation, with the same policy used by CI.
-bash build-scripts/check-push-i18n.sh
+printf '%s' "$PUSH_STDIN" | bash build-scripts/check-push-i18n.sh
 (cd apps/vesta-gui && npm run check && npm test && npm run build)
 
 echo "🔎 Running pre-push quality gates..."

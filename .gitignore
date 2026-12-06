@@ -60,6 +60,27 @@ config.toml
 # Generated/test artifacts
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+coverage/
+.coverage
+.coverage.*
+htmlcov/
+*.lcov
+playwright-report/
+test-results/
+playwright/.cache/
+*.tmp
+*.bak
 build-scripts/vesta-*.*.*.deb
 apps/*/src-tauri/binaries/
 # LICENSE/.SRCINFO sono scaricati/generati da makepkg: se restano committati,

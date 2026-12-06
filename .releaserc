@@ -53,8 +53,6 @@
           "apps/vesta-gui/src-tauri/tauri.conf.json",
           "apps/vesta-gui/src-tauri/Cargo.toml",
           "apps/vesta-gui/package.json",
-          "apps/vesta-gui/src/lib/components/Sidebar.svelte",
-          "apps/vesta-gui/src/lib/tabs/SettingsTab.svelte",
           "core/*/Cargo.toml",
           "lib/*/Cargo.toml",
           "cli/*/Cargo.toml"

@@ -20,6 +20,7 @@ jobs:
   release:
     name: Validate and Release
     runs-on: ubuntu-22.04
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
@@ -66,6 +67,8 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/vesta-gui/package-lock.json
 
       - name: Install frontend dependencies
         working-directory: apps/vesta-gui

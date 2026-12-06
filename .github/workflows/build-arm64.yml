@@ -13,8 +13,12 @@ on:
         required: false
         type: string
 
+concurrency:
+  group: build-arm64-${{ github.event_name }}-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
 
 env:
   GH_REPO: ${{ github.repository }}
@@ -63,6 +67,7 @@ jobs:
     needs: wait-for-release
     name: Build (windows-arm64)
     runs-on: windows-latest
+    timeout-minutes: 90
     env:
       # Disable sccache on Windows: sccache expands Cargo @response files when
       # spawning rustc.exe (e.g. for --emit dep-info), exceeding Windows'
@@ -231,6 +236,9 @@ jobs:
     name: Smoke test (windows-arm64)
     needs: build-windows-arm64
     runs-on: windows-11-arm
+    timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v7
         with:
@@ -315,6 +323,9 @@ jobs:
     needs: wait-for-release
     name: Build (macos-arm64)
     runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
         with:

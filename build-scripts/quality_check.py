@@ -120,6 +120,8 @@ def main():
     parser.add_argument('--prune-only', action='store_true', help='Only prune stale target/ artifacts and exit')
     parser.add_argument('--prune-days', type=int, default=7, help='Age threshold in days for --prune-target / --prune-only (default: 7)')
     args = parser.parse_args()
+    if args.prune_days < 0:
+        parser.error('--prune-days must be >= 0')
     if args.prune_only:
         check_target_footprint(prune=True, max_age_days=args.prune_days)
         return
@@ -163,7 +165,8 @@ def main():
         subprocess.run(command, cwd=cwd, check=True)
         timings.append({'command': command, 'seconds': round(time.monotonic() - start, 3)})
     print(json.dumps({'checks': timings}, indent=2))
-    subprocess.run(['python3', 'build-scripts/scorecard_db.py', 'impact', '--since', 'origin/dev'], cwd=ROOT, check=False)
+    if subprocess.run(['git', 'rev-parse', '--verify', '--quiet', 'origin/dev'], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        subprocess.run(['python3', 'build-scripts/scorecard_db.py', 'impact', '--since', 'origin/dev'], cwd=ROOT, check=False)
     check_target_footprint(prune=args.prune_target, max_age_days=args.prune_days)
 
 if __name__ == '__main__': main()
