@@ -32,7 +32,9 @@ fn run_ffmpeg(command: &mut Command) -> anyhow::Result<Output> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()?;
-    let stderr = child.stderr.take().unwrap();
+    let Some(stderr) = child.stderr.take() else {
+        anyhow::bail!("Failed to capture ffmpeg stderr");
+    };
     let reader = std::thread::spawn(move || read_stderr_tail(stderr));
     let started = Instant::now();
     let status = loop {

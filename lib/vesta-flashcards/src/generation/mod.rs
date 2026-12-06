@@ -125,7 +125,7 @@ pub async fn generate(
         });
     }
 
-    let workspace = ExportWorkspace::new(&config)?;
+    let workspace = ExportWorkspace::new(&config).await?;
 
     let counts = match execute_media(
         &config,

@@ -517,15 +517,20 @@ pub fn suggest_target_native_subtitles(
     }
 
     let matches_lang = |path: &Path, lang: Option<&str>| -> bool {
-        let Some(lang) = lang else { return false };
+        let Some(lang) = lang.map(str::trim).filter(|l| !l.is_empty()) else {
+            return false;
+        };
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             return false;
         };
-        let lower_stem = stem.to_lowercase();
         let lower_lang = lang.to_lowercase();
-        lower_stem.contains(&format!(".{lower_lang}"))
-            || lower_stem.contains(&format!("_{lower_lang}"))
-            || lower_stem.contains(&lower_lang)
+        stem.split(|c: char| !c.is_alphanumeric())
+            .filter(|token| !token.is_empty())
+            .any(|token| token.to_lowercase() == lower_lang)
+            || stem
+                .split(['.', '_', '[', ']', ' ', '(', ')'])
+                .filter(|token| !token.is_empty())
+                .any(|token| token.eq_ignore_ascii_case(&lower_lang))
     };
     for (path, _) in candidates {
         if target.is_some() && native.is_some() {
@@ -714,5 +719,42 @@ mod tests {
         std::fs::write(&original, b"").unwrap();
 
         assert_eq!(suggest_media_for_srt(&srt).unwrap(), Some(sequel));
+    }
+
+    #[test]
+    fn suggest_target_native_matches_whole_language_tokens_only() {
+        let candidates = vec![
+            (PathBuf::from("Spirited.en.srt"), 80),
+            (PathBuf::from("Movie.it.srt"), 60),
+        ];
+        // "it" must not match substring "it" inside "Spirited"
+        assert_eq!(
+            suggest_target_native_subtitles(&candidates, Some("en"), Some("it")),
+            (
+                Some(PathBuf::from("Spirited.en.srt")),
+                Some(PathBuf::from("Movie.it.srt"))
+            )
+        );
+
+        let reversed = vec![
+            (PathBuf::from("Spirited.en.srt"), 80),
+            (PathBuf::from("French.srt"), 70),
+        ];
+        // "en" must not match substring "en" inside "French", and "it" must not match "Spirited"
+        let (target, native) = suggest_target_native_subtitles(&reversed, Some("it"), Some("en"));
+        assert_eq!(target, Some(PathBuf::from("French.srt")));
+        assert_eq!(native, Some(PathBuf::from("Spirited.en.srt")));
+
+        let bracketed = vec![
+            (PathBuf::from("Show [it].srt"), 80),
+            (PathBuf::from("Show-en_v2.srt"), 70),
+        ];
+        assert_eq!(
+            suggest_target_native_subtitles(&bracketed, Some("en"), Some("it")),
+            (
+                Some(PathBuf::from("Show-en_v2.srt")),
+                Some(PathBuf::from("Show [it].srt"))
+            )
+        );
     }
 }

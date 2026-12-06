@@ -7,11 +7,13 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
-use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
 use crate::SnapshotFormat;
-use crate::media::{extract_snapshot, media_command, ms_to_ffmpeg_ts, scale_vf};
+use crate::media::{
+    extract_snapshot, ffmpeg_safe_path, media_command, ms_to_ffmpeg_ts, read_bounded_and_drain,
+    scale_vf,
+};
 
 const WINDOW_MS: i64 = 8_000;
 const MAX_REQUESTS: usize = 8;
@@ -34,12 +36,14 @@ pub(crate) fn groups(mut requests: Vec<SnapshotRequest>) -> Vec<Vec<SnapshotRequ
     requests.sort_by_key(|r| (r.midpoint(), r.seq));
     let mut groups: Vec<Vec<SnapshotRequest>> = Vec::new();
     for request in requests {
-        if groups.last().is_none_or(|group| {
-            group.len() >= MAX_REQUESTS || request.midpoint() - group[0].midpoint() > WINDOW_MS
-        }) {
-            groups.push(Vec::new());
+        if let Some(group) = groups.last_mut()
+            && group.len() < MAX_REQUESTS
+            && request.midpoint().saturating_sub(group[0].midpoint()) <= WINDOW_MS
+        {
+            group.push(request);
+        } else {
+            groups.push(vec![request]);
         }
-        groups.last_mut().unwrap().push(request);
     }
     groups
 }
@@ -144,8 +148,8 @@ impl BatchSource {
     }
 }
 
-const MAX_PROBE_STDOUT: u64 = 32 * 1024 * 1024;
-const MAX_PROBE_STDERR: u64 = 1024 * 1024;
+const MAX_PROBE_STDOUT: usize = 32 * 1024 * 1024;
+const MAX_PROBE_STDERR: usize = 1024 * 1024;
 
 /// Drain both pipes while waiting, and own/reap the direct FFmpeg/FFprobe child.
 /// Cancellation does not depend on another media task completing first.
@@ -162,19 +166,15 @@ async fn output(
     let stdout = child.stdout.take().context("Missing stdout")?;
     let stderr = child.stderr.take().context("Missing stderr")?;
     let work = async {
-        let mut out = Vec::new();
-        let mut err = Vec::new();
-        let mut stdout_limited = stdout.take(MAX_PROBE_STDOUT + 1);
-        let mut stderr_limited = stderr.take(MAX_PROBE_STDERR + 1);
         let (a, b, status) = tokio::join!(
-            stdout_limited.read_to_end(&mut out),
-            stderr_limited.read_to_end(&mut err),
+            read_bounded_and_drain(stdout, MAX_PROBE_STDOUT),
+            read_bounded_and_drain(stderr, MAX_PROBE_STDERR),
             child.wait()
         );
-        a?;
-        b?;
+        let (out, out_truncated) = a?;
+        let (err, _) = b?;
         anyhow::ensure!(
-            (out.len() as u64) <= MAX_PROBE_STDOUT,
+            !out_truncated,
             "Media process stdout exceeded {MAX_PROBE_STDOUT} bytes"
         );
         if !status?.success() {
@@ -204,11 +204,12 @@ pub(crate) async fn probe(
     ffprobe: &str,
     cancel: &CancellationToken,
 ) -> Option<BatchSource> {
+    let safe_source = ffmpeg_safe_path(std::path::Path::new(source));
     let mut cmd = media_command(ffprobe);
     cmd.args([
         "-v", "error", "-select_streams", "v", "-show_entries",
         "stream=codec_name,width,height,time_base,r_frame_rate,avg_frame_rate:stream_disposition=attached_pic:format=start_time",
-        "-of", "json", source,
+        "-of", "json", "-i", &safe_source,
     ]);
     let bytes = output(cmd, cancel, Duration::from_secs(10)).await.ok()?;
     BatchSource::from_probe(serde_json::from_slice(&bytes).ok()?)
@@ -306,6 +307,7 @@ impl SnapshotSettings {
             source.interval_time(first),
             source.interval_time(last + 1000)
         );
+        let safe_source = ffmpeg_safe_path(std::path::Path::new(&self.source));
         let mut probe = media_command(&self.ffprobe);
         probe.args([
             "-v",
@@ -319,7 +321,8 @@ impl SnapshotSettings {
             "packet=pts,dts,flags",
             "-of",
             "json",
-            &self.source,
+            "-i",
+            &safe_source,
         ]);
         let bytes = output(probe, &self.cancel, Duration::from_secs(10)).await?;
         anyhow::ensure!(bytes.len() <= 4 * 1024 * 1024, "Oversized snapshot probe");
@@ -331,8 +334,11 @@ impl SnapshotSettings {
         }
         // Keep temporary images alive until every selected image is checked.
         let ext = self.format.extension();
-        let temp = tempfile::tempdir()?;
+        let temp = tokio::task::spawn_blocking(tempfile::tempdir)
+            .await
+            .context("Snapshot tempdir task failed")??;
         let pattern = temp.path().join(format!("%03d.{ext}"));
+        let safe_pattern = ffmpeg_safe_path(&pattern);
         let expression = selected
             .iter()
             .map(|pts| format!("eq(pts,{pts})"))
@@ -353,7 +359,7 @@ impl SnapshotSettings {
                 "-ss",
                 &ms_to_ffmpeg_ts(first),
                 "-i",
-                &self.source,
+                &safe_source,
                 "-an",
                 "-sn",
                 "-dn",
@@ -368,7 +374,7 @@ impl SnapshotSettings {
             } else {
                 cmd.args(["-vsync", "0"]);
             }
-            cmd.arg(&pattern);
+            cmd.arg(&safe_pattern);
             cmd
         };
         let result = output(extraction(true), &self.cancel, Duration::from_secs(30)).await;
@@ -423,17 +429,32 @@ impl SnapshotSettings {
     pub async fn extract(
         &self,
         requests: Vec<SnapshotRequest>,
+        sem: Arc<tokio::sync::Semaphore>,
     ) -> Vec<(&'static str, Result<()>, usize)> {
         let done = if requests.len() > 1 && self.batch_source.is_some() {
-            match self.batch(&requests).await {
-                Ok(done) => done,
-                Err(error) => {
-                    if !self.cancel.is_cancelled() {
-                        eprintln!(
-                            "Snapshot batching unavailable; using individual extraction: {error}"
-                        );
+            match sem.acquire().await {
+                Ok(_permit) => match self.batch(&requests).await {
+                    Ok(done) => done,
+                    Err(error) => {
+                        if !self.cancel.is_cancelled() {
+                            eprintln!(
+                                "Snapshot batching unavailable; using individual extraction: {error}"
+                            );
+                        }
+                        vec![false; requests.len()]
                     }
-                    vec![false; requests.len()]
+                },
+                Err(_) => {
+                    return requests
+                        .into_iter()
+                        .map(|request| {
+                            (
+                                "snapshot",
+                                Err(anyhow::anyhow!("Snapshot semaphore closed")),
+                                request.seq,
+                            )
+                        })
+                        .collect();
                 }
             }
         } else {
@@ -443,7 +464,6 @@ impl SnapshotSettings {
         let seqs: Vec<usize> = requests.iter().map(|r| r.seq).collect();
         let mut results: Vec<Option<(&'static str, Result<()>, usize)>> =
             (0..requests.len()).map(|_| None).collect();
-        let sem = Arc::new(tokio::sync::Semaphore::new(4));
         let mut join_set = tokio::task::JoinSet::new();
 
         for (index, (request, done)) in requests.into_iter().zip(done).enumerate() {
@@ -780,6 +800,7 @@ mod tests {
                 .enumerate()
                 .map(|(i, &mid)| request(i + 1, mid, &batch_dir))
                 .collect();
+            let sem = Arc::new(tokio::sync::Semaphore::new(4));
             for group in groups(requests) {
                 if !vfr && group.len() > 1 {
                     let copied = settings.batch(&group).await.unwrap();
@@ -788,7 +809,7 @@ mod tests {
                         "Batch must actually extract frames"
                     );
                 }
-                for (_, result, _) in settings.extract(group).await {
+                for (_, result, _) in settings.extract(group, sem.clone()).await {
                     result.unwrap();
                 }
             }
@@ -843,6 +864,10 @@ mod tests {
                 cpu_cores: Some(2),
                 optimize_video: optimize,
                 export_format: Some("apkg".into()),
+                output_fields: crate::OutputFields {
+                    include_snapshot: true,
+                    ..crate::OutputFields::default()
+                },
                 ..crate::FlashcardConfig::default()
             };
             let result = crate::generate(
@@ -909,16 +934,47 @@ mod tests {
             batch_source: Some(source()),
             cancel: CancellationToken::new(),
         };
+        let sem = Arc::new(tokio::sync::Semaphore::new(2));
         for (_, result, _) in settings
-            .extract(vec![
-                request(1, 500, directory.path()),
-                request(2, 1500, directory.path()),
-            ])
+            .extract(
+                vec![
+                    request(1, 500, directory.path()),
+                    request(2, 1500, directory.path()),
+                ],
+                sem,
+            )
             .await
         {
             result.unwrap();
         }
         assert!(directory.path().join("1.webp").metadata().unwrap().len() > 0);
         assert!(directory.path().join("2.webp").metadata().unwrap().len() > 0);
+    }
+
+    #[test]
+    fn groups_handles_empty_requests() {
+        assert!(groups(Vec::new()).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn output_drains_large_stderr_without_deadlocking() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("noisy-child");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nhead -c 1500000 /dev/zero | tr '\\0' 'e' >&2\nprintf 'ok'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let bytes = output(
+            media_command(script.to_str().unwrap()),
+            &CancellationToken::new(),
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bytes, b"ok");
     }
 }

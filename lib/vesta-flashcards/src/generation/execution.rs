@@ -35,6 +35,9 @@ pub(super) async fn execute_media(
 
     let (detected_gpu_encoder, opt_video) =
         prepare_video(config, tools, cancel, progress, needs_video, video_source).await;
+    if cancel.is_cancelled() {
+        return Ok(MediaOutcome::Cancelled(MediaCounts::default()));
+    }
 
     let (effective_video_path, effective_crop) = match &opt_video {
         Some(opt) if !opt.original_used => (
@@ -64,6 +67,7 @@ pub(super) async fn execute_media(
     };
 
     let batch_size = resolve_worker_count(config.cpu_cores);
+    let semaphore = Arc::new(tokio::sync::Semaphore::new(batch_size));
 
     let active_lines: Vec<(usize, &MatchedLine)> =
         matched.iter().filter(|m| m.active).enumerate().collect();
@@ -86,33 +90,44 @@ pub(super) async fn execute_media(
     } else {
         Vec::new()
     };
-    let candidate_groups = snapshot_batch::groups(snapshot_requests.clone());
-    let batch_source = if config.optimize_video
-        && config.snapshot_format == SnapshotFormat::Webp
-        && candidate_groups.iter().any(|group| group.len() > 1)
-    {
-        snapshot_batch::probe(effective_video_path, &tools.ffprobe, cancel).await
+    let batching_enabled =
+        needs_snapshots && config.optimize_video && config.snapshot_format == SnapshotFormat::Webp;
+    let (batch_source, grouped) = if batching_enabled {
+        let candidate_groups = snapshot_batch::groups(snapshot_requests);
+        if candidate_groups.iter().any(|group| group.len() > 1) {
+            if let Some(probed) =
+                snapshot_batch::probe(effective_video_path, &tools.ffprobe, cancel).await
+            {
+                (Some(probed), candidate_groups)
+            } else {
+                (
+                    None,
+                    candidate_groups
+                        .into_iter()
+                        .flatten()
+                        .map(|request| vec![request])
+                        .collect(),
+                )
+            }
+        } else {
+            (None, candidate_groups)
+        }
     } else {
-        None
+        (
+            None,
+            snapshot_requests
+                .into_iter()
+                .map(|request| vec![request])
+                .collect(),
+        )
     };
-    let grouped = if batch_source.is_some() {
-        candidate_groups
-    } else {
-        snapshot_requests
-            .into_iter()
-            .map(|request| vec![request])
-            .collect()
-    };
-    let snapshot_groups: HashMap<_, _> = grouped
-        .into_iter()
-        .map(|group| {
-            // Schedule a group at its earliest card, retaining interleaved audio work.
-            (
-                group.iter().map(|request| request.seq).min().unwrap(),
-                group,
-            )
-        })
-        .collect();
+    let mut snapshot_groups: HashMap<usize, Vec<snapshot_batch::SnapshotRequest>> = HashMap::new();
+    for group in grouped {
+        // Schedule a group at its earliest card, retaining interleaved audio work.
+        if let Some(first_seq) = group.iter().map(|request| request.seq).min() {
+            snapshot_groups.insert(first_seq, group);
+        }
+    }
     let snapshot_settings = snapshot_batch::SnapshotSettings {
         source: effective_video_path.to_string(),
         ffmpeg: tools.ffmpeg.clone(),
@@ -141,7 +156,7 @@ pub(super) async fn execute_media(
         snapshot_settings,
         snapshot_groups,
         crop: effective_crop,
-        workers: batch_size,
+        semaphore,
     })
     .await
 }
@@ -158,5 +173,5 @@ struct MediaJobs<'a> {
     snapshot_settings: snapshot_batch::SnapshotSettings,
     snapshot_groups: HashMap<usize, Vec<snapshot_batch::SnapshotRequest>>,
     crop: u32,
-    workers: usize,
+    semaphore: Arc<tokio::sync::Semaphore>,
 }

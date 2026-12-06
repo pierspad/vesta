@@ -167,7 +167,7 @@ pub fn font_entry_for_lang(lang: &str) -> Option<&'static FontCatalogEntry> {
 pub fn get_downloaded_font_for_lang(lang: &str) -> Option<(&'static FontCatalogEntry, PathBuf)> {
     let entry = font_entry_for_lang(lang)?;
     let path = font_file_path_for_entry(entry).ok()?;
-    if path.exists() {
+    if std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) {
         Some((entry, path))
     } else {
         None
@@ -197,12 +197,12 @@ pub fn font_status(entry: &FontCatalogEntry) -> FontStatusInfo {
 
 pub fn delete_font(font_id: &str) -> Result<bool> {
     let path = font_file_path(font_id)?;
-    if path.exists() {
-        std::fs::remove_file(&path)
-            .with_context(|| format!("Failed to remove font file: {}", path.display()))?;
-        Ok(true)
-    } else {
-        Ok(false)
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => {
+            Err(error).with_context(|| format!("Failed to remove font file: {}", path.display()))
+        }
     }
 }
 
@@ -284,11 +284,12 @@ pub fn maybe_prepend_font_vars(base_css: &str, config: &FlashcardConfig) -> Stri
         )
     };
 
-    if let (Some(start_idx), Some(end_idx)) = (
-        base_css.find("/* vesta:font-start */"),
-        base_css.find("/* vesta:font-end */"),
-    ) {
-        let end_block = end_idx + "/* vesta:font-end */".len();
+    const START_MARKER: &str = "/* vesta:font-start */";
+    const END_MARKER: &str = "/* vesta:font-end */";
+    if let Some(start_idx) = base_css.find(START_MARKER)
+        && let Some(rel_end_idx) = base_css[start_idx + START_MARKER.len()..].find(END_MARKER)
+    {
+        let end_block = start_idx + START_MARKER.len() + rel_end_idx + END_MARKER.len();
         let mut result = String::with_capacity(base_css.len() + font_block.len());
         result.push_str(&base_css[..start_idx]);
         result.push_str(&font_block);
@@ -426,5 +427,25 @@ mod tests {
         token.cancel();
         let cancelled = download_font("noto-sans-jp", |_| {}, Some(&token)).await;
         assert!(cancelled.is_err());
+    }
+
+    #[test]
+    fn maybe_prepend_font_vars_handles_reversed_markers_safely() {
+        let config = FlashcardConfig {
+            target_language: Some("ja".to_string()),
+            auto_card_font: true,
+            embed_card_font: false,
+            ..Default::default()
+        };
+        let reversed = "/* vesta:font-end */ .card { color: red; } /* vesta:font-start */";
+        let out = maybe_prepend_font_vars(reversed, &config);
+        assert!(out.starts_with("/* vesta:font-start */"));
+        assert!(out.contains(".card { color: red; }"));
+
+        let stray_end_before_block = "/* vesta:font-end */\n/* vesta:font-start */old/* vesta:font-end */\n.card { color: blue; }";
+        let replaced = maybe_prepend_font_vars(stray_end_before_block, &config);
+        assert!(replaced.contains("Noto Sans CJK JP"));
+        assert!(!replaced.contains("old"));
+        assert!(replaced.contains(".card { color: blue; }"));
     }
 }

@@ -30,6 +30,9 @@ pub(crate) fn write_database(
 ) -> Result<(), String> {
     let mut connection = Connection::open(path)
         .map_err(|error| format!("Failed to open SQLite database: {error}"))?;
+    connection
+        .execute_batch("PRAGMA synchronous = OFF; PRAGMA journal_mode = MEMORY;")
+        .map_err(|error| format!("Failed to configure SQLite pragmas: {error}"))?;
     let transaction = connection
         .transaction()
         .map_err(|error| format!("Failed to begin SQLite transaction: {error}"))?;
@@ -60,7 +63,10 @@ pub(crate) fn write_database(
                 id INTEGER PRIMARY KEY, cid INTEGER NOT NULL, usn INTEGER NOT NULL,
                 ease INTEGER NOT NULL, ivl INTEGER NOT NULL, lastIvl INTEGER NOT NULL,
                 factor INTEGER NOT NULL, time INTEGER NOT NULL, type INTEGER NOT NULL
-            );",
+            );
+            CREATE INDEX ix_cards_nid ON cards (nid);
+            CREATE INDEX ix_notes_csum ON notes (csum);
+            CREATE INDEX ix_cards_sched ON cards (did, queue, due);",
         )
         .map_err(|error| format!("Failed to create Anki schema: {error}"))?;
 

@@ -56,22 +56,78 @@ pub fn extract_consensus_anchors_guided(
     extract_constrained_consensus(candidates, min_anchor_spacing_ms, existing_anchors)
 }
 
+const MAX_RANSAC_POOL: usize = 150;
+const RANSAC_STRATA_BUCKETS: usize = 30;
+const RANSAC_PER_BUCKET: usize = MAX_RANSAC_POOL / RANSAC_STRATA_BUCKETS;
+
+fn select_stratified_ransac_pool(candidates: &[MatchCandidate]) -> Vec<&MatchCandidate> {
+    if candidates.len() <= MAX_RANSAC_POOL {
+        return candidates.iter().collect();
+    }
+
+    let mut min_t = i64::MAX;
+    let mut max_t = i64::MIN;
+    for c in candidates {
+        min_t = min_t.min(c.original_start_ms);
+        max_t = max_t.max(c.original_start_ms);
+    }
+
+    let span = (i128::from(max_t) - i128::from(min_t)).max(1);
+    let mut buckets: Vec<Vec<&MatchCandidate>> = vec![Vec::new(); RANSAC_STRATA_BUCKETS];
+    for c in candidates {
+        let idx = (((i128::from(c.original_start_ms) - i128::from(min_t))
+            * (RANSAC_STRATA_BUCKETS as i128 - 1))
+            / span) as usize;
+        buckets[idx.min(RANSAC_STRATA_BUCKETS - 1)].push(c);
+    }
+
+    let mut pool = Vec::with_capacity(MAX_RANSAC_POOL);
+    for mut bucket in buckets {
+        bucket.sort_unstable_by(|a, b| {
+            b.score
+                .total_cmp(&a.score)
+                .then_with(|| b.similarity.total_cmp(&a.similarity))
+                .then_with(|| a.subtitle_id.cmp(&b.subtitle_id))
+        });
+        pool.extend(bucket.into_iter().take(RANSAC_PER_BUCKET));
+    }
+    pool
+}
+
 fn extract_unconstrained_consensus(
     candidates: &[MatchCandidate],
     min_anchor_spacing_ms: i64,
 ) -> (Option<LinearModel>, Vec<AnchorSuggestion>) {
-    // 1. Estimate 1D dominant offset via score-weighted sliding window
+    // 1. Estimate 1D dominant offset via O(N log N) sorted two-pointer sliding window
+    let mut offset_points: Vec<(i64, f64)> = candidates
+        .iter()
+        .map(|c| (c.offset_ms(), c.score))
+        .collect();
+    offset_points.sort_unstable_by_key(|&(offset, _)| offset);
+
+    let mut prefix_scores = Vec::with_capacity(offset_points.len() + 1);
+    prefix_scores.push(0.0f64);
+    let mut running = 0.0f64;
+    for &(_, score) in &offset_points {
+        running += score;
+        prefix_scores.push(running);
+    }
+
     let mut best_1d_offset = 0i64;
     let mut best_1d_score = 0.0f64;
+    let mut left = 0usize;
+    let mut right = 0usize;
 
-    for candidate in candidates {
-        let center = candidate.offset_ms();
-        let mut cluster_score = 0.0f64;
-        for other in candidates {
-            if (other.offset_ms() - center).abs() <= 2500 {
-                cluster_score += other.score;
-            }
+    for &(center, _) in &offset_points {
+        let min_off = center.saturating_sub(2500);
+        let max_off = center.saturating_add(2500);
+        while right < offset_points.len() && offset_points[right].0 <= max_off {
+            right += 1;
         }
+        while left < right && offset_points[left].0 < min_off {
+            left += 1;
+        }
+        let cluster_score = prefix_scores[right] - prefix_scores[left];
         if cluster_score > best_1d_score {
             best_1d_score = cluster_score;
             best_1d_offset = center;
@@ -80,51 +136,62 @@ fn extract_unconstrained_consensus(
 
     let model_1d = LinearModel::constant(best_1d_offset);
 
-    // 2. RANSAC 2D linear drift search: t = slope * s + intercept
+    // 2. RANSAC 2D linear drift search on stratified pool (K <= 150)
     let mut best_2d_model: Option<LinearModel> = None;
-    let mut best_2d_score = 0.0f64;
-    let mut best_2d_inliers_count = 0usize;
+    let mut best_2d_pool_score = 0.0f64;
 
-    let n = candidates.len();
-    if n >= 4 {
-        for i in 0..n {
-            for j in (i + 1)..n {
-                let s_diff = candidates[j].original_start_ms - candidates[i].original_start_ms;
+    let pool = select_stratified_ransac_pool(candidates);
+    if candidates.len() >= 4 && pool.len() >= 2 {
+        for i in 0..pool.len() {
+            for j in (i + 1)..pool.len() {
+                let s_diff =
+                    i128::from(pool[j].original_start_ms) - i128::from(pool[i].original_start_ms);
                 if s_diff.abs() < 60_000 {
                     continue;
                 }
-                let t_diff =
-                    candidates[j].transcribed_start_ms - candidates[i].transcribed_start_ms;
+                let t_diff = i128::from(pool[j].transcribed_start_ms)
+                    - i128::from(pool[i].transcribed_start_ms);
                 let slope = t_diff as f64 / s_diff as f64;
 
                 if !(0.94..=1.06).contains(&slope) {
                     continue;
                 }
 
-                let intercept = candidates[i].transcribed_start_ms as f64
-                    - (slope * candidates[i].original_start_ms as f64);
+                let intercept = pool[i].transcribed_start_ms as f64
+                    - (slope * pool[i].original_start_ms as f64);
                 let candidate_model = LinearModel {
                     slope,
                     intercept_ms: intercept,
                 };
 
-                let mut inlier_count = 0usize;
                 let mut inlier_score = 0.0f64;
-                for m in candidates {
+                for m in &pool {
                     if candidate_model.residual(m) <= 1500.0 {
-                        inlier_count += 1;
                         inlier_score += m.score;
                     }
                 }
 
-                if inlier_score > best_2d_score {
-                    best_2d_score = inlier_score;
+                if inlier_score > best_2d_pool_score {
+                    best_2d_pool_score = inlier_score;
                     best_2d_model = Some(candidate_model);
-                    best_2d_inliers_count = inlier_count;
                 }
             }
         }
     }
+
+    let (best_2d_score, best_2d_inliers_count) = if let Some(m2d) = best_2d_model {
+        let mut count = 0usize;
+        let mut score = 0.0f64;
+        for m in candidates {
+            if m2d.residual(m) <= 1500.0 {
+                count += 1;
+                score += m.score;
+            }
+        }
+        (score, count)
+    } else {
+        (0.0, 0)
+    };
 
     // 3. Choose between 1D constant offset and 2D drift
     let chosen_model = match best_2d_model {
@@ -154,7 +221,12 @@ fn extract_unconstrained_consensus(
     }
 
     let mut sorted_inliers: Vec<&MatchCandidate> = best_per_sub.into_values().collect();
-    sorted_inliers.sort_unstable_by_key(|m| m.original_start_ms);
+    sorted_inliers.sort_unstable_by(|a, b| {
+        a.original_start_ms
+            .cmp(&b.original_start_ms)
+            .then_with(|| b.score.total_cmp(&a.score))
+            .then_with(|| a.subtitle_id.cmp(&b.subtitle_id))
+    });
 
     // 6. Space anchors by min_anchor_spacing_ms
     let mut suggestions = Vec::new();
@@ -207,7 +279,12 @@ fn extract_constrained_consensus(
     }
 
     let mut sorted_inliers: Vec<&MatchCandidate> = best_per_sub.into_values().collect();
-    sorted_inliers.sort_unstable_by_key(|m| m.original_start_ms);
+    sorted_inliers.sort_unstable_by(|a, b| {
+        a.original_start_ms
+            .cmp(&b.original_start_ms)
+            .then_with(|| b.score.total_cmp(&a.score))
+            .then_with(|| a.subtitle_id.cmp(&b.subtitle_id))
+    });
 
     // Filter against Immutable Anchor Constraints:
     // 1. Maintain at least 15s distance from all existing user anchors.
@@ -259,13 +336,8 @@ fn extract_constrained_consensus(
 
     // Reference linear model derived from time-sorted anchors.
     let sorted_anchors = prior.anchors();
-    let model = if let Some(first) = sorted_anchors.first() {
-        if sorted_anchors.len() == 1 {
-            Some(LinearModel::constant(first.offset()))
-        } else {
-            let last = sorted_anchors
-                .last()
-                .expect("sorted_anchors has at least two elements");
+    let model = match (sorted_anchors.first(), sorted_anchors.last()) {
+        (Some(first), Some(last)) if sorted_anchors.len() >= 2 => {
             let s_diff = (last.original_time_ms as i128) - (first.original_time_ms as i128);
             let t_diff = (last.target_time_ms as i128) - (first.target_time_ms as i128);
             if s_diff > 0 {
@@ -280,8 +352,8 @@ fn extract_constrained_consensus(
                 Some(LinearModel::constant(first.offset()))
             }
         }
-    } else {
-        None
+        (Some(first), _) => Some(LinearModel::constant(first.offset())),
+        _ => None,
     };
 
     (model, suggestions)
@@ -416,5 +488,41 @@ mod tests {
         assert!(suggestions[1].corrected_time_ms > suggestions[0].corrected_time_ms);
         assert!(suggestions[1].original_start_ms < existing[1].original_time_ms);
         assert!(suggestions[1].corrected_time_ms < existing[1].target_time_ms);
+    }
+
+    #[test]
+    fn large_n_ransac_stays_bounded_and_recovers_linear_drift() {
+        let slope = 25.0 / 23.976;
+        let intercept = 8_500.0;
+        let mut candidates = Vec::with_capacity(1_200);
+
+        for i in 1..=600 {
+            let orig = (i as i64) * 10_000;
+            let trans = ((slope * orig as f64) + intercept).round() as i64;
+            candidates.push(MatchCandidate {
+                subtitle_id: i,
+                original_start_ms: orig,
+                transcribed_start_ms: trans,
+                similarity: 0.90,
+                score: 0.85,
+            });
+            candidates.push(MatchCandidate {
+                subtitle_id: i + 10_000,
+                original_start_ms: orig,
+                transcribed_start_ms: orig - 60_000 - ((i as i64 * 7_919) % 30_000),
+                similarity: 0.45,
+                score: 0.40,
+            });
+        }
+
+        let pool = select_stratified_ransac_pool(&candidates);
+        assert!(pool.len() <= MAX_RANSAC_POOL);
+
+        let (model, suggestions) = extract_consensus_anchors(&candidates, 30_000);
+        let m = model.unwrap();
+        assert!((m.slope - slope).abs() < 0.002);
+        assert!((m.intercept_ms - intercept).abs() < 500.0);
+        assert!(suggestions.len() >= 100);
+        assert!(!suggestions.iter().any(|s| s.subtitle_id >= 10_000));
     }
 }

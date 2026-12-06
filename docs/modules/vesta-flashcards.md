@@ -25,8 +25,9 @@ worker pool.
 - `build_matched_lines(config)` — deterministic parse → match → filter pipeline
 - `export_dueling_subtitles(config, options)` and `format_dueling_subtitles(lines, title, options)` — exports matched bilingual subtitles (`DuelingFormat::Ass` or `DuelingFormat::Srt`) using `DuelingExportOptions` and returning `DuelingResult`
 - `merge_apkg(paths, output)` — combines fresh Vesta `.apkg` exports into a single multi-episode package
-- `load_sub_file_info(path)`, `parse_subtitle_file(path)`, `list_audio_tracks(media_path, ffprobe_cmd)` — multi-format subtitle inspection/parsing (`SRT`, `ASS`/`SSA`, `VTT`, plus `.lrc` routed through `parse_srt`) and audio stream discovery
+- `load_sub_file_info(path)`, `parse_subtitle_file(path)`, `list_audio_tracks(media_path, ffprobe_cmd)` — multi-format subtitle inspection/parsing (`SRT`, `ASS`/`SSA`, `VTT`; unsupported `.lrc` fails explicitly) and audio stream discovery
 - `media` module — `check_ffmpeg`, `detect_h264_encoder`, `optimize_video_source_with_progress`, `extract_preview_audio_clip`, `extract_preview_snapshot`
+- `snapshot_batch` module — `SnapshotSettings::extract` (accepting a shared concurrency `Semaphore` for bounded fallback extraction)
 - `fonts` module — language-aware Google Noto font catalog (`FONT_CATALOG`, `list_fonts`, `font_status`, `download_font`, `delete_font`, `font_stack_for`)
 
 Errors are user-presentable `String`s; progress is a callback; cancellation a

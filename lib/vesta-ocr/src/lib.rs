@@ -4,6 +4,10 @@
 )]
 
 //! Headless bitmap and hardcoded video subtitle extraction and OCR pipeline.
+//!
+//! Provides FFmpeg/pure-Rust demuxing (`bitmap`, `hardcoded`), Vision LLM and
+//! pure-Rust ONNX PaddleOCR recognition backends (`vision`, `local`), model
+//! cache management (`model`), and concurrent SRT pipelines (`pipeline`).
 
 pub mod backend;
 pub mod bitmap;

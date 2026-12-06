@@ -3,6 +3,8 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+//! Fast and reliable SubRip (`.srt`) subtitle parser, normalizer, and atomic writer.
+
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -71,33 +73,54 @@ impl Timestamp {
             return Ok(Self::new(hours, minutes, seconds, millis));
         }
 
-        let mut parts = trimmed.split([':', ',', '.']);
-        let hours: u32 = parts
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("Invalid timestamp format: {}", s))?
-            .parse()
-            .context("Invalid hours")?;
-        let minutes: u32 = parts
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("Invalid timestamp format: {}", s))?
-            .parse()
-            .context("Invalid minutes")?;
-        let seconds: u32 = parts
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("Invalid timestamp format: {}", s))?
-            .parse()
-            .context("Invalid seconds")?;
-        let millis: u32 = parts
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("Invalid timestamp format: {}", s))?
-            .parse()
-            .context("Invalid milliseconds")?;
+        let Some((hms, ms_str)) = trimmed.split_once([',', '.']) else {
+            anyhow::bail!("Invalid timestamp format: {}", s);
+        };
 
-        if parts.next().is_some() {
+        let mut hms_parts = hms.split(':');
+        let hours_str = hms_parts
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("Invalid timestamp format: {}", s))?;
+        let minutes_str = hms_parts
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("Invalid timestamp format: {}", s))?;
+        let seconds_str = hms_parts
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("Invalid timestamp format: {}", s))?;
+        if hms_parts.next().is_some() {
             anyhow::bail!("Invalid timestamp format: {}", s);
         }
+
         anyhow::ensure!(
-            minutes < 60 && seconds < 60 && millis < 1000,
+            !hours_str.is_empty()
+                && hours_str.bytes().all(|b| b.is_ascii_digit())
+                && !minutes_str.is_empty()
+                && minutes_str.bytes().all(|b| b.is_ascii_digit())
+                && !seconds_str.is_empty()
+                && seconds_str.bytes().all(|b| b.is_ascii_digit()),
+            "Invalid timestamp format: {}",
+            s
+        );
+
+        let hours: u32 = hours_str.parse().context("Invalid hours")?;
+        let minutes: u32 = minutes_str.parse().context("Invalid minutes")?;
+        let seconds: u32 = seconds_str.parse().context("Invalid seconds")?;
+
+        anyhow::ensure!(
+            (1..=3).contains(&ms_str.len()) && ms_str.bytes().all(|b| b.is_ascii_digit()),
+            "Invalid milliseconds in timestamp: {}",
+            s
+        );
+        let raw_ms: u32 = ms_str.parse().context("Invalid milliseconds")?;
+        let millis = match ms_str.len() {
+            1 => raw_ms * 100,
+            2 => raw_ms * 10,
+            3 => raw_ms,
+            _ => anyhow::bail!("Invalid milliseconds in timestamp: {}", s),
+        };
+
+        anyhow::ensure!(
+            minutes < 60 && seconds < 60,
             "Timestamp fields out of range"
         );
 
@@ -169,6 +192,7 @@ impl SrtParser {
     /// Parses an SRT string into a map of cue IDs to [`Subtitle`] entries.
     pub fn parse_string(content: &str) -> Result<HashMap<u32, Subtitle>> {
         let mut subtitles = HashMap::new();
+        let mut max_id = 0u32;
         let trimmed = content.trim_start_matches('\u{feff}');
         let mut current_block_lines: Vec<&str> = Vec::with_capacity(4);
 
@@ -177,7 +201,7 @@ impl SrtParser {
             if line_trimmed.is_empty() {
                 if !current_block_lines.is_empty() {
                     let subtitle = Self::parse_block_lines(&current_block_lines)?;
-                    subtitles.insert(subtitle.id, subtitle);
+                    Self::insert_subtitle(&mut subtitles, &mut max_id, subtitle)?;
                     current_block_lines.clear();
                 }
             } else {
@@ -187,10 +211,26 @@ impl SrtParser {
 
         if !current_block_lines.is_empty() {
             let subtitle = Self::parse_block_lines(&current_block_lines)?;
-            subtitles.insert(subtitle.id, subtitle);
+            Self::insert_subtitle(&mut subtitles, &mut max_id, subtitle)?;
         }
 
         Ok(subtitles)
+    }
+
+    fn insert_subtitle(
+        subtitles: &mut HashMap<u32, Subtitle>,
+        max_id: &mut u32,
+        mut subtitle: Subtitle,
+    ) -> Result<()> {
+        if subtitles.contains_key(&subtitle.id) {
+            let next_id = max_id
+                .checked_add(1)
+                .ok_or_else(|| anyhow::anyhow!("Subtitle ID overflow on duplicate cue ID"))?;
+            subtitle.id = next_id;
+        }
+        *max_id = (*max_id).max(subtitle.id);
+        subtitles.insert(subtitle.id, subtitle);
+        Ok(())
     }
 
     /// Parses a single SRT subtitle block.
@@ -208,13 +248,12 @@ impl SrtParser {
         let id: u32 = id_line.trim().parse().context("Invalid subtitle ID")?;
 
         // Parse timestamps
-        let Some((start_str, end_str)) = timeline.split_once(" --> ") else {
+        let Some((start_str, end_str)) = timeline.split_once("-->") else {
             anyhow::bail!("Invalid timeline: {}", timeline);
         };
 
         let start = Timestamp::from_srt_string(start_str.trim())?;
-        let end =
-            Timestamp::from_srt_string(end_str.split_whitespace().next().unwrap_or("").trim())?;
+        let end = Timestamp::from_srt_string(end_str.split_whitespace().next().unwrap_or(""))?;
 
         // Parse text (may span multiple lines or be empty)
         let text = if !text_lines.is_empty() {
@@ -303,6 +342,7 @@ impl SrtParser {
         }
 
         for (id, prev_end, next_start) in placeholders {
+            let placeholder_end = next_start.max(prev_end);
             subtitles.insert(
                 id,
                 Subtitle {
@@ -311,7 +351,7 @@ impl SrtParser {
                         milliseconds: prev_end,
                     },
                     end: Timestamp {
-                        milliseconds: next_start,
+                        milliseconds: placeholder_end,
                     },
                     text: "[...]".to_string(),
                 },
@@ -488,7 +528,7 @@ Come stai?"#;
         subtitles.get_mut(&1).unwrap().end.milliseconds = u64::MAX;
         SrtParser::normalize_subtitles(&mut subtitles);
         assert_eq!(subtitles[&2].start.milliseconds, u64::MAX);
-        assert_eq!(subtitles[&2].end.milliseconds, 2000);
+        assert_eq!(subtitles[&2].end.milliseconds, u64::MAX);
     }
 
     #[test]
@@ -546,9 +586,8 @@ Come stai?"#;
 
     #[test]
     fn test_atomic_save_file() {
-        let temp_dir = std::env::temp_dir().join(format!("srt_test_{}", std::process::id()));
-        fs::create_dir_all(&temp_dir).unwrap();
-        let target_path = temp_dir.join("test_atomic.srt");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let target_path = temp_dir.path().join("test_atomic.srt");
 
         let mut subs = HashMap::new();
         subs.insert(
@@ -574,7 +613,7 @@ Come stai?"#;
         assert!(target_path.exists());
 
         // Ensure no leftover temporary files in directory
-        let entries: Vec<_> = fs::read_dir(&temp_dir)
+        let entries: Vec<_> = fs::read_dir(temp_dir.path())
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
             .collect();
@@ -584,8 +623,6 @@ Come stai?"#;
         assert_eq!(parsed.len(), 2);
         assert_eq!(parsed.get(&1).unwrap().text, "Hello");
         assert_eq!(parsed.get(&2).unwrap().text, "World");
-
-        let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[test]
@@ -597,5 +634,115 @@ Come stai?"#;
         assert_eq!(sub.start.total_milliseconds(), 1500);
         assert_eq!(sub.end.total_milliseconds(), 3250);
         assert_eq!(sub.text, "Hello positioned world");
+    }
+
+    #[test]
+    fn parses_one_and_two_digit_milliseconds_with_correct_scaling() {
+        assert_eq!(
+            Timestamp::from_srt_string("00:00:20,5")
+                .unwrap()
+                .milliseconds,
+            20_500
+        );
+        assert_eq!(
+            Timestamp::from_srt_string("00:00:20.50")
+                .unwrap()
+                .milliseconds,
+            20_500
+        );
+        assert_eq!(
+            Timestamp::from_srt_string("00:00:20,05")
+                .unwrap()
+                .milliseconds,
+            20_050
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_timestamp_delimiters_and_non_ascii_digits() {
+        for bad in [
+            "00.00.20:000",
+            "00.00.20,000",
+            "00:00:20:000",
+            "00:00:20,+5",
+            "00:00:20,١٢٣",
+            "00:00:20,1234",
+            "00:00:20,",
+        ] {
+            assert!(Timestamp::from_srt_string(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn parses_flexible_whitespace_around_timeline_arrow() {
+        let srt = "\
+1
+00:00:01,000-->00:00:02,000
+No spaces
+
+2
+00:00:02,500\t-->\t00:00:03,500  X1:10
+Tabs and coords
+";
+        let map = SrtParser::parse_string(srt).unwrap();
+        assert_eq!(map.len(), 2);
+        assert_eq!(map[&1].start.milliseconds, 1000);
+        assert_eq!(map[&1].end.milliseconds, 2000);
+        assert_eq!(map[&1].text, "No spaces");
+        assert_eq!(map[&2].start.milliseconds, 2500);
+        assert_eq!(map[&2].end.milliseconds, 3500);
+        assert_eq!(map[&2].text, "Tabs and coords");
+    }
+
+    #[test]
+    fn duplicate_cue_ids_are_preserved_with_next_unused_id() {
+        let srt = "\
+1
+00:00:01,000 --> 00:00:02,000
+First
+
+3
+00:00:03,000 --> 00:00:04,000
+Third
+
+1
+00:00:05,000 --> 00:00:06,000
+Duplicate one
+";
+        let map = SrtParser::parse_string(srt).unwrap();
+        assert_eq!(map.len(), 3);
+        assert_eq!(map[&1].text, "First");
+        assert_eq!(map[&3].text, "Third");
+        assert_eq!(map[&4].text, "Duplicate one");
+        assert_eq!(map[&4].id, 4);
+    }
+
+    #[test]
+    fn normalize_subtitles_clamps_placeholder_end_so_start_never_exceeds_end() {
+        let mut subs = HashMap::new();
+        subs.insert(
+            1,
+            Subtitle {
+                id: 1,
+                start: Timestamp::from_milliseconds(1000),
+                end: Timestamp::from_milliseconds(5000),
+                text: "First".to_string(),
+            },
+        );
+        subs.insert(
+            3,
+            Subtitle {
+                id: 3,
+                start: Timestamp::from_milliseconds(3000),
+                end: Timestamp::from_milliseconds(6000),
+                text: "Third".to_string(),
+            },
+        );
+
+        SrtParser::normalize_subtitles(&mut subs);
+        let placeholder = &subs[&2];
+        assert_eq!(placeholder.start.milliseconds, 5000);
+        assert_eq!(placeholder.end.milliseconds, 5000);
+        assert!(placeholder.start.milliseconds <= placeholder.end.milliseconds);
     }
 }

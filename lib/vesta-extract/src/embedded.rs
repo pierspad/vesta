@@ -1,7 +1,10 @@
 //! Text subtitle tracks inside media containers (bitmap tracks require OCR).
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{borrow::Cow, path::Path, process::Stdio, time::Duration};
+use tokio::io::AsyncReadExt;
+
+const PREVIEW_MAX_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EmbeddedSubtitleTrack {
@@ -31,6 +34,44 @@ fn text_codec(codec: &str) -> bool {
     )
 }
 
+fn safe_media_input_arg(input: &Path) -> Cow<'_, Path> {
+    if input.is_relative() && input.as_os_str().as_encoded_bytes().starts_with(b"-") {
+        Cow::Owned(Path::new(".").join(input))
+    } else {
+        Cow::Borrowed(input)
+    }
+}
+
+fn decode_truncated_utf8_preview(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        match std::str::from_utf8(rest) {
+            Ok(valid) => {
+                out.push_str(valid);
+                break;
+            }
+            Err(err) => {
+                let (valid, after_valid) = rest.split_at(err.valid_up_to());
+                if let Ok(valid_str) = std::str::from_utf8(valid) {
+                    out.push_str(valid_str);
+                }
+                match err.error_len() {
+                    Some(bad_len) => {
+                        out.push('\u{FFFD}');
+                        rest = &after_valid[bad_len..];
+                    }
+                    None => {
+                        // Drop incomplete trailing UTF-8 sequence split at the 64 KiB boundary.
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 pub async fn list_embedded_subtitles(
     ffprobe: &str,
     input: &Path,
@@ -38,7 +79,8 @@ pub async fn list_embedded_subtitles(
     let mut command = tokio::process::Command::new(ffprobe);
     #[cfg(windows)]
     command.creation_flags(0x0800_4000);
-    command.kill_on_drop(true);
+    command.kill_on_drop(true).stdin(Stdio::null());
+    let safe_input = safe_media_input_arg(input);
     let output = tokio::time::timeout(
         Duration::from_secs(30),
         command
@@ -51,8 +93,9 @@ pub async fn list_embedded_subtitles(
                 "stream=index,codec_name:stream_tags=language,title",
                 "-of",
                 "json",
+                "-i",
             ])
-            .arg(input)
+            .arg(safe_input.as_ref())
             .output(),
     )
     .await
@@ -104,6 +147,17 @@ async fn extract_track(
     output: &Path,
     preview_limit: Option<u32>,
 ) -> Result<()> {
+    match tokio::fs::symlink_metadata(output).await {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            bail!("Refusing to overwrite symlink output: {}", output.display());
+        }
+        Ok(meta) if meta.is_dir() => {
+            bail!("Output path is a directory: {}", output.display());
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err).context("Failed to inspect output path"),
+    }
     let tracks = list_embedded_subtitles(ffprobe, input).await?;
     let track = tracks
         .iter()
@@ -119,21 +173,20 @@ async fn extract_track(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    std::fs::create_dir_all(parent)?;
-    if let Ok(meta) = std::fs::symlink_metadata(output)
-        && meta.file_type().is_symlink()
-    {
-        bail!("Refusing to overwrite symlink output: {}", output.display());
-    }
-    let temp_dir = tempfile::tempdir_in(parent)?;
+    tokio::fs::create_dir_all(parent).await?;
+    let parent_owned = parent.to_path_buf();
+    let temp_dir = tokio::task::spawn_blocking(move || tempfile::tempdir_in(&parent_owned))
+        .await
+        .context("Failed to join temporary directory task")??;
     let temp_out = temp_dir.path().join("extracted.srt");
     let mut command = tokio::process::Command::new(ffmpeg);
     #[cfg(windows)]
     command.creation_flags(0x0800_4000);
     command.kill_on_drop(true).stdin(Stdio::null());
+    let safe_input = safe_media_input_arg(input);
     command
         .args(["-nostdin", "-v", "error", "-i"])
-        .arg(input)
+        .arg(safe_input.as_ref())
         .args([
             "-map",
             &format!("0:{index}"),
@@ -155,10 +208,11 @@ async fn extract_track(
             String::from_utf8_lossy(&result.stderr)
         );
     }
-    if std::fs::metadata(&temp_out)?.len() == 0 {
+    if tokio::fs::metadata(&temp_out).await?.len() == 0 {
         bail!("Subtitle track is empty");
     }
-    std::fs::rename(&temp_out, output)?;
+    tokio::fs::rename(&temp_out, output).await?;
+    let _ = tokio::task::spawn_blocking(move || temp_dir.close()).await;
     Ok(())
 }
 
@@ -169,15 +223,24 @@ pub async fn preview_embedded_subtitle(
     input: &Path,
     index: u32,
 ) -> Result<String> {
-    use std::io::Read;
-    let directory = tempfile::tempdir()?;
+    let directory = tokio::task::spawn_blocking(tempfile::tempdir)
+        .await
+        .context("Failed to join temporary directory task")??;
     let output = directory.path().join("preview.srt");
     extract_track(ffmpeg, ffprobe, input, index, &output, Some(100)).await?;
+    let file = tokio::fs::File::open(&output).await?;
     let mut bytes = Vec::new();
-    std::fs::File::open(output)?
-        .take(64 * 1024)
-        .read_to_end(&mut bytes)?;
-    Ok(String::from_utf8_lossy_owned(bytes))
+    file.take((PREVIEW_MAX_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .await?;
+    let preview = if bytes.len() > PREVIEW_MAX_BYTES {
+        bytes.truncate(PREVIEW_MAX_BYTES);
+        decode_truncated_utf8_preview(&bytes)
+    } else {
+        String::from_utf8_lossy_owned(bytes)
+    };
+    let _ = tokio::task::spawn_blocking(move || directory.close()).await;
+    Ok(preview)
 }
 
 #[cfg(test)]
@@ -286,5 +349,53 @@ mod tests {
         assert!(!text_codec("dvd_subtitle"));
         assert!(text_codec("ass"));
         assert!(text_codec("subrip"));
+    }
+
+    #[test]
+    fn safe_media_input_arg_prefixes_relative_leading_dash_paths() {
+        assert_eq!(
+            safe_media_input_arg(Path::new("-video.mkv")).as_ref(),
+            Path::new("./-video.mkv")
+        );
+        assert_eq!(
+            safe_media_input_arg(Path::new("-")).as_ref(),
+            Path::new("./-")
+        );
+        assert_eq!(
+            safe_media_input_arg(Path::new("/abs/-video.mkv")).as_ref(),
+            Path::new("/abs/-video.mkv")
+        );
+        assert_eq!(
+            safe_media_input_arg(Path::new("video.mkv")).as_ref(),
+            Path::new("video.mkv")
+        );
+    }
+
+    #[test]
+    fn preview_truncates_incomplete_multibyte_utf8_at_64kib_boundary() {
+        // '日' is 3 UTF-8 bytes: [0xE6, 0x97, 0xA5]. Truncating after 1 or 2 bytes
+        // at the 64 KiB boundary must drop the incomplete trailing sequence cleanly.
+        let mut buf = vec![b'a'; PREVIEW_MAX_BYTES - 2];
+        buf.extend_from_slice(&[0xE6, 0x97]);
+        assert_eq!(buf.len(), PREVIEW_MAX_BYTES);
+
+        let decoded = decode_truncated_utf8_preview(&buf);
+        assert_eq!(decoded.len(), PREVIEW_MAX_BYTES - 2);
+        assert!(!decoded.contains('\u{FFFD}'));
+    }
+
+    #[tokio::test]
+    async fn extract_embedded_subtitle_rejects_directory_output_upfront() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = extract_embedded_subtitle(
+            "nonexistent-ffmpeg",
+            "nonexistent-ffprobe",
+            Path::new("input.mkv"),
+            0,
+            dir.path(),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("directory"), "{err}");
     }
 }

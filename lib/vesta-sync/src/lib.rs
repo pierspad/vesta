@@ -1,3 +1,11 @@
+//! Subtitle synchronization engine with piecewise-linear anchor interpolation,
+//! adaptive cue sampling, media/subtitle matching, and playback preview transcoding.
+
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 mod engine;
 mod interpolator;
 pub mod matching;

@@ -1,3 +1,10 @@
+//! Headless, Tauri-free engine for turning subtitle pairs and media into Anki flashcards.
+
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 use std::collections::{HashMap, HashSet};
 
 mod dueling;
@@ -164,7 +171,7 @@ pub fn preview(config: &FlashcardConfig) -> Result<Vec<PreviewLine>, String> {
             subs2_text: m.subs2.as_ref().map(|s| s.text.clone()),
             start_ms: m.subs1.start_ms,
             end_ms: m.subs1.end_ms,
-            duration_ms: m.subs1.end_ms - m.subs1.start_ms,
+            duration_ms: m.subs1.end_ms.saturating_sub(m.subs1.start_ms),
             active: m.active,
             actor: m.subs1.actor.clone(),
             leading_context: m.leading_context.clone(),
@@ -213,7 +220,8 @@ pub async fn list_audio_tracks(
                 "stream=index,codec_name,channels:stream_tags=language,title",
                 "-of",
                 "json",
-                path,
+                "-i",
+                &media::ffmpeg_safe_path(std::path::Path::new(path)),
             ])
             .output(),
     )

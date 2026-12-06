@@ -1,7 +1,7 @@
 use crate::{RefineCard, RefineUpdate};
 use serde::Deserialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -443,9 +443,10 @@ fn save_apkg_to_tsv(
         });
     }
 
+    let card_ids: HashSet<&str> = cards.iter().map(|card| card.id.as_str()).collect();
     let mut updates_map = HashMap::new();
     for update in updates {
-        if !cards.iter().any(|card| card.id == update.id)
+        if !card_ids.contains(update.id.as_str())
             || updates_map
                 .insert(update.id.clone(), update.notes)
                 .is_some()

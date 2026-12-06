@@ -1,6 +1,8 @@
 //! Hardcoded (burned-in) video subtitle ROI preview and frame deduplication extractor.
 
-use crate::bitmap::{BitmapSubtitleCue, decode_png_to_rgba, run_cancellable_output};
+use crate::bitmap::{
+    BitmapSubtitleCue, decode_png_to_rgba, run_cancellable_output, safe_media_input_arg,
+};
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -15,6 +17,8 @@ const GRID_COLS: usize = 32;
 const GRID_ROWS: usize = 12;
 const GRID_CELLS: usize = GRID_COLS * GRID_ROWS;
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+const MAX_STDERR_BYTES: usize = 64 * 1024;
+const MAX_PNG_STREAM_BUF_BYTES: usize = 32 * 1024 * 1024;
 
 /// Normalized `[0.0, 1.0]` region of interest where burned-in subtitles appear.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -126,17 +130,19 @@ async fn probe_video_stream(
     cancel: Option<&CancellationToken>,
 ) -> Result<ProbedVideoInfo> {
     let mut cmd = tokio::process::Command::new(ffprobe);
-    cmd.args([
-        "-v",
-        "error",
-        "-select_streams",
-        "v:0",
-        "-show_entries",
-        "stream=width,height,duration,start_time:format=duration,start_time",
-        "-of",
-        "json",
-    ])
-    .arg(input);
+    cmd.stdin(Stdio::null())
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height,duration,start_time:format=duration,start_time",
+            "-of",
+            "json",
+            "-i",
+        ])
+        .arg(safe_media_input_arg(input));
 
     let out = run_cancellable_output(cmd, Duration::from_secs(30), cancel, "ffprobe video stream")
         .await?;
@@ -204,8 +210,9 @@ pub async fn extract_video_preview_frame(
     let seek_sec = format!("{:.3}", target_ms as f64 / 1000.0);
 
     let mut cmd = tokio::process::Command::new(ffmpeg);
-    cmd.args(["-nostdin", "-v", "error", "-ss", &seek_sec, "-i"])
-        .arg(input)
+    cmd.stdin(Stdio::null())
+        .args(["-nostdin", "-v", "error", "-ss", &seek_sec, "-i"])
+        .arg(safe_media_input_arg(input))
         .args([
             "-frames:v",
             "1",
@@ -465,7 +472,11 @@ fn pop_complete_png(buf: &mut Vec<u8>, scan_pos: &mut usize) -> Result<Option<Ve
             .windows(PNG_SIGNATURE.len())
             .position(|w| w == PNG_SIGNATURE)
         else {
-            buf.clear();
+            // Preserve up to PNG_SIGNATURE.len() - 1 trailing bytes in case the
+            // 8-byte PNG signature straddles consecutive read() boundaries.
+            let keep = buf.len().min(PNG_SIGNATURE.len() - 1);
+            let drain_end = buf.len() - keep;
+            buf.drain(..drain_end);
             *scan_pos = 0;
             return Ok(None);
         };
@@ -504,6 +515,56 @@ fn pop_complete_png(buf: &mut Vec<u8>, scan_pos: &mut usize) -> Result<Option<Ve
     }
 
     Ok(None)
+}
+
+struct ChildCleanupGuard {
+    child: Option<tokio::process::Child>,
+    stderr_task: Option<tokio::task::JoinHandle<String>>,
+}
+
+impl ChildCleanupGuard {
+    fn new(child: tokio::process::Child, stderr_task: tokio::task::JoinHandle<String>) -> Self {
+        Self {
+            child: Some(child),
+            stderr_task: Some(stderr_task),
+        }
+    }
+
+    async fn kill_and_cleanup(&mut self) {
+        if let Some(task) = self.stderr_task.take() {
+            task.abort();
+        }
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+        }
+    }
+
+    fn disarm(&mut self) -> Option<(tokio::process::Child, tokio::task::JoinHandle<String>)> {
+        match (self.child.take(), self.stderr_task.take()) {
+            (Some(child), Some(task)) => Some((child, task)),
+            (Some(mut child), None) => {
+                let _ = child.start_kill();
+                None
+            }
+            (None, Some(task)) => {
+                task.abort();
+                None
+            }
+            (None, None) => None,
+        }
+    }
+}
+
+impl Drop for ChildCleanupGuard {
+    fn drop(&mut self) {
+        if let Some(task) = self.stderr_task.take() {
+            task.abort();
+        }
+        if let Some(mut child) = self.child.take() {
+            let _ = child.start_kill();
+        }
+    }
 }
 
 /// Samples burned-in subtitle ROI frames via FFmpeg and emits deduplicated [`BitmapSubtitleCue`] intervals.
@@ -547,7 +608,7 @@ pub async fn extract_hardcoded_subtitles(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .args(["-nostdin", "-v", "error", "-i"])
-        .arg(input)
+        .arg(safe_media_input_arg(input))
         .args(["-vf", &filter, "-f", "image2pipe", "-vcodec", "png", "-"]);
 
     let mut attempts = 0;
@@ -570,10 +631,22 @@ pub async fn extract_hardcoded_subtitles(
     let stderr_task = tokio::spawn(async move {
         let mut buf = Vec::new();
         if let Some(mut err) = stderr_pipe {
-            let _ = err.read_to_end(&mut buf).await;
+            let mut tmp = [0u8; 4096];
+            loop {
+                match err.read(&mut tmp).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let remaining = MAX_STDERR_BYTES.saturating_sub(buf.len());
+                        if remaining > 0 {
+                            buf.extend_from_slice(&tmp[..n.min(remaining)]);
+                        }
+                    }
+                }
+            }
         }
         String::from_utf8_lossy(&buf).into_owned()
     });
+    let mut guard = ChildCleanupGuard::new(child, stderr_task);
 
     let step_ms = (1000.0 / sample_fps).round() as u64;
     let mut buf = Vec::with_capacity(64 * 1024);
@@ -586,9 +659,7 @@ pub async fn extract_hardcoded_subtitles(
 
     loop {
         if cancel.is_some_and(CancellationToken::is_cancelled) {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            stderr_task.abort();
+            guard.kill_and_cleanup().await;
             bail!("Hardcoded subtitle extraction cancelled");
         }
 
@@ -596,9 +667,7 @@ pub async fn extract_hardcoded_subtitles(
             tokio::select! {
                 biased;
                 _ = token.cancelled() => {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
-                    stderr_task.abort();
+                    guard.kill_and_cleanup().await;
                     bail!("Hardcoded subtitle extraction cancelled");
                 }
                 res = stdout.read(&mut chunk) => res.context("Failed reading ffmpeg PNG stream")?,
@@ -611,6 +680,10 @@ pub async fn extract_hardcoded_subtitles(
         };
 
         if n > 0 {
+            anyhow::ensure!(
+                buf.len().saturating_add(n) <= MAX_PNG_STREAM_BUF_BYTES,
+                "FFmpeg PNG stream buffer exceeded {MAX_PNG_STREAM_BUF_BYTES} byte limit"
+            );
             buf.extend_from_slice(&chunk[..n]);
         }
 
@@ -657,7 +730,7 @@ pub async fn extract_hardcoded_subtitles(
         }
 
         if hit_limit {
-            let _ = child.kill().await;
+            guard.kill_and_cleanup().await;
             break;
         }
         if n == 0 {
@@ -670,10 +743,7 @@ pub async fn extract_hardcoded_subtitles(
         cues.push(open.into_cue(id, None));
     }
 
-    if hit_limit {
-        let _ = child.wait().await;
-        stderr_task.abort();
-    } else {
+    if !hit_limit && let Some((mut child, stderr_task)) = guard.disarm() {
         let status = child
             .wait()
             .await
@@ -974,5 +1044,32 @@ mod tests {
         assert_eq!(cues[0].end_ms, 5500);
         let logged = std::fs::read_to_string(&args_log).unwrap();
         assert!(logged.contains("setpts=PTS-STARTPTS,"));
+    }
+
+    #[test]
+    fn pop_complete_png_preserves_signature_split_across_reads() {
+        let mut fake_png = Vec::new();
+        fake_png.extend_from_slice(PNG_SIGNATURE);
+        // Minimal IEND chunk: length=0, type=IEND, crc=0
+        fake_png.extend_from_slice(&0u32.to_be_bytes());
+        fake_png.extend_from_slice(b"IEND");
+        fake_png.extend_from_slice(&0u32.to_be_bytes());
+
+        let mut payload = b"leading-junk".to_vec();
+        payload.extend_from_slice(&fake_png);
+
+        // Split right inside PNG_SIGNATURE (e.g., 12 junk bytes + first 5 bytes of signature).
+        let split_at = 12 + 5;
+        let mut buf = payload[..split_at].to_vec();
+        let mut scan_pos = 0usize;
+        assert!(pop_complete_png(&mut buf, &mut scan_pos).unwrap().is_none());
+        assert_eq!(buf.len(), PNG_SIGNATURE.len() - 1);
+
+        buf.extend_from_slice(&payload[split_at..]);
+        let popped = pop_complete_png(&mut buf, &mut scan_pos)
+            .unwrap()
+            .expect("split PNG signature should reassemble across chunks");
+        assert_eq!(popped, fake_png);
+        assert!(buf.is_empty());
     }
 }

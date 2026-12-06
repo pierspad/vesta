@@ -765,7 +765,7 @@
       ]
     },
     "rust_libraries": {
-      "hash": "7cc9c6c10f5d12ed",
+      "hash": "ccae3115b8bc7cbe",
       "crates": {
         "vesta-ankiconnect": {
           "path": "lib/vesta-ankiconnect",
@@ -848,10 +848,10 @@
             "src/media.rs": "d26849817223be21",
             "src/merge_apkg.rs": "94beca6046e0d296",
             "src/parser.rs": "f8958027f02daa21",
-            "src/snapshot_batch.rs": "936f03e2bbe071bc",
+            "src/snapshot_batch.rs": "f514ca3aba72db99",
             "src/types.rs": "9d24f762935ffe9e"
           },
-          "hash": "43f7996f2327c5d0",
+          "hash": "69a27825e20dff69",
           "docs": [
             "lib/vesta-flashcards/README.md",
             "docs/modules/vesta-flashcards.md",
@@ -910,16 +910,16 @@
         },
         "vesta-sync": {
           "path": "lib/vesta-sync",
-          "symbol_count": 77,
+          "symbol_count": 78,
           "files": {
-            "src/engine.rs": "f55fd9342a7bf242",
+            "src/engine.rs": "43879d085f5458d3",
             "src/interpolator.rs": "78ae0ca30c495462",
             "src/lib.rs": "67bfd2557fc5152f",
             "src/matching.rs": "47c737362a96f517",
             "src/playback.rs": "2679f562ad9838b8",
             "src/sampler.rs": "053bce60b715f4de"
           },
-          "hash": "d4e46e5a8c2e1ea1",
+          "hash": "f26c11d5eeeba702",
           "docs": [
             "lib/vesta-sync/README.md",
             "docs/modules/vesta-sync.md",

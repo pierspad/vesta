@@ -10,6 +10,7 @@ pub(crate) fn render_text_with_context<'a, F>(
     get_text: F,
     span_attr: &str,
     replace_tabs: bool,
+    escape_html: bool,
 ) -> String
 where
     F: Fn(&'a MatchedLine) -> Option<&'a str>,
@@ -17,21 +18,34 @@ where
     let has_leading = !line.leading_context.is_empty();
     let has_trailing = !line.trailing_context.is_empty();
 
-    if !has_leading
-        && !has_trailing
-        && !main_text.contains('\n')
-        && (!replace_tabs || !main_text.contains('\t'))
-    {
+    let needs_escape = main_text.contains('\n')
+        || (replace_tabs && (main_text.contains('\t') || main_text.contains('\r')))
+        || (escape_html
+            && (main_text.contains('&')
+                || main_text.contains('<')
+                || main_text.contains('>')
+                || main_text.contains('\r')));
+
+    if !has_leading && !has_trailing && !needs_escape {
         return main_text.to_string();
     }
 
     let mut result = String::with_capacity(main_text.len() + 128);
 
     let push_escaped = |target: &mut String, s: &str| {
-        for ch in s.chars() {
+        let mut chars = s.chars().peekable();
+        while let Some(ch) = chars.next() {
             match ch {
+                '\r' if replace_tabs || escape_html => {
+                    if chars.peek() != Some(&'\n') && replace_tabs {
+                        target.push(' ');
+                    }
+                }
                 '\n' => target.push_str("<br>"),
                 '\t' if replace_tabs => target.push(' '),
+                '&' if escape_html => target.push_str("&amp;"),
+                '<' if escape_html => target.push_str("&lt;"),
+                '>' if escape_html => target.push_str("&gt;"),
                 _ => target.push(ch),
             }
         }
@@ -98,6 +112,11 @@ pub(crate) fn generate_tsv(
     let mut tsv = String::with_capacity(active_count * 200);
 
     let sanitized_deck = sanitize_filename(&config.deck_name);
+    let safe_deck_tag = if config.deck_name.trim().is_empty() {
+        "Vesta".to_string()
+    } else {
+        sanitize_tsv_tag(&config.deck_name)
+    };
     let ep = config.episode_number;
     let video_ext = video_clip_extension(&config.video_codec);
     let of = &config.output_fields;
@@ -115,6 +134,7 @@ pub(crate) fn generate_tsv(
                 |m| Some(m.subs1.text.as_str()),
                 "style=\"color:gray\"",
                 true,
+                false,
             );
             append_field(&mut tsv, &mut first, &rendered);
         }
@@ -128,6 +148,7 @@ pub(crate) fn generate_tsv(
                     |m| m.subs2.as_ref().map(|s| s.text.as_str()),
                     "style=\"color:gray\"",
                     true,
+                    false,
                 ),
                 None => String::new(),
             };
@@ -200,8 +221,7 @@ pub(crate) fn generate_tsv(
             if !first {
                 tsv.push('\t');
             }
-            let safe_deck = sanitize_tsv_tag(&config.deck_name);
-            let _ = write!(tsv, "{safe_deck}_{ep:03}");
+            let _ = write!(tsv, "{safe_deck_tag}_{ep:03}");
             first = false;
         }
 
@@ -228,7 +248,11 @@ pub(crate) fn generate_tsv(
 }
 
 pub(crate) fn sanitize_filename(name: &str) -> String {
-    name.chars()
+    if name.trim().is_empty() {
+        return "Vesta".to_string();
+    }
+    let mut sanitized: String = name
+        .chars()
         .map(|c| {
             if c.is_alphanumeric() || c == '-' || c == '_' {
                 c
@@ -236,7 +260,41 @@ pub(crate) fn sanitize_filename(name: &str) -> String {
                 '_'
             }
         })
-        .collect()
+        .collect();
+    if sanitized.starts_with('-') {
+        let trimmed = sanitized.trim_start_matches('-');
+        let dashes = sanitized.len() - trimmed.len();
+        sanitized = format!("{}{}", "_".repeat(dashes), trimmed);
+    }
+    let upper = sanitized.to_ascii_uppercase();
+    if matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    ) {
+        sanitized.insert(0, '_');
+    }
+    sanitized
 }
 
 #[cfg(test)]
@@ -323,13 +381,20 @@ mod tests {
             "Deck__Friends___S01E01_"
         );
         assert_eq!(sanitize_filename("valid_name-123"), "valid_name-123");
+        assert_eq!(sanitize_filename(""), "Vesta");
+        assert_eq!(sanitize_filename("   "), "Vesta");
+        assert_eq!(sanitize_filename("-leading"), "_leading");
+        assert_eq!(sanitize_filename("--two"), "__two");
+        assert_eq!(sanitize_filename("CON"), "_CON");
+        assert_eq!(sanitize_filename("nul"), "_nul");
+        assert_eq!(sanitize_filename("LPT1"), "_LPT1");
     }
 
     #[test]
     fn test_render_text_with_context_tabs_and_newlines() {
         let lines = vec![
             line_with_context(0, "Prev line", Vec::new(), Vec::new()),
-            line_with_context(1, "Main\tline\nwith break", vec![0], vec![2]),
+            line_with_context(1, "Main\tline\r\nwith break & x < 5", vec![0], vec![2]),
             line_with_context(2, "Next line", Vec::new(), Vec::new()),
         ];
 
@@ -339,12 +404,30 @@ mod tests {
             &lines,
             |m| Some(&m.subs1.text),
             "class=\"ctx\"",
-            true, // replace tabs with spaces for TSV
+            true, // replace tabs/CR with safe TSV plain text
+            false,
         );
 
         assert!(rendered.contains("<span class=\"ctx\">Prev line</span><br>"));
-        assert!(rendered.contains("Main line<br>with break")); // tab replaced by space
+        assert!(rendered.contains("Main line<br>with break & x < 5"));
         assert!(rendered.contains("<br><span class=\"ctx\">Next line</span>"));
+        assert!(!rendered.contains('\r'));
+        assert!(!rendered.contains('\t'));
+        assert!(!rendered.contains('\n'));
+    }
+
+    #[test]
+    fn tsv_strips_standalone_cr_and_preserves_plain_text_angle_brackets() {
+        let lines = vec![line_with_context(0, "a < b & c > d\re", vec![], vec![])];
+        let config = FlashcardConfig {
+            deck_name: "".into(),
+            ..Default::default()
+        };
+        let tsv = generate_tsv(&lines, &config, "", "", "");
+        let row = tsv.trim_end_matches('\n');
+        assert!(!row.contains('\r'));
+        assert!(row.starts_with("a < b & c > d e\t"));
+        assert!(row.contains("Vesta_001"));
     }
 
     #[test]

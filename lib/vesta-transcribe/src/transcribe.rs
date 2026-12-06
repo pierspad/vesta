@@ -1,6 +1,6 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use tokio_util::sync::CancellationToken;
 use whisper_rs::WhisperContext;
 
@@ -435,22 +435,7 @@ impl NormalizedText {
     }
 
     pub fn similarity_with_min_threshold(&self, other: &Self, min_threshold: f64) -> f64 {
-        let token_score = if self.tokens.is_empty() || other.tokens.is_empty() {
-            0.0
-        } else {
-            let overlap = self
-                .tokens
-                .iter()
-                .filter(|token| other.token_set.contains(*token))
-                .count() as f64;
-            let precision = overlap / other.tokens.len() as f64;
-            let recall = overlap / self.tokens.len() as f64;
-            if precision + recall == 0.0 {
-                0.0
-            } else {
-                (2.0 * precision * recall) / (precision + recall)
-            }
-        };
+        let token_score = token_overlap_score_precomputed(&self.tokens, &other.tokens);
 
         let l1 = self.chars.len();
         let l2 = other.chars.len();
@@ -483,18 +468,34 @@ pub fn token_overlap_score_precomputed(left_tokens: &[String], right_tokens: &[S
         return 0.0;
     }
 
-    let right_set = right_tokens.iter().collect::<HashSet<_>>();
-    let overlap = left_tokens
-        .iter()
-        .filter(|token| right_set.contains(token))
-        .count() as f64;
+    let (shorter, longer) = if left_tokens.len() <= right_tokens.len() {
+        (left_tokens, right_tokens)
+    } else {
+        (right_tokens, left_tokens)
+    };
+
+    let mut remaining: HashMap<&str, usize> = HashMap::with_capacity(shorter.len());
+    for token in shorter {
+        *remaining.entry(token.as_str()).or_insert(0) += 1;
+    }
+
+    let mut overlap = 0usize;
+    for token in longer {
+        if let Some(count) = remaining.get_mut(token.as_str())
+            && *count > 0
+        {
+            *count -= 1;
+            overlap += 1;
+        }
+    }
+
+    if overlap == 0 {
+        return 0.0;
+    }
+    let overlap = overlap as f64;
     let precision = overlap / right_tokens.len() as f64;
     let recall = overlap / left_tokens.len() as f64;
-    if precision + recall == 0.0 {
-        0.0
-    } else {
-        (2.0 * precision * recall) / (precision + recall)
-    }
+    ((2.0 * precision * recall) / (precision + recall)).min(1.0)
 }
 
 pub fn char_similarity_precomputed(left_chars: &[char], right_chars: &[char]) -> f64 {
@@ -759,5 +760,27 @@ mod tests {
         )
         .unwrap_err();
         assert!(missing_err.to_string().contains("Failed to load VAD model"));
+    }
+
+    #[test]
+    fn repeated_tokens_similarity_f1_is_bounded_by_one() {
+        let repeated = ["go", "go", "go", "go"]
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        let single = vec!["go".to_string()];
+
+        let f1 = token_overlap_score_precomputed(&repeated, &single);
+        assert!((0.0..=1.0).contains(&f1), "F1 out of range: {f1}");
+        assert!(
+            (f1 - 0.4).abs() < 1e-9,
+            "expected 2*0.25*1/(1.25)=0.4, got {f1}"
+        );
+        assert_eq!(f1, token_overlap_score_precomputed(&single, &repeated));
+
+        let n1 = NormalizedText::new("go go go go");
+        let n2 = NormalizedText::new("go");
+        let sim = n1.similarity(&n2);
+        assert!((0.0..=1.0).contains(&sim), "similarity out of range: {sim}");
     }
 }

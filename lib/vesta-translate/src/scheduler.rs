@@ -4,11 +4,11 @@ use std::sync::Arc;
 // =====================================================================================
 //  TIERED SCHEDULER
 //
-//  Un "pool" è una lista ordinata di tier. Ogni tier contiene una o più `PoolEntry`
-//  (provider + modello + API key, ciascuna con il proprio rate limiter e budget).
+//  A "pool" is an ordered list of tiers. Each tier contains one or more `PoolEntry`
+//  items (provider + model + API key, each with its own rate limiter and budget).
 //
-//  Politica di esecuzione:
-//   • All'interno di un tier le entry vengono usate in round-robin (carico bilanciato).
+//  Execution policy:
+//   • Within a tier, entries are used in round-robin order (load-balanced).
 
 #[derive(Clone)]
 pub struct PoolEntry {
@@ -140,5 +140,17 @@ mod tests {
         assert!(is_rate_limit_error(&anyhow::anyhow!(
             "legacy quota exhausted"
         )));
+    }
+
+    #[test]
+    fn scheduler_treats_max_requests_zero_as_disabled() {
+        let pool = vec![vec![PoolEntry {
+            translator: Translator::new(crate::TranslatorConfig::default()),
+            rate_limiter: None,
+            max_requests: Some(0),
+            label: "disabled".into(),
+        }]];
+        let mut scheduler = TierScheduler::new(&pool);
+        assert_eq!(scheduler.acquire(), None);
     }
 }

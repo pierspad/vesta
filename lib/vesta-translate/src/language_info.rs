@@ -166,7 +166,7 @@ pub fn get_language_info(lang_code: &str) -> LanguageInfo {
                 "#,
         ),
 
-        "zh" | "chinese" | "zh-cn" | "zh-tw" => (
+        "zh" | "chinese" | "zh-cn" | "zh-hans" | "chinese-simplified" => (
             "Chinese (Simplified)",
             r#"Examples of high-quality subtitle translations to Chinese (Simplified):
 
@@ -183,6 +183,26 @@ pub fn get_language_info(lang_code: &str) -> LanguageInfo {
 
                 English: "I'm through doing that shit."
                 Chinese: "我受够这破事了。"
+                "#,
+        ),
+
+        "zh-tw" | "zh-hant" | "chinese-traditional" => (
+            "Chinese (Traditional)",
+            r#"Examples of high-quality subtitle translations to Chinese (Traditional):
+
+                English: "I can't believe this is happening."
+                Chinese: "我不敢相信這正在發生。"
+
+                English: "What are you doing here?"
+                Chinese: "你在這裡做什麼？"
+
+                English: "Let's get out of here,
+                before it's too late."
+                Chinese: "我們離開這裡吧，
+                趁還來得及。"
+
+                English: "I'm through doing that shit."
+                Chinese: "我受夠這破事了。"
                 "#,
         ),
 
@@ -332,6 +352,9 @@ mod tests {
             ("Russian", "Russian"),
             ("ja", "Japanese"),
             ("zh-cn", "Chinese (Simplified)"),
+            ("zh-tw", "Chinese (Traditional)"),
+            ("zh-hant", "Chinese (Traditional)"),
+            ("chinese-traditional", "Chinese (Traditional)"),
             ("ar", "Arabic"),
             ("ko", "Korean"),
             ("Korean", "Korean"),

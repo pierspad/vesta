@@ -102,7 +102,9 @@ pub(super) async fn prepare_video(
                     Some(opt)
                 }
                 Err(e) => {
-                    eprintln!("Video optimization warning: {e}");
+                    if !cancel.is_cancelled() {
+                        eprintln!("Video optimization warning: {e}");
+                    }
                     None
                 }
             }

@@ -318,12 +318,13 @@ pub fn refine_speech_onset(
         return tseg_start_ms;
     };
     let mut words = Vec::new();
-    let mut position = 0;
+    let base_ptr = text.as_ptr() as usize;
     for raw_word in text.split_whitespace() {
-        let offset = text[position..].find(raw_word).unwrap() + position;
-        position = offset + raw_word.len();
-        for word in CleanText::new(raw_word).tokens {
-            words.push((word, onsets[offset]));
+        let offset = raw_word.as_ptr() as usize - base_ptr;
+        if let Some(&onset) = onsets.get(offset) {
+            for word in CleanText::new(raw_word).tokens {
+                words.push((word, onset));
+            }
         }
     }
     let count = cand_clean.tokens.len();
@@ -584,5 +585,43 @@ mod tests {
             ExistingAnchor::new(50_000, 40_000),
         ]);
         assert_eq!(prior.expected_offset_at_target(80_000), Some(50_000));
+    }
+
+    #[test]
+    fn refine_speech_onset_handles_spaceless_cjk_and_thai_tokens() {
+        use vesta_transcribe::transcribe::TimedToken;
+        let tokens = vec![
+            TimedToken {
+                bytes: "えっと ".as_bytes().to_vec(),
+                start_ms: 10_000,
+            },
+            TimedToken {
+                bytes: "今日はいい天気ですね".as_bytes().to_vec(),
+                start_ms: 12_300,
+            },
+        ];
+        let ja_phrase = CleanText::new("今日はいい天気ですね");
+        assert!(ja_phrase.tokens.len() >= 2);
+        assert_eq!(
+            refine_speech_onset(10_000, 15_000, &tokens, &ja_phrase),
+            12_300
+        );
+
+        let th_tokens = vec![
+            TimedToken {
+                bytes: "ครับ ".as_bytes().to_vec(),
+                start_ms: 10_000,
+            },
+            TimedToken {
+                bytes: "วันนี้อากาศดีมาก".as_bytes().to_vec(),
+                start_ms: 11_800,
+            },
+        ];
+        let th_phrase = CleanText::new("วันนี้อากาศดีมาก");
+        assert!(th_phrase.tokens.len() >= 2);
+        assert_eq!(
+            refine_speech_onset(10_000, 15_000, &th_tokens, &th_phrase),
+            11_800
+        );
     }
 }

@@ -193,6 +193,34 @@ impl TimeMapper {
         self.anchors.len() < len_before
     }
 
+    pub(crate) fn has_anchor(&self, subtitle_index: u32) -> bool {
+        self.anchors
+            .iter()
+            .any(|a| a.subtitle_index == subtitle_index)
+    }
+
+    /// Sort anchors by `original_time_ms` and deduplicate by `subtitle_index`
+    /// when loading persisted state so binary-search lookups remain valid.
+    pub(crate) fn normalize(&mut self) {
+        if self.anchors.len() <= 1 {
+            return;
+        }
+        let mut seen = std::collections::HashMap::<u32, usize>::with_capacity(self.anchors.len());
+        let mut deduped: Vec<AnchorPoint> = Vec::with_capacity(self.anchors.len());
+        for anchor in self.anchors.drain(..) {
+            if let Some(&idx) = seen.get(&anchor.subtitle_index) {
+                if !deduped[idx].is_manual || anchor.is_manual {
+                    deduped[idx] = anchor;
+                }
+            } else {
+                seen.insert(anchor.subtitle_index, deduped.len());
+                deduped.push(anchor);
+            }
+        }
+        deduped.sort_by_key(|a| (a.original_time_ms, a.subtitle_index));
+        self.anchors = deduped;
+    }
+
     pub fn get_anchors(&self) -> &[AnchorPoint] {
         &self.anchors
     }

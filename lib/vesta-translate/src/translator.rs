@@ -4,9 +4,11 @@ use crate::diagnostics::{
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::time::sleep;
+
+const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 pub(crate) const DEFAULT_GOOGLE_MODEL: &str = "gemini-3.8-flash";
 
@@ -431,14 +433,24 @@ fn api_redirect_policy() -> reqwest::redirect::Policy {
     })
 }
 
+static TRANSLATOR_HTTP_CLIENT: LazyLock<Result<reqwest::Client, String>> =
+    LazyLock::new(|| build_translator_client().map_err(|e| e.to_string()));
+
+fn build_translator_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .redirect(api_redirect_policy())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(120))
+        .build()
+}
+
 impl Translator {
     /// Builds a translator and reports HTTP client configuration errors.
     pub fn try_new(config: TranslatorConfig) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder()
-            .redirect(api_redirect_policy())
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(120))
-            .build()?;
+        let client = match TRANSLATOR_HTTP_CLIENT.as_ref() {
+            Ok(client) => client.clone(),
+            Err(_) => build_translator_client()?,
+        };
         Ok(Self {
             config,
             client,
@@ -460,7 +472,7 @@ impl Translator {
                     client: reqwest::Client::builder()
                         .redirect(api_redirect_policy())
                         .build()
-                        .expect("Failed to initialize default translation HTTP client"),
+                        .unwrap_or_else(|_| reqwest::Client::new()),
                     diagnostics: None,
                 }
             }
@@ -599,11 +611,7 @@ impl Translator {
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
-            let text = response
-                .text()
-                .await
-                .map_err(reqwest::Error::without_url)
-                .with_context(|| format!("{provider} API response read failed"))?;
+            let text = read_bounded_response_text(response, provider).await?;
             if let Some(delay) =
                 retry_backoff(status, &text, retry_after.as_deref(), attempt, MAX_RETRIES)
             {
@@ -885,46 +893,73 @@ struct TranslationItem {
 }
 
 fn extract_json_array_candidates(cleaned: &str) -> Vec<&str> {
-    let mut candidates = Vec::new();
     let bytes = cleaned.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'[' {
-            let mut depth = 0usize;
-            let mut in_string = false;
-            let mut escaped = false;
-            let mut j = i;
-            while j < bytes.len() {
-                let b = bytes[j];
-                if in_string {
-                    if escaped {
-                        escaped = false;
-                    } else if b == b'\\' {
-                        escaped = true;
-                    } else if b == b'"' {
-                        in_string = false;
-                    }
-                } else {
-                    match b {
-                        b'"' => in_string = true,
-                        b'[' => depth += 1,
-                        b']' => {
-                            depth = depth.saturating_sub(1);
-                            if depth == 0 {
-                                candidates.push(&cleaned[i..=j]);
-                                i = j;
-                                break;
-                            }
+    let mut stack: Vec<usize> = Vec::new();
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut in_string = false;
+    let mut escaped = false;
+
+    for (i, &b) in bytes.iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+        } else {
+            match b {
+                b'"' => in_string = true,
+                b'[' => stack.push(i),
+                b']' => {
+                    if let Some(start) = stack.pop() {
+                        // Replace any nested spans enclosed by `[start..=i]` with the outer span.
+                        while spans.last().is_some_and(|&(s, _)| s > start) {
+                            spans.pop();
                         }
-                        _ => {}
+                        spans.push((start, i));
                     }
                 }
-                j += 1;
+                _ => {}
             }
         }
-        i += 1;
     }
-    candidates
+
+    spans
+        .into_iter()
+        .map(|(start, end)| &cleaned[start..=end])
+        .collect()
+}
+
+async fn read_bounded_response_text(
+    mut response: reqwest::Response,
+    provider: &'static str,
+) -> Result<String> {
+    if let Some(content_length) = response.content_length()
+        && content_length > MAX_RESPONSE_BYTES as u64
+    {
+        anyhow::bail!(
+            "{provider} API response exceeds maximum allowed size ({content_length} > {MAX_RESPONSE_BYTES} bytes)"
+        );
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(reqwest::Error::without_url)
+        .with_context(|| format!("{provider} API response read failed"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            anyhow::bail!(
+                "{provider} API response exceeds maximum allowed size ({MAX_RESPONSE_BYTES} bytes)"
+            );
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn parse_json_translations(response: &str, expected_count: usize) -> Result<HashMap<u32, String>> {
@@ -1729,5 +1764,15 @@ Trailing [end]"#;
             Some("David: \"hello\"\nsaid: world")
         );
         assert_eq!(parsed.get(&2).map(String::as_str), Some("Fine"));
+    }
+
+    #[test]
+    fn extract_json_array_candidates_handles_many_unmatched_brackets_in_linear_time() {
+        let unmatched = "[".repeat(50_000);
+        assert!(extract_json_array_candidates(&unmatched).is_empty());
+
+        let prefixed = format!("{unmatched}[{{\"id\":1,\"text\":\"Ciao\"}}]");
+        let candidates = extract_json_array_candidates(&prefixed);
+        assert_eq!(candidates, vec![r#"[{"id":1,"text":"Ciao"}]"#]);
     }
 }

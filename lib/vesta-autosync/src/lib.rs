@@ -1,3 +1,11 @@
+//! Automatic subtitle-to-audio alignment: samples audio segments, transcribes them
+//! with Whisper or a cloud endpoint, and extracts consensus anchor points.
+
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -130,18 +138,31 @@ fn format_mm_ss(total_seconds: f64) -> String {
 }
 
 pub fn temporal_weight(time_diff_ms: i64) -> f64 {
-    if time_diff_ms <= 8_000 {
+    let diff = time_diff_ms.saturating_abs();
+    if diff <= 8_000 {
         return 1.0;
     }
-    if time_diff_ms >= 45_000 {
+    if diff >= 45_000 {
         return 0.65;
     }
-    let normalized = (time_diff_ms - 8_000) as f64 / (45_000 - 8_000) as f64;
+    let normalized = (diff - 8_000) as f64 / (45_000 - 8_000) as f64;
     1.0 - (normalized * 0.35)
+}
+
+fn safe_local_media_arg(media_path: &str) -> std::borrow::Cow<'_, str> {
+    let path = std::path::Path::new(media_path);
+    if path.is_relative() && (media_path.starts_with('-') || media_path.contains(':')) {
+        std::borrow::Cow::Owned(format!("./{media_path}"))
+    } else {
+        std::borrow::Cow::Borrowed(media_path)
+    }
 }
 
 pub async fn get_media_duration(media_path: &str, ffprobe_cmd: &str) -> Result<f64> {
     let mut command = tokio::process::Command::new(ffprobe_cmd);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let safe_media = safe_local_media_arg(media_path);
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         command
@@ -154,8 +175,9 @@ pub async fn get_media_duration(media_path: &str, ffprobe_cmd: &str) -> Result<f
                 "format=duration",
                 "-of",
                 "default=noprint_wrappers=1:nokey=1",
-                media_path,
+                "-i",
             ])
+            .arg(&*safe_media)
             .output(),
     )
     .await
@@ -163,7 +185,12 @@ pub async fn get_media_duration(media_path: &str, ffprobe_cmd: &str) -> Result<f
     .context("Failed to run ffprobe")?;
 
     if !output.status.success() {
-        anyhow::bail!("ffprobe failed");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let trimmed = stderr.trim();
+        if trimmed.is_empty() {
+            anyhow::bail!("ffprobe failed with status {}", output.status);
+        }
+        anyhow::bail!("ffprobe failed: {trimmed}");
     }
 
     let duration_str = String::from_utf8_lossy(&output.stdout);
@@ -219,7 +246,7 @@ async fn prepare_single_segment(
         .await;
         if cancel.is_cancelled() {
             if let Some((_, fb_path)) = fallback_silent {
-                let _ = std::fs::remove_file(fb_path);
+                let _ = tokio::fs::remove_file(fb_path).await;
             }
             return Err("Audio preparation cancelled".into());
         }
@@ -236,7 +263,7 @@ async fn prepare_single_segment(
         let samples = match samples_res {
             Ok(Ok(data)) => data,
             _ => {
-                let _ = std::fs::remove_file(&temp_wav_path);
+                let _ = tokio::fs::remove_file(&temp_wav_path).await;
                 attempts += 1;
                 current_pos += shift_amount;
                 continue;
@@ -247,13 +274,13 @@ async fn prepare_single_segment(
             if attempts == 0 && fallback_silent.is_none() {
                 fallback_silent = Some((samples, temp_wav_path));
             } else {
-                let _ = std::fs::remove_file(&temp_wav_path);
+                let _ = tokio::fs::remove_file(&temp_wav_path).await;
             }
             attempts += 1;
             current_pos += shift_amount;
         } else {
             if let Some((_, fb_path)) = fallback_silent.take() {
-                let _ = std::fs::remove_file(fb_path);
+                let _ = tokio::fs::remove_file(fb_path).await;
             }
             audio_data = samples;
             wav_path = temp_wav_path;
@@ -496,10 +523,11 @@ fn calculate_unconstrained_sample_positions(
 ) -> Vec<f64> {
     let mut positions = Vec::with_capacity(num_samples);
 
-    if subtitles.len() >= 10 {
+    if let Some(last_sub) = subtitles.last()
+        && subtitles.len() >= 10
+    {
         let first_sub_sec = (subtitles[0].start_ms as f64 / 1000.0).max(5.0);
-        let last_sub_sec = (subtitles.last().unwrap().start_ms as f64 / 1000.0)
-            .min(duration_sec - segment_duration);
+        let last_sub_sec = (last_sub.start_ms as f64 / 1000.0).min(duration_sec - segment_duration);
 
         if last_sub_sec > first_sub_sec + 60.0 {
             let span = last_sub_sec - first_sub_sec;
@@ -565,22 +593,29 @@ fn select_dialogue_dense_subtitle(
         return Some(&subtitles[fallback_idx]);
     }
 
+    let max_window_end = subtitles[end_idx - 1].start_ms.saturating_add(window_ms);
+    let limit_idx = subtitles.partition_point(|s| s.start_ms <= max_window_end);
+    let token_counts: Vec<i64> = subtitles[start_idx..limit_idx]
+        .iter()
+        .map(|s| strip_markup_and_sdh(&s.text).split_whitespace().count() as i64)
+        .collect();
+
     let mut best_idx = fallback_idx;
     let mut best_score = i64::MIN;
     for cand_idx in start_idx..end_idx {
         let cand = &subtitles[cand_idx];
-        let onset_tokens = CleanText::new(&cand.text).tokens.len() as i64;
+        let onset_tokens = token_counts[cand_idx - start_idx];
         if onset_tokens < 2 {
             continue;
         }
-        let window_end = cand.start_ms + window_ms;
+        let window_end = cand.start_ms.saturating_add(window_ms);
         let mut window_tokens = 0i64;
         let mut multiword_cues = 0i64;
-        for sub in &subtitles[cand_idx..] {
+        for (offset, sub) in subtitles[cand_idx..limit_idx].iter().enumerate() {
             if sub.start_ms > window_end {
                 break;
             }
-            let len = CleanText::new(&sub.text).tokens.len() as i64;
+            let len = token_counts[(cand_idx - start_idx) + offset];
             if len >= 2 {
                 window_tokens += len.min(12);
                 multiword_cues += 1;
@@ -619,11 +654,21 @@ pub async fn run_auto_sync_with_cloud(
     let mut subtitles = subtitles;
     subtitles.sort_by_key(|s| s.start_ms);
 
-    let ffmpeg_ok = tokio::process::Command::new(&config.ffmpeg_cmd)
-        .arg("-version")
-        .output()
-        .await
-        .is_ok_and(|o| o.status.success());
+    let mut ffmpeg_check = tokio::process::Command::new(&config.ffmpeg_cmd);
+    #[cfg(windows)]
+    ffmpeg_check.creation_flags(0x0800_0000);
+    let ffmpeg_ok = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        ffmpeg_check
+            .kill_on_drop(true)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .arg("-version")
+            .status(),
+    )
+    .await
+    .is_ok_and(|res| res.is_ok_and(|status| status.success()));
     if !ffmpeg_ok {
         anyhow::bail!("FFmpeg is required for auto-sync. Install FFmpeg first.");
     }
@@ -766,8 +811,13 @@ pub async fn run_auto_sync_with_cloud(
 
     prepared_segments.sort_by_key(|s| s.idx);
 
+    let is_cloud = cloud.is_some();
     let mut cloud_segments = HashMap::new();
     if let Some(mut endpoint) = cloud {
+        // Cloud mode reads the WAV files directly; release decoded PCM buffers early.
+        for prep in &mut prepared_segments {
+            prep.audio_data = Vec::new();
+        }
         endpoint.language = effective_language.clone();
         endpoint.translate_to_english = false;
         let client = vesta_transcribe::cloud::try_default_client()?;
@@ -816,7 +866,6 @@ pub async fn run_auto_sync_with_cloud(
             None,
         );
     }
-    let is_cloud = !cloud_segments.is_empty();
 
     let model_path_str = config.model_path.to_string_lossy().to_string();
     let max_offset_ms = (config.max_offset_secs.unwrap_or(120) as i64) * 1000;
@@ -844,6 +893,7 @@ pub async fn run_auto_sync_with_cloud(
             let anchor_prior = AnchorPrior::new(existing_anchors_for_task);
             let has_prior = !anchor_prior.is_empty();
 
+            let mut analyzed_segments = 0usize;
             for (idx, prep) in prepared_segments.iter().enumerate() {
                 if token_clone.is_cancelled() {
                     emit(
@@ -854,7 +904,7 @@ pub async fn run_auto_sync_with_cloud(
                         Some("sync.autoSyncProgress.cancelled"),
                         None,
                     );
-                    return Ok((all_matches, idx, true));
+                    return Ok((all_matches, analyzed_segments, true));
                 }
 
                 if !is_cloud {
@@ -907,7 +957,10 @@ pub async fn run_auto_sync_with_cloud(
                     max_segment_length: None,
                     segment_callback: None,
                     token_callback: Some(Arc::new(move |start, tokens| {
-                        timing_sink.lock().unwrap().insert(start, tokens);
+                        timing_sink
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .insert(start, tokens);
                     })),
                     ..TranscribeOptions::default()
                 };
@@ -928,6 +981,7 @@ pub async fn run_auto_sync_with_cloud(
                 } else {
                     cloud_segments.remove(&prep.idx).unwrap_or_default()
                 };
+                analyzed_segments += 1;
 
                 let adjusted_segments: Vec<TranscribedSegment> = transcribed
                     .into_iter()
@@ -938,7 +992,9 @@ pub async fn run_auto_sync_with_cloud(
                     })
                     .collect();
 
-                let token_timings = token_timings.lock().unwrap();
+                let token_timings = token_timings
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 let clip_offset_ms = (prep.current_pos * 1000.0) as i64;
                 for tseg in &adjusted_segments {
                     let tseg_clean = CleanText::new(&tseg.text);
@@ -1007,7 +1063,7 @@ pub async fn run_auto_sync_with_cloud(
                 }
             }
 
-            Ok((all_matches, total_segments, token_clone.is_cancelled()))
+            Ok((all_matches, analyzed_segments, token_clone.is_cancelled()))
         },
     )
     .await
@@ -1073,6 +1129,47 @@ mod tests {
 
         let mid = temporal_weight(26500);
         assert!((mid - (1.0 - 0.35 * 0.5)).abs() < 1e-6);
+
+        assert_eq!(temporal_weight(-5000), 1.0);
+        assert_eq!(temporal_weight(-8000), 1.0);
+        assert_eq!(temporal_weight(-45000), 0.65);
+        assert_eq!(temporal_weight(-60000), 0.65);
+        assert_eq!(temporal_weight(i64::MIN), 0.65);
+        let neg_mid = temporal_weight(-26500);
+        assert!((neg_mid - (1.0 - 0.35 * 0.5)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn safe_local_media_arg_prefixes_risky_relative_paths() {
+        assert_eq!(safe_local_media_arg("-flag.mkv"), "./-flag.mkv");
+        assert_eq!(safe_local_media_arg("ep:01.mkv"), "./ep:01.mkv");
+        assert_eq!(safe_local_media_arg("movie.mkv"), "movie.mkv");
+        assert_eq!(safe_local_media_arg("/abs/ep:01.mkv"), "/abs/ep:01.mkv");
+    }
+
+    #[test]
+    fn select_dialogue_dense_subtitle_keeps_spaceless_cjk_and_thai_cues() {
+        let subtitles = vec![
+            SubtitleLine {
+                id: 1,
+                start_ms: 99_000,
+                text: "[音楽]".into(),
+            },
+            SubtitleLine {
+                id: 2,
+                start_ms: 100_000,
+                text: "今日はいい天気ですね".into(),
+            },
+            SubtitleLine {
+                id: 3,
+                start_ms: 105_000,
+                text: "วันนี้อากาศดีมากเลย".into(),
+            },
+        ];
+        let near_idx = subtitles.partition_point(|s| s.start_ms < 100_000);
+        let chosen =
+            select_dialogue_dense_subtitle(&subtitles, near_idx, 100_000, 10_000, 20_000).unwrap();
+        assert_eq!(chosen.id, 2);
     }
 
     #[test]

@@ -4,6 +4,7 @@ use crate::backend::OcrBackend;
 use crate::bitmap::{BitmapSubtitleCue, decode_png_to_rgba};
 use crate::model;
 use anyhow::{Context as _, Result, bail};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
@@ -17,6 +18,7 @@ const MAX_LINE_WIDTH: f32 = 960.0;
 const MAX_VERTICAL_GAP_PX: usize = 3;
 const MIN_LINE_HEIGHT_PX: usize = 6;
 const LINE_PAD_PX: usize = 2;
+const MAX_TENSOR_ELEMENTS: usize = 64 * 1024 * 1024;
 
 /// Pure-Rust offline OCR backend powered by PaddleOCR CTC ONNX models.
 #[derive(Debug, Clone)]
@@ -578,7 +580,7 @@ fn parse_attribute_proto(bytes: &[u8]) -> Result<ParsedAttribute> {
     })
 }
 
-fn parse_tensor_proto(bytes: &[u8]) -> Result<(String, TensorValue)> {
+fn parse_tensor_proto<'a>(bytes: &'a [u8]) -> Result<(String, TensorValue)> {
     let mut reader = ProtoReader::new(bytes);
     let mut dims: Vec<i64> = Vec::new();
     let mut data_type: i32 = 1;
@@ -587,7 +589,7 @@ fn parse_tensor_proto(bytes: &[u8]) -> Result<(String, TensorValue)> {
     let mut int64_data: Vec<i64> = Vec::new();
     let mut double_data: Vec<f64> = Vec::new();
     let mut name = String::new();
-    let mut raw_data: Vec<u8> = Vec::new();
+    let mut raw_data: &'a [u8] = &[];
     let mut data_location: i64 = 0;
 
     while let Some((field, wire)) = reader.read_tag()? {
@@ -609,7 +611,7 @@ fn parse_tensor_proto(bytes: &[u8]) -> Result<(String, TensorValue)> {
                 int64_data.extend(reader.read_packed_varints()?.into_iter().map(|v| v as i64))
             }
             (8, 2) => name = reader.read_string()?,
-            (9, 2) => raw_data = reader.read_bytes()?.to_vec(),
+            (9, 2) => raw_data = reader.read_bytes()?,
             (10, 1) => double_data.push(reader.read_fixed64()?),
             (10, 2) => double_data.extend(reader.read_packed_f64()?),
             (14, 0) => data_location = reader.read_varint()? as i64,
@@ -636,7 +638,7 @@ fn parse_tensor_proto(bytes: &[u8]) -> Result<(String, TensorValue)> {
         // FLOAT32
         1 => {
             let values = if !raw_data.is_empty() {
-                decode_raw_f32(&raw_data, numel, &name)?
+                decode_raw_f32(raw_data, numel, &name)?
             } else if !float_data.is_empty() {
                 anyhow::ensure!(
                     float_data.len() == numel,
@@ -654,7 +656,7 @@ fn parse_tensor_proto(bytes: &[u8]) -> Result<(String, TensorValue)> {
         // INT32
         6 => {
             let values = if !raw_data.is_empty() {
-                decode_raw_i32(&raw_data, numel, &name)?
+                decode_raw_i32(raw_data, numel, &name)?
             } else if !int32_data.is_empty() {
                 anyhow::ensure!(
                     int32_data.len() == numel,
@@ -672,7 +674,7 @@ fn parse_tensor_proto(bytes: &[u8]) -> Result<(String, TensorValue)> {
         // INT64
         7 => {
             let values = if !raw_data.is_empty() {
-                decode_raw_i64(&raw_data, numel, &name)?
+                decode_raw_i64(raw_data, numel, &name)?
             } else if !int64_data.is_empty() {
                 anyhow::ensure!(
                     int64_data.len() == numel,
@@ -695,7 +697,7 @@ fn parse_tensor_proto(bytes: &[u8]) -> Result<(String, TensorValue)> {
                     "Tensor '{name}' bool raw_data len {} != expected {numel}",
                     raw_data.len()
                 );
-                raw_data.into_iter().map(|b| i64::from(b != 0)).collect()
+                raw_data.iter().map(|&b| i64::from(b != 0)).collect()
             } else if !int32_data.is_empty() {
                 anyhow::ensure!(
                     int32_data.len() == numel,
@@ -876,6 +878,20 @@ impl TensorValue {
         }
     }
 
+    fn as_f32_cow(&self) -> Cow<'_, [f32]> {
+        match self {
+            Self::F32(v, _) => Cow::Borrowed(v.as_slice()),
+            Self::I64(v, _) => Cow::Owned(v.iter().map(|&x| x as f32).collect()),
+        }
+    }
+
+    fn first_as_f32(&self) -> Option<f32> {
+        match self {
+            Self::F32(v, _) => v.first().copied(),
+            Self::I64(v, _) => v.first().map(|&x| x as f32),
+        }
+    }
+
     fn with_shape(&self, new_shape: Vec<usize>) -> Self {
         match self {
             Self::F32(v, _) => Self::F32(v.clone(), new_shape),
@@ -947,13 +963,27 @@ enum BinaryOp {
     Pow,
 }
 
+fn checked_tensor_numel(dims: &[usize], op_name: &str) -> Result<usize> {
+    let mut numel: usize = 1;
+    for &d in dims {
+        numel = numel
+            .checked_mul(d)
+            .with_context(|| format!("{op_name} tensor element count overflow"))?;
+    }
+    anyhow::ensure!(
+        numel <= MAX_TENSOR_ELEMENTS,
+        "{op_name} tensor element count {numel} exceeds maximum {MAX_TENSOR_ELEMENTS}"
+    );
+    Ok(numel)
+}
+
 fn eval_binary(a: &TensorValue, b: &TensorValue, op: BinaryOp) -> Result<TensorValue> {
     if let (TensorValue::I64(av, ashape), TensorValue::I64(bv, bshape)) = (a, b) {
         return eval_binary_i64(av, ashape, bv, bshape, op);
     }
-    let a_vec = a.to_f32_vec();
-    let b_vec = b.to_f32_vec();
-    eval_binary_f32(&a_vec, a.shape(), &b_vec, b.shape(), op)
+    let a_cow = a.as_f32_cow();
+    let b_cow = b.as_f32_cow();
+    eval_binary_f32(&a_cow, a.shape(), &b_cow, b.shape(), op)
 }
 
 fn apply_f32_op(x: f32, y: f32, op: BinaryOp) -> f32 {
@@ -1210,11 +1240,14 @@ fn eval_conv(
     );
     let out_h = (h_pad - eff_kh) / strides[0] + 1;
     let out_w = (w_pad - eff_kw) / strides[1] + 1;
-    let out_hw = out_h * out_w;
+    let out_hw = out_h
+        .checked_mul(out_w)
+        .context("Conv output spatial size overflow")?;
     let in_hw = h_in * w_in;
     let c_out_g = c_out / group;
 
-    let mut out = vec![0.0f32; n * c_out * out_hw];
+    let out_numel = checked_tensor_numel(&[n, c_out, out_hw], "Conv")?;
+    let mut out = vec![0.0f32; out_numel];
 
     // Fast path 1: depthwise separable conv (group == c_in == c_out)
     if group == c_in && c_out == c_in && c_in_g == 1 {
@@ -1260,8 +1293,12 @@ fn eval_conv(
         }
     } else {
         // General im2col + matmul per batch & group
-        let col_k = c_in_g * kh * kw;
-        let mut col = vec![0.0f32; col_k * out_hw];
+        let col_k = c_in_g
+            .checked_mul(kh)
+            .and_then(|v| v.checked_mul(kw))
+            .context("Conv im2col kernel size overflow")?;
+        let col_numel = checked_tensor_numel(&[col_k, out_hw], "Conv im2col")?;
+        let mut col = vec![0.0f32; col_numel];
         for batch in 0..n {
             for g in 0..group {
                 let x_g_base = (batch * c_in + g * c_in_g) * in_hw;
@@ -1394,8 +1431,13 @@ fn eval_pool2d(x_val: &TensorValue, node: &ParsedNode, kind: PoolKind) -> Result
     let strides = read_pair_attr(node, "strides", [1, 1])?;
     let dilations = read_pair_attr(node, "dilations", [1, 1])?;
     anyhow::ensure!(
-        kernel[0] > 0 && kernel[1] > 0 && strides[0] > 0 && strides[1] > 0,
-        "Pool2d kernel and strides must be > 0"
+        kernel[0] > 0
+            && kernel[1] > 0
+            && strides[0] > 0
+            && strides[1] > 0
+            && dilations[0] > 0
+            && dilations[1] > 0,
+        "Pool2d kernel, strides, and dilations must be > 0"
     );
     let eff_kh = (kernel[0] - 1) * dilations[0] + 1;
     let eff_kw = (kernel[1] - 1) * dilations[1] + 1;
@@ -1433,13 +1475,15 @@ fn eval_pool2d(x_val: &TensorValue, node: &ParsedNode, kind: PoolKind) -> Result
                             let mut sum = 0.0f32;
                             let mut count = 0usize;
                             for ky in 0..kernel[0] {
-                                let iy = (oy * strides[0] + ky) as isize - pads[0] as isize;
+                                let iy = (oy * strides[0] + ky * dilations[0]) as isize
+                                    - pads[0] as isize;
                                 if iy < 0 || iy >= h_in as isize {
                                     continue;
                                 }
                                 let row = &x_ch[(iy as usize) * w_in..(iy as usize + 1) * w_in];
                                 for kx in 0..kernel[1] {
-                                    let ix = (ox * strides[1] + kx) as isize - pads[1] as isize;
+                                    let ix = (ox * strides[1] + kx * dilations[1]) as isize
+                                        - pads[1] as isize;
                                     if ix >= 0 && ix < w_in as isize {
                                         sum += row[ix as usize];
                                         count += 1;
@@ -1565,12 +1609,19 @@ fn eval_matmul(a_val: &TensorValue, b_val: &TensorValue) -> Result<TensorValue> 
             let a_batch = &a_eff[..a_eff.len() - 2];
             let b_batch = &b_eff[..b_eff.len() - 2];
             let (out_batch, a_bcast, b_bcast) = broadcast_shapes(a_batch, b_batch)?;
-            let batch_numel: usize = out_batch.iter().product();
-            let a_mat = m * k_a;
-            let b_mat = k_a * n;
-            let o_mat = m * n;
+            let batch_numel = checked_tensor_numel(&out_batch, "MatMul batch")?;
+            let a_mat = m
+                .checked_mul(k_a)
+                .context("MatMul LHS matrix size overflow")?;
+            let b_mat = k_a
+                .checked_mul(n)
+                .context("MatMul RHS matrix size overflow")?;
+            let o_mat = m
+                .checked_mul(n)
+                .context("MatMul output matrix size overflow")?;
+            let out_numel = checked_tensor_numel(&[batch_numel, o_mat], "MatMul")?;
 
-            let mut out = vec![0.0f32; batch_numel * o_mat];
+            let mut out = vec![0.0f32; out_numel];
             let rank = out_batch.len();
             let mut coords = vec![0usize; rank];
             let mut a_b_idx = 0usize;
@@ -1634,27 +1685,28 @@ fn eval_gemm(
     let alpha = node.attr_f("alpha").unwrap_or(1.0);
     let beta = node.attr_f("beta").unwrap_or(1.0);
 
-    let (m, k_a, a_buf) = if trans_a {
+    let (m, k_a, a_buf): (usize, usize, Cow<'_, [f32]>) = if trans_a {
         (
             ashape[1],
             ashape[0],
-            transpose_2d(a_raw, ashape[0], ashape[1]),
+            Cow::Owned(transpose_2d(a_raw, ashape[0], ashape[1])),
         )
     } else {
-        (ashape[0], ashape[1], a_raw.to_vec())
+        (ashape[0], ashape[1], Cow::Borrowed(a_raw))
     };
-    let (k_b, n, b_buf) = if trans_b {
+    let (k_b, n, b_buf): (usize, usize, Cow<'_, [f32]>) = if trans_b {
         (
             bshape[1],
             bshape[0],
-            transpose_2d(b_raw, bshape[0], bshape[1]),
+            Cow::Owned(transpose_2d(b_raw, bshape[0], bshape[1])),
         )
     } else {
-        (bshape[0], bshape[1], b_raw.to_vec())
+        (bshape[0], bshape[1], Cow::Borrowed(b_raw))
     };
     anyhow::ensure!(k_a == k_b, "Gemm inner dimension mismatch: {k_a} vs {k_b}");
 
-    let mut out = vec![0.0f32; m * n];
+    let out_numel = checked_tensor_numel(&[m, n], "Gemm")?;
+    let mut out = vec![0.0f32; out_numel];
     matmul_2d(&a_buf, &b_buf, &mut out, m, k_a, n)?;
     if (alpha - 1.0).abs() > f32::EPSILON {
         for val in &mut out {
@@ -1664,10 +1716,50 @@ fn eval_gemm(
 
     if let Some(c_t) = c_val {
         let (c_data, c_shape) = c_t.as_f32()?;
-        let scaled_c: Vec<f32> = if (beta - 1.0).abs() > f32::EPSILON {
-            c_data.iter().map(|&v| v * beta).collect()
+        let beta_is_one = (beta - 1.0).abs() <= f32::EPSILON;
+        if c_shape == [m, n] {
+            if beta_is_one {
+                for (o, &c) in out.iter_mut().zip(c_data.iter()) {
+                    *o += c;
+                }
+            } else {
+                for (o, &c) in out.iter_mut().zip(c_data.iter()) {
+                    *o += c * beta;
+                }
+            }
+            return Ok(TensorValue::F32(out, vec![m, n]));
+        }
+        if c_shape == [n] || c_shape == [1, n] {
+            if beta_is_one {
+                for row in out.chunks_exact_mut(n) {
+                    for (o, &c) in row.iter_mut().zip(c_data.iter()) {
+                        *o += c;
+                    }
+                }
+            } else {
+                for row in out.chunks_exact_mut(n) {
+                    for (o, &c) in row.iter_mut().zip(c_data.iter()) {
+                        *o += c * beta;
+                    }
+                }
+            }
+            return Ok(TensorValue::F32(out, vec![m, n]));
+        }
+        if c_data.len() == 1 && (c_shape.is_empty() || c_shape == [1] || c_shape == [1, 1]) {
+            let c_scaled = if beta_is_one {
+                c_data[0]
+            } else {
+                c_data[0] * beta
+            };
+            for o in &mut out {
+                *o += c_scaled;
+            }
+            return Ok(TensorValue::F32(out, vec![m, n]));
+        }
+        let scaled_c: Cow<'_, [f32]> = if beta_is_one {
+            Cow::Borrowed(c_data)
         } else {
-            c_data.to_vec()
+            Cow::Owned(c_data.iter().map(|&v| v * beta).collect())
         };
         return eval_binary_f32(&out, &[m, n], &scaled_c, c_shape, BinaryOp::Add);
     }
@@ -2109,7 +2201,9 @@ fn eval_slice(
             let s = (if raw_s < 0 { raw_s + dim } else { raw_s }).clamp(0, dim);
             let e = (if raw_e < 0 { raw_e + dim } else { raw_e }).clamp(0, dim);
             let len = if e > s {
-                usize::try_from((e - s + step - 1) / step).unwrap_or(0)
+                let diff = i128::from(e) - i128::from(s);
+                let count = (diff - 1) / i128::from(step) + 1;
+                usize::try_from(count).context("Slice output length overflow")?
             } else {
                 0
             };
@@ -2119,9 +2213,11 @@ fn eval_slice(
         } else {
             let s = (if raw_s < 0 { raw_s + dim } else { raw_s }).clamp(-1, dim - 1);
             let e = (if raw_e < 0 { raw_e + dim } else { raw_e }).clamp(-1, dim - 1);
-            let abs_step = -step;
+            let abs_step = -i128::from(step);
             let len = if s > e {
-                usize::try_from((s - e + abs_step - 1) / abs_step).unwrap_or(0)
+                let diff = i128::from(s) - i128::from(e);
+                let count = (diff - 1) / abs_step + 1;
+                usize::try_from(count).context("Slice output length overflow")?
             } else {
                 0
             };
@@ -2668,13 +2764,17 @@ fn eval_node(
         "Clip" => {
             let x = get_in(0)?;
             let min_v = get_opt(1)?
-                .and_then(|t| t.to_f32_vec().first().copied())
+                .and_then(TensorValue::first_as_f32)
                 .or_else(|| node.attr_f("min"))
                 .unwrap_or(f32::NEG_INFINITY);
             let max_v = get_opt(2)?
-                .and_then(|t| t.to_f32_vec().first().copied())
+                .and_then(TensorValue::first_as_f32)
                 .or_else(|| node.attr_f("max"))
                 .unwrap_or(f32::INFINITY);
+            anyhow::ensure!(
+                !min_v.is_nan() && !max_v.is_nan() && min_v <= max_v,
+                "Invalid Clip bounds: min={min_v}, max={max_v}"
+            );
             map_f32(x, |v| v.clamp(min_v, max_v))?
         }
         "HardSigmoid" => {
@@ -2723,7 +2823,7 @@ fn eval_node(
                 .iter()
                 .map(|&d| usize::try_from(d).context("Negative ConstantOfShape dim"))
                 .collect::<Result<_>>()?;
-            let numel: usize = shape.iter().product();
+            let numel = checked_tensor_numel(&shape, "ConstantOfShape")?;
             match node.attr("value").and_then(|a| a.t.as_ref()) {
                 Some(TensorValue::I64(v, _)) => {
                     let fill = v.first().copied().unwrap_or(0);
@@ -2977,14 +3077,18 @@ fn preprocess_line_strip(
     let crop_w = x1 - x0 + 1;
     let crop_h = y1 - y0 + 1;
 
-    let raw_w = ((crop_w as f32 / crop_h as f32) * TARGET_LINE_HEIGHT as f32)
+    let proportional_w = ((crop_w as f32 / crop_h as f32) * TARGET_LINE_HEIGHT as f32)
         .round()
-        .clamp(MIN_LINE_WIDTH, MAX_LINE_WIDTH) as usize;
-    let target_w = raw_w.div_ceil(8) * 8;
+        .clamp(1.0, MAX_LINE_WIDTH) as usize;
+    let target_w = proportional_w.max(MIN_LINE_WIDTH as usize).div_ceil(8) * 8;
     let target_h = TARGET_LINE_HEIGHT;
 
     let plane = target_h * target_w;
     let mut tensor = vec![0.0f32; 3 * plane];
+    for ch in 0..3 {
+        let bg_norm = ((f32::from(bg[ch]) / 255.0) - 0.5) / 0.5;
+        tensor[ch * plane..(ch + 1) * plane].fill(bg_norm);
+    }
 
     for dy in 0..target_h {
         let sy_f = if target_h > 1 && crop_h > 1 {
@@ -2997,9 +3101,9 @@ fn preprocess_line_strip(
         let sy1 = (sy0 + 1).min(crop_h - 1);
         let wy = sy_f - sy0 as f32;
 
-        for dx in 0..target_w {
-            let sx_f = if target_w > 1 && crop_w > 1 {
-                ((dx as f32 + 0.5) * (crop_w as f32 / target_w as f32) - 0.5)
+        for dx in 0..proportional_w {
+            let sx_f = if proportional_w > 1 && crop_w > 1 {
+                ((dx as f32 + 0.5) * (crop_w as f32 / proportional_w as f32) - 0.5)
                     .clamp(0.0, (crop_w - 1) as f32)
             } else {
                 0.0
@@ -3620,5 +3724,157 @@ mod tests {
                 vec![4, 4]
             )
         );
+    }
+
+    #[test]
+    fn clip_rejects_invalid_bounds_without_panicking() {
+        let x = TensorValue::F32(vec![1.0, 2.0], vec![2]);
+        let empty_node = ParsedNode {
+            inputs: vec!["x".into(), "min".into(), "max".into()],
+            outputs: vec!["y".into()],
+            op_type: "Clip".into(),
+            attrs: HashMap::new(),
+        };
+        let mut values = HashMap::from([("x".into(), x.clone())]);
+
+        // min > max
+        values.insert("min".into(), TensorValue::F32(vec![5.0], vec![1]));
+        values.insert("max".into(), TensorValue::F32(vec![1.0], vec![1]));
+        assert!(eval_node(&empty_node, &values, &HashMap::new()).is_err());
+
+        // NaN bound
+        values.insert("min".into(), TensorValue::F32(vec![f32::NAN], vec![1]));
+        values.insert("max".into(), TensorValue::F32(vec![1.0], vec![1]));
+        assert!(eval_node(&empty_node, &values, &HashMap::new()).is_err());
+
+        values.insert("min".into(), TensorValue::F32(vec![0.0], vec![1]));
+        values.insert("max".into(), TensorValue::F32(vec![f32::NAN], vec![1]));
+        assert!(eval_node(&empty_node, &values, &HashMap::new()).is_err());
+    }
+
+    #[test]
+    fn slice_handles_large_positive_and_negative_steps_without_overflow() {
+        let x = TensorValue::F32(vec![10.0, 20.0, 30.0, 40.0], vec![4]);
+        let slice_node = ParsedNode {
+            inputs: vec![],
+            outputs: vec![],
+            op_type: "Slice".into(),
+            attrs: HashMap::new(),
+        };
+        let pos = eval_slice(
+            &x,
+            Some(&TensorValue::I64(vec![0], vec![1])),
+            Some(&TensorValue::I64(vec![4], vec![1])),
+            Some(&TensorValue::I64(vec![0], vec![1])),
+            Some(&TensorValue::I64(vec![i64::MAX], vec![1])),
+            &slice_node,
+        )
+        .unwrap();
+        assert_eq!(pos, TensorValue::F32(vec![10.0], vec![1]));
+
+        let neg = eval_slice(
+            &x,
+            Some(&TensorValue::I64(vec![3], vec![1])),
+            Some(&TensorValue::I64(vec![i64::MIN], vec![1])),
+            Some(&TensorValue::I64(vec![0], vec![1])),
+            Some(&TensorValue::I64(vec![-i64::MAX], vec![1])),
+            &slice_node,
+        )
+        .unwrap();
+        assert_eq!(neg, TensorValue::F32(vec![40.0], vec![1]));
+    }
+
+    #[test]
+    fn average_pool_applies_and_validates_dilations() {
+        // 1x1x3x3 input:
+        //  1  2  3
+        //  4  5  6
+        //  7  8  9
+        // 2x2 AveragePool with dilation [2, 2] samples corners (1, 3, 7, 9) -> mean 5.0
+        let x = TensorValue::F32(
+            vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+            vec![1, 1, 3, 3],
+        );
+        let mut attrs = HashMap::new();
+        attrs.insert(
+            "kernel_shape".into(),
+            ParsedAttribute {
+                name: "kernel_shape".into(),
+                f: None,
+                i: None,
+                s: None,
+                t: None,
+                floats: vec![],
+                ints: vec![2, 2],
+            },
+        );
+        attrs.insert(
+            "dilations".into(),
+            ParsedAttribute {
+                name: "dilations".into(),
+                f: None,
+                i: None,
+                s: None,
+                t: None,
+                floats: vec![],
+                ints: vec![2, 2],
+            },
+        );
+        let node = ParsedNode {
+            inputs: vec![],
+            outputs: vec![],
+            op_type: "AveragePool".into(),
+            attrs,
+        };
+        let out = eval_pool2d(&x, &node, PoolKind::Average).unwrap();
+        assert_eq!(out, TensorValue::F32(vec![5.0], vec![1, 1, 1, 1]));
+
+        // Zero dilation must be rejected.
+        let mut bad_attrs = node.attrs.clone();
+        bad_attrs.get_mut("dilations").unwrap().ints = vec![0, 1];
+        let bad_node = ParsedNode {
+            inputs: vec![],
+            outputs: vec![],
+            op_type: "AveragePool".into(),
+            attrs: bad_attrs,
+        };
+        assert!(eval_pool2d(&x, &bad_node, PoolKind::Average).is_err());
+    }
+
+    #[test]
+    fn constant_of_shape_enforces_element_cap_and_checked_mul() {
+        let node = ParsedNode {
+            inputs: vec!["shape".into()],
+            outputs: vec!["out".into()],
+            op_type: "ConstantOfShape".into(),
+            attrs: HashMap::new(),
+        };
+        let too_large = HashMap::from([(
+            "shape".into(),
+            TensorValue::I64(vec![10_000, 10_000], vec![2]),
+        )]);
+        assert!(eval_node(&node, &too_large, &HashMap::new()).is_err());
+
+        let overflow =
+            HashMap::from([("shape".into(), TensorValue::I64(vec![i64::MAX, 2], vec![2]))]);
+        assert!(eval_node(&node, &overflow, &HashMap::new()).is_err());
+    }
+
+    #[test]
+    fn preprocess_line_strip_preserves_aspect_ratio_and_right_pads() {
+        // 8x16 crop -> proportional width at height=48 is 24, right-padded to MIN_LINE_WIDTH (48).
+        let img_w = 8usize;
+        let img_h = 16usize;
+        let mut rgba = vec![0u8; img_w * img_h * 4];
+        for px in rgba.as_chunks_mut::<4>().0 {
+            *px = [255, 255, 255, 255];
+        }
+        let bg = [0u8, 0u8, 0u8];
+        let tensor = preprocess_line_strip(&rgba, img_w, bg, (0, 0, img_w - 1, img_h - 1));
+        let (data, shape) = tensor.as_f32().unwrap();
+        assert_eq!(shape, &[1, 3, 48, 48]);
+        // Left half (dx < 24) has foreground (~1.0), right padding (dx >= 24) has bg (-1.0).
+        assert!((data[12] - 1.0).abs() < 1e-4);
+        assert!((data[36] - (-1.0)).abs() < 1e-4);
     }
 }

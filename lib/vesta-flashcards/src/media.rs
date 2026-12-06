@@ -44,6 +44,46 @@ pub fn video_clip_extension(video_codec: &str) -> &'static str {
     if video_codec == "h264" { "mp4" } else { "avi" }
 }
 
+/// Prefix relative paths that start with `-` or contain `:` with `./` so
+/// FFmpeg/FFprobe never misinterprets a filename as a CLI flag or protocol.
+pub(crate) fn ffmpeg_safe_path(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    if path.is_relative() && (s.starts_with('-') || s.contains(':')) {
+        format!("./{s}")
+    } else {
+        s.into_owned()
+    }
+}
+
+/// Read an async stream to EOF, retaining at most `cap` bytes and discarding
+/// any remainder so the child process never blocks on a full pipe or dies from `SIGPIPE`.
+pub(crate) async fn read_bounded_and_drain<R: tokio::io::AsyncRead + Unpin>(
+    mut reader: R,
+    cap: usize,
+) -> std::io::Result<(Vec<u8>, bool)> {
+    use tokio::io::AsyncReadExt;
+
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let mut truncated = false;
+    loop {
+        let n = reader.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        if buf.len() < cap {
+            let take = (cap - buf.len()).min(n);
+            buf.extend_from_slice(&chunk[..take]);
+            if take < n {
+                truncated = true;
+            }
+        } else {
+            truncated = true;
+        }
+    }
+    Ok((buf, truncated))
+}
+
 pub fn media_command(cmd: &str) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(cmd);
     command.stdin(std::process::Stdio::null());
@@ -82,36 +122,31 @@ pub async fn check_ffmpeg(ffmpeg_cmd: &str) -> bool {
 /// Compatibility wrapper: probe failures retain the historical `false` result.
 /// Prefer `try_video_has_audio` to distinguish missing audio from probe errors.
 pub fn video_has_audio(ffprobe_cmd: &str, video_path: &str) -> bool {
-    let run = || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .ok()
-            .and_then(|runtime| {
-                runtime
-                    .block_on(try_video_has_audio(ffprobe_cmd, video_path))
-                    .ok()
-            })
-            .unwrap_or(false)
-    };
-
-    if tokio::runtime::Handle::try_current().is_ok() {
-        // A separate thread permits calls from an existing Tokio runtime without nested block_on panic.
-        let command = ffprobe_cmd.to_owned();
-        let path = video_path.to_owned();
-        std::thread::spawn(move || {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .ok()
-                .and_then(|runtime| runtime.block_on(try_video_has_audio(&command, &path)).ok())
-                .unwrap_or(false)
-        })
-        .join()
-        .unwrap_or(false)
-    } else {
-        run()
+    let mut cmd = std::process::Command::new(ffprobe_cmd);
+    cmd.stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "csv=p=0",
+            "-i",
+            &ffmpeg_safe_path(Path::new(video_path)),
+        ]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
     }
+    let Ok(output) = cmd.output() else {
+        return false;
+    };
+    output.status.success()
+        && String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line.trim() == "audio")
 }
 
 pub async fn try_video_has_audio(ffprobe_cmd: &str, video_path: &str) -> Result<bool> {
@@ -123,6 +158,7 @@ async fn probe_audio_with_timeout(
     video_path: &str,
     timeout: std::time::Duration,
 ) -> Result<bool> {
+    let safe_path = ffmpeg_safe_path(Path::new(video_path));
     let run_probe = || {
         media_command(ffprobe_cmd)
             .args([
@@ -132,7 +168,8 @@ async fn probe_audio_with_timeout(
                 "stream=codec_type",
                 "-of",
                 "csv=p=0",
-                video_path,
+                "-i",
+                &safe_path,
             ])
             .output()
     };
@@ -206,8 +243,23 @@ impl H264Encoder {
     }
 }
 
+fn safe_h264_preset(preset: &str) -> &'static str {
+    match preset.trim() {
+        "ultrafast" => "ultrafast",
+        "superfast" => "superfast",
+        "veryfast" => "veryfast",
+        "faster" => "faster",
+        "fast" => "fast",
+        "medium" => "medium",
+        "slow" => "slow",
+        "slower" => "slower",
+        "veryslow" => "veryslow",
+        _ => "veryfast",
+    }
+}
+
 fn hw_preset_args(encoder: H264Encoder, x264_preset: &str) -> Vec<String> {
-    let speed_rank = match x264_preset {
+    let speed_rank = match safe_h264_preset(x264_preset) {
         "ultrafast" => 0,
         "superfast" => 1,
         "veryfast" => 2,
@@ -345,6 +397,7 @@ pub(crate) async fn probe_video_stream_cancellable(
     if cancel.is_cancelled() {
         return None;
     }
+    let safe_path = ffmpeg_safe_path(Path::new(video_path));
     let mut cmd = media_command(ffprobe_cmd);
     cmd.args([
         "-v",
@@ -355,19 +408,15 @@ pub(crate) async fn probe_video_stream_cancellable(
         "stream=width,height,codec_name:format=duration",
         "-of",
         "json",
-        video_path,
+        "-i",
+        &safe_path,
     ]);
     cmd.kill_on_drop(true)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
     let mut child = spawn_retry_etxtbsy(&mut cmd).await.ok()?;
     let stdout = child.stdout.take()?;
-    let reader = tokio::spawn(async move {
-        use tokio::io::AsyncReadExt;
-        let mut buf = Vec::new();
-        let _ = stdout.take(1024 * 1024).read_to_end(&mut buf).await;
-        buf
-    });
+    let reader = tokio::spawn(async move { read_bounded_and_drain(stdout, 1024 * 1024).await });
     let status = tokio::select! {
         _ = cancel.cancelled() => {
             let _ = child.kill().await;
@@ -389,7 +438,10 @@ pub(crate) async fn probe_video_stream_cancellable(
         reader.abort();
         return None;
     }
-    let stdout_bytes = reader.await.ok()?;
+    let (stdout_bytes, truncated) = reader.await.ok()?.ok()?;
+    if truncated {
+        return None;
+    }
     let val: serde_json::Value = serde_json::from_slice(&stdout_bytes).ok()?;
     let stream = val.get("streams")?.as_array()?.first()?;
     let width = stream.get("width")?.as_u64()? as u32;
@@ -414,7 +466,7 @@ pub struct OptimizedVideo {
     pub path: PathBuf,
     pub original_used: bool,
     pub crop_applied: bool,
-    _temp_file: Option<tempfile::NamedTempFile>,
+    _temp_file: Option<tempfile::TempPath>,
 }
 
 impl OptimizedVideo {
@@ -447,7 +499,9 @@ pub fn should_optimize_video(
         return true;
     }
 
-    if info.width >= target_width * 2 || info.height >= target_height * 2 {
+    if info.width >= target_width.saturating_mul(2)
+        || info.height >= target_height.saturating_mul(2)
+    {
         return true;
     }
 
@@ -571,13 +625,17 @@ pub(crate) async fn optimize_video_source_with_encoder(
         return Ok(OptimizedVideo::original(source_path));
     }
 
-    let temp_file = tempfile::Builder::new()
+    // Close the TempFile handle immediately via `into_temp_path()` so FFmpeg `-y`
+    // can overwrite the path on Windows without sharing-violation errors.
+    let temp_path = tempfile::Builder::new()
         .prefix("vesta_opt_")
         .suffix(".mp4")
         .tempfile()
-        .context("Failed to create temporary file for optimized video")?;
-    let dest_path = temp_file.path().to_path_buf();
-    let dest_str = dest_path.to_str().context("Invalid temp path")?;
+        .context("Failed to create temporary file for optimized video")?
+        .into_temp_path();
+    let dest_path = temp_path.to_path_buf();
+    let safe_source = ffmpeg_safe_path(Path::new(source_path));
+    let safe_dest = ffmpeg_safe_path(&dest_path);
 
     let target_w = (target_width.max(256) / 2) * 2;
     let target_h = (target_height.max(144) / 2) * 2;
@@ -597,7 +655,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                     "-hwaccel_output_format".into(),
                     "vaapi".into(),
                     "-i".into(),
-                    source_path.into(),
+                    safe_source.clone(),
                     "-vf".into(),
                     format!("scale_vaapi=w={target_w}:h={target_h}:format=nv12"),
                     "-c:v".into(),
@@ -607,7 +665,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                     "-g".into(),
                     "24".into(),
                 ];
-                append_optimize_stream_args(&mut full_hw, include_audio, dest_str);
+                append_optimize_stream_args(&mut full_hw, include_audio, &safe_dest);
                 candidate_args.push(("vaapi_full_hw", full_hw));
             }
 
@@ -624,7 +682,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                 "-filter_hw_device".into(),
                 "va".into(),
                 "-i".into(),
-                source_path.into(),
+                safe_source.clone(),
                 "-vf".into(),
                 vf,
                 "-c:v".into(),
@@ -634,7 +692,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                 "-g".into(),
                 "24".into(),
             ];
-            append_optimize_stream_args(&mut sw_hw, include_audio, dest_str);
+            append_optimize_stream_args(&mut sw_hw, include_audio, &safe_dest);
             candidate_args.push(("vaapi_sw_hw", sw_hw));
         }
 
@@ -644,7 +702,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                     "-hwaccel".into(),
                     "cuda".into(),
                     "-i".into(),
-                    source_path.into(),
+                    safe_source.clone(),
                     "-vf".into(),
                     format!("scale={target_w}:{target_h}"),
                     "-c:v".into(),
@@ -656,7 +714,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                     "-g".into(),
                     "24".into(),
                 ];
-                append_optimize_stream_args(&mut hw_nv, include_audio, dest_str);
+                append_optimize_stream_args(&mut hw_nv, include_audio, &safe_dest);
                 candidate_args.push(("nvenc_hw", hw_nv));
             }
 
@@ -667,7 +725,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
             };
             let mut sw_nv = vec![
                 "-i".into(),
-                source_path.into(),
+                safe_source.clone(),
                 "-vf".into(),
                 vf,
                 "-c:v".into(),
@@ -679,7 +737,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                 "-g".into(),
                 "24".into(),
             ];
-            append_optimize_stream_args(&mut sw_nv, include_audio, dest_str);
+            append_optimize_stream_args(&mut sw_nv, include_audio, &safe_dest);
             candidate_args.push(("nvenc_sw", sw_nv));
         }
 
@@ -691,7 +749,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
             };
             let mut vt = vec![
                 "-i".into(),
-                source_path.into(),
+                safe_source.clone(),
                 "-vf".into(),
                 vf,
                 "-c:v".into(),
@@ -701,7 +759,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                 "-g".into(),
                 "24".into(),
             ];
-            append_optimize_stream_args(&mut vt, include_audio, dest_str);
+            append_optimize_stream_args(&mut vt, include_audio, &safe_dest);
             candidate_args.push(("videotoolbox", vt));
         }
 
@@ -717,7 +775,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                 "-filter_hw_device".into(),
                 "hw".into(),
                 "-i".into(),
-                source_path.into(),
+                safe_source.clone(),
                 "-vf".into(),
                 vf,
                 "-c:v".into(),
@@ -729,8 +787,32 @@ pub(crate) async fn optimize_video_source_with_encoder(
                 "-g".into(),
                 "24".into(),
             ];
-            append_optimize_stream_args(&mut qsv, include_audio, dest_str);
+            append_optimize_stream_args(&mut qsv, include_audio, &safe_dest);
             candidate_args.push(("qsv", qsv));
+        }
+
+        H264Encoder::Amf => {
+            let vf = if crop_bottom > 0 {
+                format!("crop=in_w:in_h-{crop_bottom}:0:0,scale={target_w}:{target_h}")
+            } else {
+                format!("scale={target_w}:{target_h}")
+            };
+            let mut amf = vec![
+                "-i".into(),
+                safe_source.clone(),
+                "-vf".into(),
+                vf,
+                "-c:v".into(),
+                "h264_amf".into(),
+                "-quality".into(),
+                "speed".into(),
+                "-b:v".into(),
+                "1500k".into(),
+                "-g".into(),
+                "24".into(),
+            ];
+            append_optimize_stream_args(&mut amf, include_audio, &safe_dest);
+            candidate_args.push(("amf", amf));
         }
 
         _ => {}
@@ -744,7 +826,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
     };
     let mut cpu = vec![
         "-i".into(),
-        source_path.into(),
+        safe_source,
         "-vf".into(),
         cpu_vf,
         "-c:v".into(),
@@ -756,7 +838,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
         "-g".into(),
         "24".into(),
     ];
-    append_optimize_stream_args(&mut cpu, include_audio, dest_str);
+    append_optimize_stream_args(&mut cpu, include_audio, &safe_dest);
     candidate_args.push(("cpu_libx264", cpu));
 
     for (name, args) in candidate_args {
@@ -831,7 +913,7 @@ pub(crate) async fn optimize_video_source_with_encoder(
                 path: dest_path,
                 original_used: false,
                 crop_applied: crop_bottom > 0,
-                _temp_file: Some(temp_file),
+                _temp_file: Some(temp_path),
             });
         }
     }
@@ -850,10 +932,20 @@ pub(crate) fn ms_to_ffmpeg_ts(ms: i64) -> String {
     format!("{:02}:{:02}:{:02}.{:03}", hours, mins, secs, millis)
 }
 
-fn clip_window(start_ms: i64, end_ms: i64, pad_start_ms: i64, pad_end_ms: i64) -> (String, String) {
-    let actual_start = (start_ms - pad_start_ms).max(0);
-    let duration_ms = (end_ms + pad_end_ms) - actual_start;
-    (ms_to_ffmpeg_ts(actual_start), ms_to_ffmpeg_ts(duration_ms))
+fn clip_window(
+    start_ms: i64,
+    end_ms: i64,
+    pad_start_ms: i64,
+    pad_end_ms: i64,
+) -> Result<(String, String)> {
+    let actual_start = start_ms.saturating_sub(pad_start_ms).max(0);
+    let actual_end = end_ms.saturating_add(pad_end_ms).max(0);
+    anyhow::ensure!(
+        actual_end > actual_start,
+        "Invalid clip window: end ({actual_end}ms) must be greater than start ({actual_start}ms)"
+    );
+    let duration_ms = actual_end.saturating_sub(actual_start);
+    Ok((ms_to_ffmpeg_ts(actual_start), ms_to_ffmpeg_ts(duration_ms)))
 }
 
 pub(crate) fn scale_vf(width: u32, height: u32, crop_bottom: u32) -> String {
@@ -881,12 +973,13 @@ async fn run_ffmpeg(
         .with_context(|| format!("Failed to run ffmpeg for {what}"))?;
     let stderr = child.stderr.take();
     let stderr_task = tokio::spawn(async move {
-        use tokio::io::AsyncReadExt;
-        let mut buf = Vec::new();
-        if let Some(err) = stderr {
-            let _ = err.take(64 * 1024).read_to_end(&mut buf).await;
+        match stderr {
+            Some(err) => read_bounded_and_drain(err, 64 * 1024)
+                .await
+                .map(|(buf, _)| buf)
+                .unwrap_or_default(),
+            None => Vec::new(),
         }
-        buf
     });
     let status = tokio::select! {
         _ = cancel.cancelled() => {
@@ -914,7 +1007,7 @@ async fn run_ffmpeg(
         let stderr = String::from_utf8_lossy(&stderr_bytes);
         anyhow::bail!("ffmpeg {what} error: {stderr}");
     }
-    stderr_task.abort();
+    let _ = stderr_task.await;
     Ok(())
 }
 
@@ -934,7 +1027,7 @@ pub(crate) async fn extract_audio_clip(
     ffmpeg_cmd: &str,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let (start_ts, duration_ts) = clip_window(start_ms, end_ms, pad_start_ms, pad_end_ms);
+    let (start_ts, duration_ts) = clip_window(start_ms, end_ms, pad_start_ms, pad_end_ms)?;
 
     let mut cmd = media_command(ffmpeg_cmd);
     cmd.args([
@@ -947,7 +1040,7 @@ pub(crate) async fn extract_audio_clip(
         "-t",
         &duration_ts,
         "-i",
-        source_path,
+        &ffmpeg_safe_path(Path::new(source_path)),
         "-vn",
         "-sn",
         "-dn",
@@ -975,7 +1068,7 @@ pub(crate) async fn extract_audio_clip(
     for arg in format.ffmpeg_args(bitrate) {
         cmd.arg(arg);
     }
-    cmd.arg(output_path.as_os_str());
+    cmd.arg(ffmpeg_safe_path(output_path));
 
     run_ffmpeg(cmd, "audio", cancel).await
 }
@@ -994,7 +1087,7 @@ pub(crate) async fn extract_snapshot(
     ffmpeg_cmd: &str,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let midpoint_ms = start_ms + (end_ms - start_ms) / 2;
+    let midpoint_ms = start_ms.saturating_add(end_ms.saturating_sub(start_ms) / 2);
     let vf = scale_vf(width, height, crop_bottom);
 
     let mut cmd = media_command(ffmpeg_cmd);
@@ -1006,7 +1099,7 @@ pub(crate) async fn extract_snapshot(
         "-ss",
         &ms_to_ffmpeg_ts(midpoint_ms),
         "-i",
-        video_path,
+        &ffmpeg_safe_path(Path::new(video_path)),
         "-an",
         "-sn",
         "-dn",
@@ -1018,7 +1111,7 @@ pub(crate) async fn extract_snapshot(
     for arg in format.ffmpeg_args(quality) {
         cmd.arg(arg);
     }
-    cmd.arg(output_path.as_os_str());
+    cmd.arg(ffmpeg_safe_path(output_path));
 
     run_ffmpeg(cmd, "snapshot", cancel).await
 }
@@ -1045,7 +1138,7 @@ pub(crate) async fn extract_video_clip(
     ffmpeg_cmd: &str,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let (start_ts, duration_ts) = clip_window(start_ms, end_ms, pad_start_ms, pad_end_ms);
+    let (start_ts, duration_ts) = clip_window(start_ms, end_ms, pad_start_ms, pad_end_ms)?;
     let even_w = (width.max(2) / 2) * 2;
     let even_h = (height.max(2) / 2) * 2;
 
@@ -1060,7 +1153,9 @@ pub(crate) async fn extract_video_clip(
         "-t",
         &duration_ts,
         "-i",
-        video_path,
+        &ffmpeg_safe_path(Path::new(video_path)),
+        "-sn",
+        "-dn",
     ]);
 
     let vf = if codec == "h264" && encoder == H264Encoder::Vaapi {
@@ -1095,7 +1190,7 @@ pub(crate) async fn extract_video_clip(
         "h264" => {
             cmd.args(["-c:v", encoder.ffmpeg_name()]);
             if encoder == H264Encoder::Libx264 {
-                cmd.args(["-preset", preset]);
+                cmd.args(["-preset", safe_h264_preset(preset)]);
             } else {
                 for arg in hw_preset_args(encoder, preset) {
                     cmd.arg(arg);
@@ -1124,7 +1219,7 @@ pub(crate) async fn extract_video_clip(
         }
     }
 
-    cmd.arg(output_path.as_os_str());
+    cmd.arg(ffmpeg_safe_path(output_path));
 
     run_ffmpeg(cmd, "video", cancel).await
 }
@@ -1172,7 +1267,7 @@ pub async fn extract_preview_snapshot(
         video_path,
         output_path,
         time_ms,
-        time_ms + 1000,
+        time_ms,
         320,
         180,
         0,
@@ -1408,13 +1503,19 @@ mod tests {
 
     #[tokio::test]
     async fn detects_vaapi_on_linux_when_available() {
+        let cancel = CancellationToken::new();
         let enc = detect_h264_encoder("ffmpeg").await;
         #[cfg(all(unix, not(target_os = "macos")))]
         {
-            if Path::new("/dev/dri/renderD128").exists() {
-                assert_eq!(enc, H264Encoder::Vaapi);
+            if test_h264_encoder("ffmpeg", H264Encoder::Vaapi, &cancel).await {
+                assert!(enc.is_hardware());
+                if !test_h264_encoder("ffmpeg", H264Encoder::Nvenc, &cancel).await {
+                    assert_eq!(enc, H264Encoder::Vaapi);
+                }
             }
         }
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        let _ = (enc, cancel);
     }
 
     #[tokio::test]
@@ -1505,5 +1606,111 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].contains("-map 0:v:0 -map 0:a?"));
         assert!(lines[1].contains("-map 0:v:0 -map 0:a:1"));
+        assert!(lines[1].contains("-sn -dn"));
+    }
+
+    #[tokio::test]
+    async fn read_bounded_and_drain_discards_beyond_cap_and_reports_truncation() {
+        let payload = vec![b'x'; 256 * 1024];
+        let (buf, truncated) = read_bounded_and_drain(&payload[..], 1024).await.unwrap();
+        assert_eq!(buf.len(), 1024);
+        assert!(truncated);
+
+        let (exact, truncated_exact) = read_bounded_and_drain(&payload[..1024], 1024)
+            .await
+            .unwrap();
+        assert_eq!(exact.len(), 1024);
+        assert!(!truncated_exact);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_ffmpeg_drains_oversized_stderr_without_sigpipe_or_deadlock() {
+        let dir = tempfile::tempdir().unwrap();
+        let ffmpeg = dir.path().join("noisy-ffmpeg");
+        // Write >128 KiB to stderr (well past typical 64 KiB pipe buffer and the 64 KiB cap)
+        // before exiting cleanly so any failure to drain would deadlock or SIGPIPE.
+        write_executable_script(
+            &ffmpeg,
+            "#!/bin/sh\nhead -c 200000 /dev/zero | tr '\\0' 'e' >&2\nexit 0\n",
+        );
+        let cmd = media_command(ffmpeg.to_str().unwrap());
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            run_ffmpeg(cmd, "drain-test", &CancellationToken::new()),
+        )
+        .await
+        .expect("timed out draining stderr")
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn extract_preview_snapshot_seeks_to_exact_midpoint_and_passes_safe_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let args_log = dir.path().join("args.log");
+        let ffmpeg = dir.path().join("mock-ffmpeg");
+        write_executable_script(
+            &ffmpeg,
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\n",
+                args_log.display()
+            ),
+        );
+        let out = dir.path().join("preview.jpg");
+        extract_preview_snapshot("-dash.mp4", &out, 12_345, ffmpeg.to_str().unwrap())
+            .await
+            .unwrap();
+        let logged = std::fs::read_to_string(&args_log).unwrap();
+        assert!(logged.contains("-ss 00:00:12.345"));
+        assert!(logged.contains("-i ./-dash.mp4"));
+    }
+
+    #[test]
+    fn ffmpeg_safe_path_prefixes_only_risky_relative_paths() {
+        assert_eq!(ffmpeg_safe_path(Path::new("-evil.mp4")), "./-evil.mp4");
+        assert_eq!(
+            ffmpeg_safe_path(Path::new("http:evil.mp4")),
+            "./http:evil.mp4"
+        );
+        assert_eq!(ffmpeg_safe_path(Path::new("normal.mp4")), "normal.mp4");
+        assert_eq!(
+            ffmpeg_safe_path(Path::new("/abs/-dash:colon.mp4")),
+            "/abs/-dash:colon.mp4"
+        );
+    }
+
+    #[test]
+    fn safe_h264_preset_allowlists_known_presets() {
+        assert_eq!(safe_h264_preset("slow"), "slow");
+        assert_eq!(safe_h264_preset("ultrafast"), "ultrafast");
+        assert_eq!(safe_h264_preset("-invalid"), "veryfast");
+    }
+
+    #[test]
+    fn clip_window_uses_saturating_math_and_rejects_empty_ranges() {
+        assert!(clip_window(2000, 1000, 0, 0).is_err());
+        assert!(clip_window(1000, 1000, 0, 0).is_err());
+        assert!(clip_window(i64::MIN, i64::MIN + 10, 100, -50).is_err());
+        let (start, dur) = clip_window(1000, 2000, 500, 500).unwrap();
+        assert_eq!(start, "00:00:00.500");
+        assert_eq!(dur, "00:00:02.000");
+    }
+
+    #[test]
+    fn should_optimize_video_handles_large_target_dimensions_without_overflow() {
+        let info = VideoStreamInfo {
+            width: 1920,
+            height: 1080,
+            codec: "h264".into(),
+            duration_secs: 10.0,
+        };
+        assert!(!should_optimize_video(
+            &info,
+            u32::MAX,
+            u32::MAX,
+            0,
+            H264Encoder::Libx264
+        ));
     }
 }

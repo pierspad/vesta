@@ -18,4 +18,5 @@ path = "src/lib.rs"
 zip = "9"
 
 serde_json.workspace = true
+same-file.workspace = true
 tempfile.workspace = true

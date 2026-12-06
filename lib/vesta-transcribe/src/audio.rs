@@ -211,6 +211,9 @@ async fn run_audio_command(
 }
 
 pub fn read_wav_to_f32(wav_path: &Path) -> Result<Vec<f32>> {
+    let file_len = std::fs::metadata(wav_path)
+        .with_context(|| format!("Failed to inspect WAV file {}", wav_path.display()))?
+        .len();
     let reader = hound::WavReader::open(wav_path)
         .with_context(|| format!("Failed to open WAV file {}", wav_path.display()))?;
     let spec = reader.spec();
@@ -220,7 +223,16 @@ pub fn read_wav_to_f32(wav_path: &Path) -> Result<Vec<f32>> {
         "Unsupported WAV bit depth: {}",
         spec.bits_per_sample
     );
-    let expected_frames = reader.len() as usize / usize::from(spec.channels);
+    let bytes_per_sample = u64::from(spec.bits_per_sample.div_ceil(8));
+    let frame_bytes = u64::from(spec.channels) * bytes_per_sample;
+    let max_frames_from_file = file_len / frame_bytes;
+    let header_frames = u64::from(reader.len()) / u64::from(spec.channels);
+    anyhow::ensure!(
+        header_frames <= max_frames_from_file,
+        "WAV header declares {header_frames} frames, exceeding file size ({max_frames_from_file} max frames)"
+    );
+    let expected_frames =
+        usize::try_from(header_frames).context("WAV frame count exceeds addressable memory")?;
     let result = match spec.sample_format {
         hound::SampleFormat::Int => {
             // Floating-point exponentiation avoids signed shifts overflowing or
@@ -252,7 +264,10 @@ fn downmix(
     scale: f32,
 ) -> Result<Vec<f32>> {
     let mut samples = samples.enumerate();
-    let mut mono = Vec::with_capacity(expected_frames);
+    let mut mono = Vec::new();
+    mono.try_reserve(expected_frames).map_err(|error| {
+        anyhow::anyhow!("Cannot allocate WAV sample buffer ({expected_frames} frames): {error}")
+    })?;
     let inv_channels = 1.0 / f32::from(channels);
     while let Some((index, first)) = samples.next() {
         let mut sum = first.with_context(|| format!("Invalid WAV sample {index}"))?;

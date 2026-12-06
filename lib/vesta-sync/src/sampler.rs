@@ -113,7 +113,9 @@ impl AdaptiveSampler {
             }
         }
 
-        let last_checked = *self.checked_indices.last().unwrap();
+        let Some(&last_checked) = self.checked_indices.last() else {
+            return Some((self.total_subtitles / 2) as u32 + 1);
+        };
         let total = self.total_subtitles as u32;
         if last_checked < total {
             let gap = total - last_checked;
@@ -165,26 +167,33 @@ impl AdaptiveSampler {
             return self.suggest_binary_search();
         }
 
-        let first_time = *self.subtitle_times_ms.first()?;
-        let last_time = *self.subtitle_times_ms.last()?;
-        let duration = last_time - first_time;
+        let (Some(&min_time), Some(&max_time)) = (
+            self.subtitle_times_ms.iter().min(),
+            self.subtitle_times_ms.iter().max(),
+        ) else {
+            return self.suggest_binary_search();
+        };
 
-        if duration <= 0 {
+        if min_time >= max_time {
             return self.suggest_sequential();
         }
 
-        let checked_times: Vec<i64> = self
+        let mut checked_times: Vec<i64> = self
             .checked_indices
             .iter()
-            .filter_map(|&idx| self.subtitle_times_ms.get(idx as usize - 1).copied())
+            .filter_map(|&idx| {
+                idx.checked_sub(1)
+                    .and_then(|i| self.subtitle_times_ms.get(i as usize).copied())
+            })
             .collect();
+        checked_times.sort_unstable();
 
         if checked_times.is_empty() {
             return self.suggest_binary_search();
         }
 
         let mut best_index = None;
-        let mut max_min_distance = -1_i64;
+        let mut max_min_distance = 0_u64;
 
         for i in 1..=self.total_subtitles {
             let idx = i as u32;
@@ -195,18 +204,15 @@ impl AdaptiveSampler {
             if let Some(&time_ms) = self.subtitle_times_ms.get(i - 1) {
                 let pos = checked_times.partition_point(|&t| t < time_ms);
                 let mut min_distance = if pos < checked_times.len() {
-                    (checked_times[pos] - time_ms).abs()
+                    checked_times[pos].abs_diff(time_ms)
                 } else {
-                    i64::MAX
+                    u64::MAX
                 };
                 if pos > 0 {
-                    let prev_d = (checked_times[pos - 1] - time_ms).abs();
-                    if prev_d < min_distance {
-                        min_distance = prev_d;
-                    }
+                    min_distance = min_distance.min(checked_times[pos - 1].abs_diff(time_ms));
                 }
 
-                if min_distance > max_min_distance {
+                if best_index.is_none() || min_distance > max_min_distance {
                     max_min_distance = min_distance;
                     best_index = Some(idx);
                 }
@@ -299,5 +305,23 @@ mod tests {
         sampler.mark_checked(3);
 
         assert_eq!(sampler.suggest_next(&TimeMapper::new()), None);
+    }
+
+    #[test]
+    fn suggest_uniform_time_handles_non_monotonic_timestamps_and_extreme_values() {
+        // Non-monotonic timestamps: index 1=90s, 2=10s, 3=50s, 4=88s, 5=12s
+        let mut sampler = AdaptiveSampler::new(5, SamplerStrategy::UniformTime);
+        sampler.set_subtitle_times(vec![90_000, 10_000, 50_000, 88_000, 12_000]);
+        sampler.mark_checked(1); // 90_000
+        sampler.mark_checked(2); // 10_000
+        // checked_times before sorting would be [90_000, 10_000]; index 3 (50_000) is 40s away
+        assert_eq!(sampler.suggest_next(&TimeMapper::new()), Some(3));
+
+        // Extreme i64 values must not overflow in duration or distance calculations
+        let mut extreme = AdaptiveSampler::new(3, SamplerStrategy::UniformTime);
+        extreme.set_subtitle_times(vec![i64::MAX, i64::MIN, 0]);
+        extreme.mark_checked(1);
+        extreme.mark_checked(2);
+        assert_eq!(extreme.suggest_next(&TimeMapper::new()), Some(3));
     }
 }

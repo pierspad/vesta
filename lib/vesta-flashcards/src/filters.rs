@@ -3,36 +3,48 @@ use std::collections::HashSet;
 use super::types::*;
 
 pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters) {
-    let include_set: Option<Vec<String>> = filters.include_words.as_ref().map(|w| {
-        w.split(',')
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect()
-    });
+    let include_set: Option<Vec<String>> = filters
+        .include_words
+        .as_ref()
+        .map(|w| {
+            w.split(',')
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty());
 
-    let exclude_set: Option<Vec<String>> = filters.exclude_words.as_ref().map(|w| {
-        w.split(',')
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect()
-    });
+    let exclude_set: Option<Vec<String>> = filters
+        .exclude_words
+        .as_ref()
+        .map(|w| {
+            w.split(',')
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty());
 
     let mut seen_subs1: HashSet<&str> = HashSet::new();
     let mut seen_subs2: HashSet<&str> = HashSet::new();
 
-    let actor_filter: Option<HashSet<String>> = filters.actor_filter.as_ref().map(|a| {
-        a.split(',')
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect()
-    });
+    let actor_filter: Option<HashSet<String>> = filters
+        .actor_filter
+        .as_ref()
+        .map(|a| {
+            a.split(',')
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect::<HashSet<_>>()
+        })
+        .filter(|v| !v.is_empty());
 
     for line in lines.iter_mut() {
         if !line.active {
             continue;
         }
 
-        let duration = line.subs1.end_ms - line.subs1.start_ms;
+        let duration = line.subs1.end_ms.saturating_sub(line.subs1.start_ms);
 
         if include_set.is_some() || exclude_set.is_some() {
             let text_lower = line.subs1.text.to_lowercase();
@@ -127,11 +139,16 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
 
         if filters.only_cjk {
             let has_cjk = line.subs1.text.chars().any(|c| {
-                matches!(c,
-                    '\u{4E00}'..='\u{9FFF}' |
-                    '\u{3400}'..='\u{4DBF}' |
-                    '\u{3040}'..='\u{309F}' |
-                    '\u{30A0}'..='\u{30FF}'
+                matches!(
+                    c,
+                    '\u{4E00}'..='\u{9FFF}'
+                        | '\u{3400}'..='\u{4DBF}'
+                        | '\u{3040}'..='\u{309F}'
+                        | '\u{30A0}'..='\u{30FF}'
+                        | '\u{AC00}'..='\u{D7AF}'
+                        | '\u{1100}'..='\u{11FF}'
+                        | '\u{3130}'..='\u{318F}'
+                        | '\u{F900}'..='\u{FAFF}'
                 )
             });
             if !has_cjk {
@@ -170,7 +187,7 @@ pub(crate) fn combine_sentences(lines: &mut Vec<MatchedLine>, continuation_chars
             lines[write_idx].subs1.text.reserve(1 + next_text.len());
             lines[write_idx].subs1.text.push(' ');
             lines[write_idx].subs1.text.push_str(&next_text);
-            lines[write_idx].subs1.end_ms = next_end;
+            lines[write_idx].subs1.end_ms = lines[write_idx].subs1.end_ms.max(next_end);
 
             let next_s2 = lines[read_idx].subs2.take();
             match (&mut lines[write_idx].subs2, next_s2) {
@@ -178,7 +195,7 @@ pub(crate) fn combine_sentences(lines: &mut Vec<MatchedLine>, continuation_chars
                     s2.text.reserve(1 + next_s2.text.len());
                     s2.text.push(' ');
                     s2.text.push_str(&next_s2.text);
-                    s2.end_ms = next_s2.end_ms;
+                    s2.end_ms = s2.end_ms.max(next_s2.end_ms);
                 }
                 (target @ None, Some(next_s2)) => {
                     *target = Some(next_s2);
@@ -217,7 +234,10 @@ pub(crate) fn compute_context(lines: &mut [MatchedLine], ctx: &ContextConfig) {
                 break;
             }
             let prev_idx = i - j;
-            let gap = lines[i].subs1.start_ms - lines[prev_idx].subs1.end_ms;
+            let gap = lines[prev_idx + 1]
+                .subs1
+                .start_ms
+                .saturating_sub(lines[prev_idx].subs1.end_ms);
             if gap_ms > 0 && gap > gap_ms {
                 break;
             }
@@ -230,7 +250,10 @@ pub(crate) fn compute_context(lines: &mut [MatchedLine], ctx: &ContextConfig) {
             if next_idx >= len {
                 break;
             }
-            let gap = lines[next_idx].subs1.start_ms - lines[i].subs1.end_ms;
+            let gap = lines[next_idx]
+                .subs1
+                .start_ms
+                .saturating_sub(lines[next_idx - 1].subs1.end_ms);
             if gap_ms > 0 && gap > gap_ms {
                 break;
             }
@@ -393,5 +416,72 @@ mod tests {
         assert!(!lines[0].active);
         assert!(lines[1].active);
         assert!(!lines[2].active);
+    }
+
+    #[test]
+    fn empty_or_whitespace_include_words_and_actor_filter_are_ignored() {
+        for empty in ["", "   ", ", ,"] {
+            let mut lines = vec![
+                matched_line(0, 1000, 2000, "First line"),
+                matched_line(1, 2000, 3000, "Second line"),
+            ];
+            let filters = SubtitleFilters {
+                include_words: Some(empty.to_string()),
+                exclude_words: Some(empty.to_string()),
+                actor_filter: Some(empty.to_string()),
+                ..Default::default()
+            };
+            apply_filters(&mut lines, &filters);
+            assert!(lines.iter().all(|line| line.active), "input={empty:?}");
+        }
+    }
+
+    #[test]
+    fn only_cjk_accepts_korean_hangul_and_cjk_compatibility() {
+        let mut lines = vec![
+            matched_line(0, 1000, 2000, "English only"),
+            matched_line(1, 2000, 3000, "안녕하세요"),
+            matched_line(2, 3000, 4000, "\u{1100}\u{1161}"),
+            matched_line(3, 4000, 5000, "\u{3131}"),
+            matched_line(4, 5000, 6000, "\u{F900}"),
+        ];
+        let filters = SubtitleFilters {
+            only_cjk: true,
+            ..Default::default()
+        };
+        apply_filters(&mut lines, &filters);
+        assert!(!lines[0].active);
+        assert!(lines[1].active);
+        assert!(lines[2].active);
+        assert!(lines[3].active);
+        assert!(lines[4].active);
+    }
+
+    #[test]
+    fn combine_sentences_preserves_later_end_timestamp() {
+        let mut lines = vec![
+            matched_line(0, 1000, 5000, "Wait..."),
+            matched_line(1, 2000, 3500, "done."),
+        ];
+        combine_sentences(&mut lines, ".");
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].subs1.end_ms, 5000);
+    }
+
+    #[test]
+    fn compute_context_measures_consecutive_cue_gaps() {
+        let mut lines = vec![
+            matched_line(0, 0, 3000, "Zero"),
+            matched_line(1, 3500, 7000, "One"), // 500ms after 0
+            matched_line(2, 7500, 8500, "Two"), // 500ms after 1 (even though 0 ended 4.5s earlier)
+        ];
+        let ctx = ContextConfig {
+            leading: 2,
+            trailing: 2,
+            max_gap_seconds: 1.0,
+        };
+        compute_context(&mut lines, &ctx);
+        assert_eq!(lines[2].leading_context, vec![0, 1]);
+        assert_eq!(lines[0].trailing_context, vec![1, 2]);
     }
 }

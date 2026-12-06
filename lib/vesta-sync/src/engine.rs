@@ -53,6 +53,7 @@ pub struct SyncEngine {
     undo: Vec<AnchorEdit>,
     redo: Vec<AnchorEdit>,
     grouping: bool,
+    index_dirty: bool,
 }
 
 impl SyncEngine {
@@ -87,11 +88,13 @@ impl SyncEngine {
         for idx in state.checked_indices {
             sampler.mark_checked(idx);
         }
+        let mut time_mapper = state.time_mapper;
+        time_mapper.normalize();
         let mut engine = Self {
             subtitles,
             original_ids,
             sorted_ids,
-            time_mapper: state.time_mapper,
+            time_mapper,
             sampler,
             srt_path: state.srt_path,
             video_path: state.video_path,
@@ -102,6 +105,7 @@ impl SyncEngine {
             undo: Vec::new(),
             redo: Vec::new(),
             grouping: false,
+            index_dirty: false,
         };
         engine.update_sampler_times();
         engine.rebuild_time_index();
@@ -125,6 +129,10 @@ impl SyncEngine {
 
     pub fn get_video_path(&self) -> Option<&str> {
         self.video_path.as_deref()
+    }
+
+    pub fn srt_path(&self) -> &str {
+        &self.srt_path
     }
 
     pub fn export_state(&self) -> SyncState {
@@ -289,22 +297,37 @@ impl SyncEngine {
             )
         };
 
-        let before = self.anchor_edit();
+        let before = (!self.grouping).then(|| self.anchor_edit());
         self.time_mapper.add_anchor(anchor);
-        self.rebuild_time_index();
         self.sampler.mark_checked(subtitle_id);
-        self.record_anchor_edit(before);
+        if self.grouping {
+            self.index_dirty = true;
+        } else {
+            self.rebuild_time_index();
+            if let Some(before) = before {
+                self.record_anchor_edit(before);
+            }
+        }
 
         Ok(())
     }
 
     pub fn remove_anchor(&mut self, subtitle_id: u32) -> bool {
-        let before = self.anchor_edit();
+        if !self.time_mapper.has_anchor(subtitle_id) {
+            return false;
+        }
+        let before = (!self.grouping).then(|| self.anchor_edit());
         let removed = self.time_mapper.remove_anchor(subtitle_id);
         if removed {
             self.sampler.unmark_checked(subtitle_id);
-            self.rebuild_time_index();
-            self.record_anchor_edit(before);
+            if self.grouping {
+                self.index_dirty = true;
+            } else {
+                self.rebuild_time_index();
+                if let Some(before) = before {
+                    self.record_anchor_edit(before);
+                }
+            }
         }
         removed
     }
@@ -316,8 +339,13 @@ impl SyncEngine {
         }
     }
 
+    fn anchor_state_differs(&self, edit: &AnchorEdit) -> bool {
+        edit.mapper != self.time_mapper
+            || edit.checked.as_slice() != self.sampler.get_checked_indices()
+    }
+
     fn record_anchor_edit(&mut self, before: AnchorEdit) {
-        if !self.grouping && before != self.anchor_edit() {
+        if !self.grouping && self.anchor_state_differs(&before) {
             if self.undo.len() == HISTORY_LIMIT {
                 self.undo.remove(0);
             }
@@ -328,12 +356,20 @@ impl SyncEngine {
 
     /// Treat a multi-anchor operation, such as automatic alignment, as one edit.
     pub fn group_anchor_edits<R>(&mut self, operation: impl FnOnce(&mut Self) -> R) -> R {
-        let before = self.anchor_edit();
         let was_grouping = self.grouping;
+        let before = (!was_grouping).then(|| self.anchor_edit());
         self.grouping = true;
         let result = operation(self);
         self.grouping = was_grouping;
-        self.record_anchor_edit(before);
+        if !was_grouping {
+            if self.index_dirty {
+                self.rebuild_time_index();
+                self.index_dirty = false;
+            }
+            if let Some(before) = before {
+                self.record_anchor_edit(before);
+            }
+        }
         result
     }
 
@@ -344,6 +380,7 @@ impl SyncEngine {
             self.sampler.mark_checked(id);
         }
         self.rebuild_time_index();
+        self.index_dirty = false;
     }
 
     pub fn can_undo(&self) -> bool {
@@ -384,7 +421,7 @@ impl SyncEngine {
             return 0.0;
         }
 
-        let sum: i64 = anchors.iter().map(|a| a.offset()).sum();
+        let sum: i128 = anchors.iter().map(|a| i128::from(a.offset())).sum();
         sum as f64 / anchors.len() as f64
     }
 
@@ -466,6 +503,7 @@ impl SyncEngine {
         self.redo.clear();
         self.time_mapper.clear();
         self.rebuild_time_index();
+        self.index_dirty = false;
         self.sampler.reset();
         self.current_index = 0;
     }
@@ -681,6 +719,7 @@ mod tests {
             undo: Vec::new(),
             redo: Vec::new(),
             grouping: false,
+            index_dirty: false,
         };
 
         engine.rebuild_time_index();
@@ -851,5 +890,78 @@ mod tests {
         assert_eq!(engine.get_current_index(), 0);
         assert_eq!(engine.get_synced_times(1), Some((1_000, 2_000)));
         assert_eq!(engine.get_synced_times(2), Some((4_000, 5_000)));
+    }
+
+    #[test]
+    fn get_average_offset_accumulates_in_i128_without_overflow() {
+        let directory = tempfile::tempdir().unwrap();
+        let srt = directory.path().join("extreme.srt");
+        std::fs::write(
+            &srt,
+            "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:03,000 --> 00:00:04,000\nTwo\n",
+        )
+        .unwrap();
+        let mut engine = SyncEngine::new(&srt).unwrap();
+        assert_eq!(engine.srt_path(), srt.to_string_lossy());
+        engine.add_anchor(1, i64::MAX, true).unwrap();
+        engine.add_anchor(2, i64::MAX, true).unwrap();
+        let avg = engine.get_average_offset();
+        assert!(avg.is_finite());
+        assert!(avg > (i64::MAX as f64) * 0.99);
+    }
+
+    #[test]
+    fn from_state_normalizes_unsorted_and_duplicate_time_mapper_anchors() {
+        let directory = tempfile::tempdir().unwrap();
+        let srt = directory.path().join("unsorted_state.srt");
+        std::fs::write(
+            &srt,
+            "1\n00:00:10,000 --> 00:00:11,000\nOne\n\n2\n00:00:20,000 --> 00:00:21,000\nTwo\n\n3\n00:00:30,000 --> 00:00:31,000\nThree\n",
+        )
+        .unwrap();
+
+        let mapper: TimeMapper = serde_json::from_str(
+            r#"{"anchors":[
+                {"subtitle_index":3,"original_time_ms":30000,"corrected_time_ms":33000,"is_manual":true},
+                {"subtitle_index":1,"original_time_ms":10000,"corrected_time_ms":10500,"is_manual":false},
+                {"subtitle_index":1,"original_time_ms":10000,"corrected_time_ms":11000,"is_manual":true}
+            ]}"#,
+        )
+        .unwrap();
+
+        let state = SyncState {
+            srt_path: srt.to_string_lossy().into_owned(),
+            video_path: None,
+            time_mapper: mapper,
+            checked_indices: vec![3, 1, 1],
+            sampler_strategy: SamplerStrategy::BinarySearch,
+        };
+
+        let engine = SyncEngine::from_state(state).unwrap();
+        let anchors = engine.get_anchors();
+        assert_eq!(anchors.len(), 2);
+        assert_eq!(anchors[0].subtitle_index, 1);
+        assert_eq!(anchors[0].corrected_time_ms, 11_000);
+        assert_eq!(anchors[1].subtitle_index, 3);
+        assert_eq!(engine.get_synced_times(2).unwrap().0, 22_000);
+    }
+
+    #[test]
+    fn group_anchor_edits_rebuilds_time_index_at_end_of_group() {
+        let directory = tempfile::tempdir().unwrap();
+        let srt = directory.path().join("grouped_index.srt");
+        std::fs::write(
+            &srt,
+            "1\n00:00:10,000 --> 00:00:12,000\nOne\n\n2\n00:00:20,000 --> 00:00:22,000\nTwo\n",
+        )
+        .unwrap();
+        let mut engine = SyncEngine::new(&srt).unwrap();
+        engine.group_anchor_edits(|e| {
+            e.add_anchor(1, 50_000, true).unwrap();
+            e.add_anchor(2, 60_000, true).unwrap();
+        });
+        assert_eq!(engine.find_subtitle_at_time(51_000), Some(1));
+        assert_eq!(engine.find_subtitle_at_time(61_000), Some(2));
+        assert_eq!(engine.find_subtitle_at_time(11_000), None);
     }
 }

@@ -19,27 +19,63 @@ fn push_model_field(field_defs: &mut Vec<String>, ord: &mut i32, name: &str) {
     *ord += 1;
 }
 
-fn anki_field_ref(name: &str) -> String {
-    format!("{{{{{}}}}}", name)
-}
-
 fn rewrite_template_field_tokens(template: &str, replacements: &[(&str, &str)]) -> String {
-    let mut output = template.to_string();
+    let find_replacement = |field: &str| -> Option<&str> {
+        replacements
+            .iter()
+            .find(|(canonical, _)| *canonical == field)
+            .map(|(_, actual)| *actual)
+    };
 
-    for (index, (canonical, _)) in replacements.iter().enumerate() {
-        output = output.replace(
-            &anki_field_ref(canonical),
-            &format!("__vesta_FIELD_TOKEN_{index}__"),
-        );
+    let mut output = String::with_capacity(template.len());
+    let mut rest = template;
+
+    while let Some(open_idx) = rest.find("{{") {
+        output.push_str(&rest[..open_idx]);
+        let after_open = &rest[open_idx + 2..];
+        let Some(close_idx) = after_open.find("}}") else {
+            output.push_str(&rest[open_idx..]);
+            rest = "";
+            break;
+        };
+        let inner = &after_open[..close_idx];
+        if inner.contains('{') || inner.contains('\n') || inner.contains('\r') {
+            output.push_str("{{");
+            rest = after_open;
+            continue;
+        }
+
+        let rewritten = if let Some(prefix) = inner
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '#' | '/' | '^'))
+        {
+            find_replacement(&inner[1..]).map(|actual| format!("{{{{{prefix}{actual}}}}}"))
+        } else if let Some((filters, field)) = inner.rsplit_once(':') {
+            if !filters.is_empty()
+                && filters
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':' | b'-'))
+            {
+                find_replacement(field).map(|actual| format!("{{{{{filters}:{actual}}}}}"))
+            } else {
+                None
+            }
+        } else {
+            find_replacement(inner).map(|actual| format!("{{{{{actual}}}}}"))
+        };
+
+        if let Some(token) = rewritten {
+            output.push_str(&token);
+        } else {
+            output.push_str("{{");
+            output.push_str(inner);
+            output.push_str("}}");
+        }
+        rest = &after_open[close_idx + 2..];
     }
 
-    for (index, (_, actual)) in replacements.iter().enumerate() {
-        output = output.replace(
-            &format!("__vesta_FIELD_TOKEN_{index}__"),
-            &anki_field_ref(actual),
-        );
-    }
-
+    output.push_str(rest);
     output
 }
 
@@ -129,12 +165,52 @@ pub(crate) fn build_collection_metadata(
         r#"{{"{model_id}":{{"id":{model_id},"name":{note_type_json},"type":0,"mod":{timestamp},"usn":-1,"sortf":0,"did":{deck_id},"tmpls":[{{"name":"Card 1","ord":0,"qfmt":{qfmt_json},"afmt":{afmt_json},"did":null,"bqfmt":"","bafmt":""}}],"flds":[{fields}],"css":{css_json},"latexPre":"\\\\documentclass[12pt]{{article}}\\\\special{{papersize=3in,5in}}\\\\usepackage[utf8]{{inputenc}}\\\\usepackage{{amssymb,amsmath}}\\\\pagestyle{{empty}}\\\\setlength{{\\\\parindent}}{{0in}}\\\\begin{{document}}\\n","latexPost":"\\\\end{{document}}","latexsvg":false,"req":[[0,"all",[0]]]}}}}"#,
         fields = field_defs.join(","),
     );
+    let deck_name = if config.deck_name.trim().is_empty() {
+        "Vesta"
+    } else {
+        config.deck_name.as_str()
+    };
     let deck_name_json =
-        serde_json::to_string(&config.deck_name).unwrap_or_else(|_| "\"Vesta\"".to_string());
+        serde_json::to_string(deck_name).unwrap_or_else(|_| "\"Vesta\"".to_string());
     let decks = format!(
         r#"{{"{deck_id}":{{"id":{deck_id},"name":{deck_name_json},"mod":{timestamp},"usn":-1,"lrnToday":[0,0],"revToday":[0,0],"newToday":[0,0],"timeToday":[0,0],"collapsed":false,"browserCollapsed":false,"desc":"","dyn":0,"conf":1,"extendNew":10,"extendRev":50}}}}"#
     );
     let dconf = r#"{"1":{"id":1,"name":"Default","replayq":true,"lapse":{"delays":[10],"mult":0,"minInt":1,"leechFails":8,"leechAction":0},"rev":{"perDay":200,"ease4":1.3,"fuzz":0.05,"minSpace":1,"ivlFct":1,"maxIvl":36500,"buried":false,"hardFactor":1.2},"timer":0,"maxTaken":60,"usn":0,"new":{"delays":[1,10],"ints":[1,4,0],"initialFactor":2500,"order":1,"perDay":20,"buried":false},"mod":0,"autoplay":true}}"#.to_string();
     let conf = r#"{"activeDecks":[1],"curDeck":1,"newSpread":0,"collapseTime":1200,"timeLim":0,"estTimes":true,"dueCounts":true,"curModel":null,"nextPos":1,"sortType":"noteFld","sortBackwards":false,"addToCur":true}"#.to_string();
     (conf, models, decks, dconf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::FieldNamesConfig;
+
+    #[test]
+    fn rewrites_conditional_and_filter_field_tokens_and_swaps() {
+        let mut config = FlashcardConfig {
+            deck_name: String::new(),
+            field_names: Some(FieldNamesConfig {
+                expression: "Meaning".into(),
+                meaning: "Expression".into(),
+                reading: "Kana".into(),
+                ..Default::default()
+            }),
+            card_front_html: Some(
+                "{{#Meaning}}{{hint:Meaning}}{{/Meaning}}{{^Meaning}}Empty{{/Meaning}} {{furigana:Expression}} {{text:Reading}}".into(),
+            ),
+            ..Default::default()
+        };
+        config.dictionary_lookup = false;
+
+        let (_, models, decks, _) = build_collection_metadata(&config, 1, 10, 20);
+        let models: serde_json::Value = serde_json::from_str(&models).unwrap();
+        let qfmt = models["20"]["tmpls"][0]["qfmt"].as_str().unwrap();
+        assert_eq!(
+            qfmt,
+            "{{#Expression}}{{hint:Expression}}{{/Expression}}{{^Expression}}Empty{{/Expression}} {{furigana:Meaning}} {{text:Kana}}"
+        );
+
+        let decks: serde_json::Value = serde_json::from_str(&decks).unwrap();
+        assert_eq!(decks["10"]["name"].as_str().unwrap(), "Vesta");
+    }
 }

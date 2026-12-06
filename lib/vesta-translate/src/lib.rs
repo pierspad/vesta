@@ -1,3 +1,11 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+//! Parallel, rate-limited SRT subtitle translation and repair engine supporting
+//! tiered LLM provider pools, checkpoint resumption, and cooperative cancellation.
+
 mod scheduler;
 pub use scheduler::{
     PoolEntry, TierScheduler, TranslatorPool, is_rate_limit_error, pool_concurrency,
@@ -526,42 +534,24 @@ where
     let subtitles_map: HashMap<u32, Subtitle> = sorted.iter().cloned().collect();
 
     // Resume strategy when `output_path` already exists:
-    //  - Complete prefix (0 missing/invalid among existing): skip completed batches with `resume_overlap`
-    //  - Small number of scattered gaps (`<= batch_size * 2`): skip batch phase and let per-cue repair fix them
-    //  - Many gaps (`> batch_size * 2`): re-run batch translation from the beginning
-
-    let (skip_batches, start_idx) = if output_path.exists() {
-        match SrtParser::parse_file(output_path) {
-            Ok(existing) => {
-                if existing.is_empty() {
-                    (0, 0)
-                } else {
-                    *translated.lock().await = existing.clone();
-                    compute_resume_position(
-                        &sorted,
-                        &subtitles_map,
-                        &existing,
-                        batch_size,
-                        resume_overlap,
-                    )
-                }
-            }
-            Err(_) => (0, 0),
-        }
+    //  - Small number of gaps (`<= batch_size * 2`): skip batch phase and let per-cue repair fix them
+    //  - Larger gaps: queue only batches with missing/mismatched cues (plus `resume_overlap`
+    //    preceding cues) so out-of-order completed batches from concurrent workers are preserved.
+    let existing = if output_path.exists() {
+        SrtParser::parse_file(output_path).unwrap_or_default()
     } else {
-        (0, 0)
+        HashMap::new()
     };
-
-    let remaining = if start_idx < sorted.len() {
-        &sorted[start_idx..]
-    } else {
-        &[]
-    };
-    let batches_to_process: VecDeque<(usize, Vec<(u32, Subtitle)>)> = remaining
-        .chunks(batch_size)
-        .enumerate()
-        .map(|(idx, chunk)| (idx + skip_batches, chunk.to_vec()))
-        .collect();
+    if !existing.is_empty() {
+        *translated.lock().await = existing.clone();
+    }
+    let batches_to_process = compute_resume_batches(
+        &sorted,
+        &subtitles_map,
+        &existing,
+        batch_size,
+        resume_overlap,
+    );
 
     let pool = Arc::new(pool);
     let scheduler = Arc::new(Mutex::new(TierScheduler::new(&pool)));
@@ -722,19 +712,21 @@ where
                         Err(e) => {
                             if retries < 2 {
                                 retries += 1;
-                                let completed = timing_stats.lock().await.1;
-                                let mut cb = progress_callback.lock().await;
-                                cb(TranslationProgress {
-                                    message: format!(
-                                        "Batch [{}-{}] error via {}: {} (retry {}/2) ↻",
-                                        batch_start, batch_end, entry.label, e, retries
-                                    ),
-                                    eta_seconds: None,
-                                    current_batch: completed,
-                                    total_batches,
-                                    batch_start,
-                                    batch_end,
-                                });
+                                {
+                                    let completed = timing_stats.lock().await.1;
+                                    let mut cb = progress_callback.lock().await;
+                                    cb(TranslationProgress {
+                                        message: format!(
+                                            "Batch [{}-{}] error via {}: {} (retry {}/2) ↻",
+                                            batch_start, batch_end, entry.label, e, retries
+                                        ),
+                                        eta_seconds: None,
+                                        current_batch: completed,
+                                        total_batches,
+                                        batch_start,
+                                        batch_end,
+                                    });
+                                }
                                 tokio::select! {
                                     _ = token.cancelled() => return Ok(()),
                                     _ = tokio::time::sleep(std::time::Duration::from_millis(
@@ -826,6 +818,19 @@ where
     Ok(result)
 }
 
+async fn flush_repairs_if_needed(
+    repaired_since_last_save: &mut usize,
+    translated: &Arc<tokio::sync::Mutex<HashMap<u32, Subtitle>>>,
+    output_path: &std::path::Path,
+) -> Result<()> {
+    if *repaired_since_last_save > 0 {
+        let map = translated.clone().lock_owned().await;
+        save_translation_checkpoint(output_path.to_path_buf(), map).await?;
+        *repaired_since_last_save = 0;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn repair_missing_tiered(
     pool: Arc<TranslatorPool>,
@@ -842,8 +847,9 @@ async fn repair_missing_tiered(
     let total = missing_ids.len();
     let mut repaired_since_last_save = 0;
 
-    for (idx, &id) in missing_ids.iter().enumerate() {
+    'outer: for (idx, &id) in missing_ids.iter().enumerate() {
         if cancellation_token.is_cancelled() {
+            flush_repairs_if_needed(&mut repaired_since_last_save, translated, output_path).await?;
             return Err(TranslationCancelled.into());
         }
 
@@ -858,24 +864,32 @@ async fn repair_missing_tiered(
 
         loop {
             if cancellation_token.is_cancelled() {
+                flush_repairs_if_needed(&mut repaired_since_last_save, translated, output_path)
+                    .await?;
                 return Err(TranslationCancelled.into());
             }
 
             let acquired = { scheduler.lock().await.acquire() };
             let Some((ti, ei)) = acquired else {
-                break;
+                break 'outer;
             };
             let entry = pool[ti][ei].clone();
 
             if let Some(ref limiter) = entry.rate_limiter {
                 tokio::select! {
-                    _ = cancellation_token.cancelled() => return Err(TranslationCancelled.into()),
+                    _ = cancellation_token.cancelled() => {
+                        flush_repairs_if_needed(&mut repaired_since_last_save, translated, output_path).await?;
+                        return Err(TranslationCancelled.into());
+                    }
                     _ = limiter.until_ready() => {}
                 }
             }
 
             let result = tokio::select! {
-                _ = cancellation_token.cancelled() => return Err(TranslationCancelled.into()),
+                _ = cancellation_token.cancelled() => {
+                    flush_repairs_if_needed(&mut repaired_since_last_save, translated, output_path).await?;
+                    return Err(TranslationCancelled.into());
+                }
                 result = entry.translator.translate_with_context(
                     &original.text, target_lang, title_context.as_deref(), context.as_deref()
                 ) => result,
@@ -912,10 +926,7 @@ async fn repair_missing_tiered(
         }
     }
 
-    if repaired_since_last_save > 0 {
-        let map = translated.clone().lock_owned().await;
-        save_translation_checkpoint(output_path.to_path_buf(), map).await?;
-    }
+    flush_repairs_if_needed(&mut repaired_since_last_save, translated, output_path).await?;
 
     Ok(())
 }
@@ -934,29 +945,56 @@ async fn save_translation_checkpoint(
     .context("Translation checkpoint worker failed")?
 }
 
-fn compute_resume_position(
+fn compute_resume_batches(
     sorted: &[(u32, Subtitle)],
     subtitles_map: &HashMap<u32, Subtitle>,
     existing: &HashMap<u32, Subtitle>,
     batch_size: usize,
     resume_overlap: usize,
-) -> (usize, usize) {
-    if existing.is_empty() || batch_size == 0 {
-        return (0, 0);
+) -> VecDeque<(usize, Vec<(u32, Subtitle)>)> {
+    if batch_size == 0 {
+        return VecDeque::new();
     }
-    let missing_total = get_missing_or_incorrect_subtitle_ids(subtitles_map, existing).len();
-    if missing_total == 0 || missing_total <= batch_size * 2 {
-        return (0, sorted.len());
+    if existing.is_empty() {
+        return sorted
+            .chunks(batch_size)
+            .enumerate()
+            .map(|(idx, chunk)| (idx, chunk.to_vec()))
+            .collect();
     }
-    let prefix_len = existing.len().min(sorted.len());
-    let prefix_map: HashMap<u32, Subtitle> = sorted[..prefix_len].iter().cloned().collect();
-    let missing_in_prefix = get_missing_or_incorrect_subtitle_ids(&prefix_map, existing).len();
-    if missing_in_prefix == 0 {
-        let calc_start_idx = prefix_len.saturating_sub(resume_overlap);
-        (calc_start_idx / batch_size, calc_start_idx)
-    } else {
-        (0, 0)
+    let missing_ids: std::collections::HashSet<u32> =
+        get_missing_or_incorrect_subtitle_ids(subtitles_map, existing)
+            .into_iter()
+            .collect();
+    if missing_ids.len() <= batch_size * 2 {
+        return VecDeque::new();
     }
+
+    let mut needs_translation: Vec<bool> = sorted
+        .iter()
+        .map(|(id, _)| missing_ids.contains(id))
+        .collect();
+    if resume_overlap > 0 {
+        for idx in 1..sorted.len() {
+            if missing_ids.contains(&sorted[idx].0) && !missing_ids.contains(&sorted[idx - 1].0) {
+                let overlap_start = idx.saturating_sub(resume_overlap);
+                for flag in &mut needs_translation[overlap_start..idx] {
+                    *flag = true;
+                }
+            }
+        }
+    }
+
+    sorted
+        .chunks(batch_size)
+        .enumerate()
+        .filter(|(batch_idx, chunk)| {
+            let start = batch_idx * batch_size;
+            let end = start + chunk.len();
+            needs_translation[start..end].iter().any(|&needed| needed)
+        })
+        .map(|(batch_idx, chunk)| (batch_idx, chunk.to_vec()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -977,7 +1015,7 @@ mod checkpoint_tests {
     }
 
     #[test]
-    fn compute_resume_position_handles_complete_partial_and_corrupt_checkpoints() {
+    fn compute_resume_batches_handles_complete_partial_and_out_of_order_checkpoints() {
         let sorted: Vec<(u32, Subtitle)> = (1..=30)
             .map(|id| (id, make_sub(id, &format!("Source {id}"))))
             .collect();
@@ -985,75 +1023,94 @@ mod checkpoint_tests {
         let batch_size = 5;
         let resume_overlap = 2;
 
-        // 1. Empty existing -> restart from beginning
+        let batch_indices = |batches: VecDeque<(usize, Vec<(u32, Subtitle)>)>| -> Vec<usize> {
+            batches.into_iter().map(|(idx, _)| idx).collect()
+        };
+
+        // 1. Empty existing -> process all 6 batches
         assert_eq!(
-            compute_resume_position(
+            batch_indices(compute_resume_batches(
                 &sorted,
                 &subtitles_map,
                 &HashMap::new(),
                 batch_size,
                 resume_overlap
-            ),
-            (0, 0)
+            )),
+            vec![0, 1, 2, 3, 4, 5]
         );
 
         // 2. Complete checkpoint -> skip all batches
         let full_existing: HashMap<u32, Subtitle> = (1..=30)
             .map(|id| (id, make_sub(id, &format!("Trad {id}"))))
             .collect();
-        assert_eq!(
-            compute_resume_position(
+        assert!(
+            compute_resume_batches(
                 &sorted,
                 &subtitles_map,
                 &full_existing,
                 batch_size,
                 resume_overlap
-            ),
-            (0, 30)
+            )
+            .is_empty()
         );
 
         // 3. Small scattered gaps (<= batch_size * 2) -> defer to per-cue repair
         let mut mostly_done = full_existing.clone();
         mostly_done.remove(&3);
         mostly_done.remove(&17);
-        assert_eq!(
-            compute_resume_position(
+        assert!(
+            compute_resume_batches(
                 &sorted,
                 &subtitles_map,
                 &mostly_done,
                 batch_size,
                 resume_overlap
-            ),
-            (0, 30)
+            )
+            .is_empty()
         );
 
-        // 4. Clean 50% prefix (15 of 30 done, > batch_size * 2 remaining) -> resume at prefix_len - overlap
+        // 4. Clean 50% prefix (15 of 30 done) -> skip batches 0..2, keep batch 2 for overlap
         let half_existing: HashMap<u32, Subtitle> = (1..=15)
             .map(|id| (id, make_sub(id, &format!("Trad {id}"))))
             .collect();
         assert_eq!(
-            compute_resume_position(
+            batch_indices(compute_resume_batches(
                 &sorted,
                 &subtitles_map,
                 &half_existing,
                 batch_size,
                 resume_overlap
-            ),
-            ((15 - 2) / 5, 13)
+            )),
+            vec![2, 3, 4, 5]
         );
 
-        // 5. Prefix with missing cue inside prefix -> restart from 0
+        // 5. Out-of-order concurrent checkpoint: batch 0 missing, batches 1..=3 saved, 4..=5 missing
+        let out_of_order: HashMap<u32, Subtitle> = (6..=20)
+            .map(|id| (id, make_sub(id, &format!("Trad {id}"))))
+            .collect();
+        assert_eq!(
+            batch_indices(compute_resume_batches(
+                &sorted,
+                &subtitles_map,
+                &out_of_order,
+                batch_size,
+                0
+            )),
+            vec![0, 4, 5]
+        );
+
+        // 6. Prefix with missing cue inside batch 0 -> retry batch 0 without discarding batch 1
         let mut broken_prefix = half_existing;
         broken_prefix.insert(1, make_sub(1, ""));
         assert_eq!(
-            compute_resume_position(
+            batch_indices(compute_resume_batches(
                 &sorted,
                 &subtitles_map,
                 &broken_prefix,
                 batch_size,
                 resume_overlap
-            ),
-            (0, 0)
+            )),
+            vec![0, 2, 3, 4, 5]
         );
     }
 
@@ -1177,5 +1234,184 @@ mod checkpoint_tests {
         assert_eq!(saved.len(), 4);
         assert_eq!(saved[&2].text, "Ciao due");
         assert_eq!(saved[&4].text, "Ciao quattro");
+    }
+
+    #[tokio::test]
+    async fn out_of_order_checkpoint_resume_preserves_saved_batches() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let output_path = dir.path().join("resumed.srt");
+
+        let sub = |id: u32, text: &str| Subtitle {
+            id,
+            start: vesta_parser::Timestamp {
+                milliseconds: u64::from(id) * 1000,
+            },
+            end: vesta_parser::Timestamp {
+                milliseconds: u64::from(id) * 1000 + 800,
+            },
+            text: text.to_string(),
+        };
+
+        // 8 cues, batch_size = 2 -> 4 batches: [1,2], [3,4], [5,6], [7,8].
+        // Existing checkpoint has batch 1 ([3,4]) saved out-of-order, while [1,2], [5,6], [7,8] are missing (> 2*2=4).
+        let originals: HashMap<u32, Subtitle> = (1..=8)
+            .map(|id| (id, sub(id, &format!("Source {id}"))))
+            .collect();
+        let existing = HashMap::from([(3, sub(3, "Kept 3")), (4, sub(4, "Kept 4"))]);
+        SrtParser::save_file(&output_path, &existing).unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+
+        let server = tokio::spawn(async move {
+            // Only the 3 missing batches should be requested (not batch 1 [3,4]).
+            let mut requests = 0usize;
+            for expected_ids in [&[1u32, 2u32], &[5u32, 6u32], &[7u32, 8u32]] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 8192];
+                let n = stream.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                requests += 1;
+                let items: Vec<_> = expected_ids
+                    .iter()
+                    .map(|id| serde_json::json!({ "id": id, "text": format!("Translated {id}") }))
+                    .collect();
+                let body = serde_json::json!({
+                    "choices": [{"message": {"role": "assistant", "content": serde_json::Value::Array(items).to_string()}}]
+                })
+                .to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).await.unwrap();
+            }
+            requests
+        });
+
+        let pool = vec![vec![PoolEntry {
+            translator: Translator::new(TranslatorConfig {
+                api_type: ApiType::Local,
+                api_key: None,
+                base_url: url,
+                model: "test-model".to_string(),
+            }),
+            rate_limiter: None,
+            max_requests: None,
+            label: "mock-local".to_string(),
+        }]];
+
+        let result = translate_subtitles_tiered_cancellable(
+            pool,
+            originals,
+            "it",
+            2,
+            0,
+            None,
+            &output_path,
+            |_| {},
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(server.await.unwrap(), 3);
+        assert_eq!(result[&3].text, "Kept 3");
+        assert_eq!(result[&4].text, "Kept 4");
+        assert_eq!(result[&1].text, "Translated 1");
+        assert_eq!(result[&8].text, "Translated 8");
+    }
+
+    #[tokio::test]
+    async fn repair_missing_tiered_flushes_unsaved_repairs_on_cancellation() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+
+        let cancel = CancellationToken::new();
+        let cancel_on_second = cancel.clone();
+
+        let server = tokio::spawn(async move {
+            // 1st repair succeeds.
+            let (mut s1, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            assert!(s1.read(&mut buf).await.unwrap() > 0);
+            let body = serde_json::json!({
+                "choices": [{"message": {"role": "assistant", "content": "Riparato due"}}]
+            })
+            .to_string();
+            s1.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+
+            // 2nd repair triggers cancellation while in-flight.
+            let (mut s2, _) = listener.accept().await.unwrap();
+            assert!(s2.read(&mut buf).await.unwrap() > 0);
+            cancel_on_second.cancel();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let output_path = dir.path().join("partial_repair.srt");
+
+        let sub = |id: u32, text: &str| Subtitle {
+            id,
+            start: vesta_parser::Timestamp {
+                milliseconds: u64::from(id) * 1000,
+            },
+            end: vesta_parser::Timestamp {
+                milliseconds: u64::from(id) * 1000 + 800,
+            },
+            text: text.to_string(),
+        };
+        let originals =
+            HashMap::from([(1, sub(1, "One")), (2, sub(2, "Two")), (3, sub(3, "Three"))]);
+        let initial_translated = HashMap::from([(1, sub(1, "Uno"))]);
+
+        let pool = Arc::new(vec![vec![PoolEntry {
+            translator: Translator::new(TranslatorConfig {
+                api_type: ApiType::Local,
+                api_key: None,
+                base_url: url,
+                model: "test-model".to_string(),
+            }),
+            rate_limiter: None,
+            max_requests: None,
+            label: "mock-local".to_string(),
+        }]]);
+        let scheduler = Arc::new(tokio::sync::Mutex::new(TierScheduler::new(&pool)));
+        let translated = Arc::new(tokio::sync::Mutex::new(initial_translated));
+        let progress = Arc::new(tokio::sync::Mutex::new(|_: TranslationProgress| {}));
+
+        let err = repair_missing_tiered(
+            pool,
+            scheduler,
+            &[2, 3],
+            &originals,
+            &translated,
+            "it",
+            None,
+            &output_path,
+            progress,
+            &cancel,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.downcast_ref::<TranslationCancelled>().is_some());
+        server.abort();
+
+        // Cue 2 was repaired before cancellation (< 10 batch threshold) and must be flushed to disk.
+        let saved = SrtParser::parse_file(&output_path).unwrap();
+        assert_eq!(saved[&2].text, "Riparato due");
+        assert!(!saved.contains_key(&3));
     }
 }

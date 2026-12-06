@@ -44,7 +44,7 @@ pub(crate) fn parse_srt(content: &str) -> Result<Vec<SubEntry>> {
         entries.push(entry);
     }
 
-    entries.sort_unstable_by_key(|e| e.start_ms);
+    entries.sort_by_key(|e| e.start_ms);
     Ok(entries)
 }
 
@@ -58,7 +58,7 @@ fn parse_srt_block(lines: &[&str]) -> Result<Option<SubEntry>> {
     };
 
     let timeline = lines[1];
-    let Some((start_str, end_str)) = timeline.split_once(" --> ") else {
+    let Some((start_str, end_str)) = timeline.split_once("-->") else {
         return Ok(None);
     };
 
@@ -105,10 +105,21 @@ fn parse_srt_block(lines: &[&str]) -> Result<Option<SubEntry>> {
     }))
 }
 
+fn strip_ascii_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = s.get(..prefix.len())?;
+    if head.eq_ignore_ascii_case(prefix) {
+        Some(&s[prefix.len()..])
+    } else {
+        None
+    }
+}
+
 /// Parse ASS/SSA file
 pub(crate) fn parse_ass(content: &str) -> Result<Vec<SubEntry>> {
+    let content = content.trim_start_matches('\u{feff}');
     let mut entries = Vec::new();
     let mut in_events = false;
+    let mut saw_format = false;
     let mut format_fields: Vec<String> = Vec::new();
     let mut start_col = None;
     let mut end_col = None;
@@ -134,29 +145,36 @@ pub(crate) fn parse_ass(content: &str) -> Result<Vec<SubEntry>> {
             continue;
         }
 
-        if line.starts_with("Format:") {
-            let fields_str = line.strip_prefix("Format:").unwrap_or("");
+        if let Some(fields_str) = strip_ascii_prefix_ci(line, "Format:") {
             format_fields = fields_str
                 .split(',')
                 .map(|f| f.trim().to_lowercase())
                 .collect();
             start_col = format_fields.iter().position(|f| f == "start");
             end_col = format_fields.iter().position(|f| f == "end");
+            anyhow::ensure!(
+                start_col.is_some() && end_col.is_some(),
+                "ASS Format: line on line {line_number} must include Start and End"
+            );
             actor_col = format_fields
                 .iter()
                 .position(|f| f == "name" || f == "actor");
             style_col = format_fields.iter().position(|f| f == "style");
             text_col = format_fields.iter().position(|f| f == "text");
+            saw_format = true;
             continue;
         }
 
-        if line.starts_with("Dialogue:") || line.starts_with("Comment:") {
-            let is_comment = line.starts_with("Comment:");
-            if is_comment {
-                continue;
-            }
+        if strip_ascii_prefix_ci(line, "Comment:").is_some() {
+            continue;
+        }
 
-            let data = line.split_once(':').map_or("", |(_, rest)| rest).trim();
+        if let Some(rest) = strip_ascii_prefix_ci(line, "Dialogue:") {
+            anyhow::ensure!(
+                saw_format,
+                "ASS Dialogue: on line {line_number} appeared before Format: line"
+            );
+            let data = rest.trim();
             let parts: Vec<&str> = data.splitn(format_fields.len().max(1), ',').collect();
 
             let get_part = |idx_opt: Option<usize>| -> Option<String> {
@@ -188,7 +206,8 @@ pub(crate) fn parse_ass(content: &str) -> Result<Vec<SubEntry>> {
             // Strip ASS formatting tags like {\b1}, {\an8}, etc.
             let text = strip_ass_tags(&text)
                 .replace("\\N", "\n")
-                .replace("\\n", "\n");
+                .replace("\\n", "\n")
+                .replace("\\h", " ");
 
             if text.trim().is_empty() {
                 continue;
@@ -216,25 +235,46 @@ pub(crate) fn parse_ass(content: &str) -> Result<Vec<SubEntry>> {
         }
     }
 
-    entries.sort_unstable_by_key(|e| e.start_ms);
+    anyhow::ensure!(saw_format, "Missing Format: line in ASS [Events] section");
+    entries.sort_by_key(|e| e.start_ms);
     Ok(entries)
 }
 
 pub(crate) fn parse_ass_timestamp(s: &str) -> Result<i64> {
-    // Format: H:MM:SS.CC (centiseconds)
-    let mut parts = s.split([':', '.']);
-    let parse = |part: Option<&str>| -> Result<i64> {
-        part.context("Missing ASS timestamp component")?
-            .parse::<i64>()
-            .context("Invalid ASS timestamp component")
-    };
-    let (h, m, sec, cs) = (
-        parse(parts.next())?,
-        parse(parts.next())?,
-        parse(parts.next())?,
-        parse(parts.next())?,
+    // Strict format: H:MM:SS.CC (1 or 2 centisecond digits, '.' before centiseconds)
+    let (clock, frac) = s
+        .split_once('.')
+        .context("Missing '.' centisecond separator in ASS timestamp")?;
+    let mut clock_parts = clock.split(':');
+    let h_str = clock_parts
+        .next()
+        .context("Missing hours in ASS timestamp")?;
+    let m_str = clock_parts
+        .next()
+        .context("Missing minutes in ASS timestamp")?;
+    let s_str = clock_parts
+        .next()
+        .context("Missing seconds in ASS timestamp")?;
+    anyhow::ensure!(
+        clock_parts.next().is_none(),
+        "Too many ':' components in ASS timestamp"
     );
-    anyhow::ensure!(parts.next().is_none(), "Too many ASS timestamp components");
+    anyhow::ensure!(
+        !h_str.is_empty()
+            && h_str.bytes().all(|b| b.is_ascii_digit())
+            && m_str.len() == 2
+            && m_str.bytes().all(|b| b.is_ascii_digit())
+            && s_str.len() == 2
+            && s_str.bytes().all(|b| b.is_ascii_digit())
+            && (1..=2).contains(&frac.len())
+            && frac.bytes().all(|b| b.is_ascii_digit()),
+        "Invalid ASS timestamp component"
+    );
+    let h: i64 = h_str.parse().context("Invalid ASS hours")?;
+    let m: i64 = m_str.parse().context("Invalid ASS minutes")?;
+    let sec: i64 = s_str.parse().context("Invalid ASS seconds")?;
+    let cs_raw: i64 = frac.parse().context("Invalid ASS centiseconds")?;
+    let cs = if frac.len() == 1 { cs_raw * 10 } else { cs_raw };
     anyhow::ensure!(
         h >= 0 && (0..60).contains(&m) && (0..60).contains(&sec) && (0..100).contains(&cs),
         "ASS timestamp component out of range"
@@ -248,22 +288,18 @@ pub(crate) fn parse_ass_timestamp(s: &str) -> Result<i64> {
 
 pub(crate) fn strip_ass_tags(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
-    let mut in_tag = false;
-    let mut chars = text.chars().peekable();
-
-    while let Some(c) = chars.next() {
-        if c == '{' && chars.peek() == Some(&'\\') {
-            in_tag = true;
-            continue;
+    let mut rest = text;
+    while let Some(open) = rest.find("{\\") {
+        result.push_str(&rest[..open]);
+        let after_open = &rest[open..];
+        if let Some(close) = after_open.find('}') {
+            rest = &after_open[close + 1..];
+        } else {
+            result.push_str(after_open);
+            return result;
         }
-        if in_tag {
-            if c == '}' {
-                in_tag = false;
-            }
-            continue;
-        }
-        result.push(c);
     }
+    result.push_str(rest);
     result
 }
 
@@ -296,8 +332,40 @@ pub(crate) fn parse_vtt(content: &str) -> Result<Vec<SubEntry>> {
         entries.push(entry);
     }
 
-    entries.sort_unstable_by_key(|e| e.start_ms);
+    entries.sort_by_key(|e| e.start_ms);
     Ok(entries)
+}
+
+fn matches_vtt_block_keyword(line: &str, keyword: &str) -> bool {
+    line.strip_prefix(keyword)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
+fn unescape_vtt_entities(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp..];
+        if let Some(tail) = after.strip_prefix("&amp;") {
+            out.push('&');
+            rest = tail;
+        } else if let Some(tail) = after.strip_prefix("&lt;") {
+            out.push('<');
+            rest = tail;
+        } else if let Some(tail) = after.strip_prefix("&gt;") {
+            out.push('>');
+            rest = tail;
+        } else if let Some(tail) = after.strip_prefix("&nbsp;") {
+            out.push(' ');
+            rest = tail;
+        } else {
+            out.push('&');
+            rest = &after[1..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn parse_vtt_block(lines: &[&str], id_counter: u32) -> Result<Option<SubEntry>> {
@@ -305,14 +373,19 @@ fn parse_vtt_block(lines: &[&str], id_counter: u32) -> Result<Option<SubEntry>> 
         return Ok(None);
     }
 
-    // Skip WEBVTT header and NOTE blocks
-    if lines[0].starts_with("WEBVTT") || lines[0].starts_with("NOTE") {
+    // Skip WEBVTT header and NOTE / STYLE / REGION blocks
+    let first = lines[0].trim_start();
+    if first.starts_with("WEBVTT")
+        || matches_vtt_block_keyword(first, "NOTE")
+        || matches_vtt_block_keyword(first, "STYLE")
+        || matches_vtt_block_keyword(first, "REGION")
+    {
         return Ok(None);
     }
 
     let mut timeline_idx = None;
     for (i, line) in lines.iter().enumerate() {
-        if line.contains(" --> ") {
+        if line.contains("-->") {
             timeline_idx = Some(i);
             break;
         }
@@ -322,12 +395,12 @@ fn parse_vtt_block(lines: &[&str], id_counter: u32) -> Result<Option<SubEntry>> 
         return Ok(None);
     };
 
-    let Some((start_str, end_str)) = lines[t_idx].split_once(" --> ") else {
+    let Some((start_str, end_str)) = lines[t_idx].split_once("-->") else {
         return Ok(None);
     };
 
     let start_ms = parse_vtt_timestamp(start_str.trim())?;
-    let end_ms = parse_vtt_timestamp(end_str.split_whitespace().next().unwrap_or("").trim())?;
+    let end_ms = parse_vtt_timestamp(end_str.split_whitespace().next().unwrap_or(""))?;
     anyhow::ensure!(
         end_ms >= start_ms,
         "VTT end timestamp precedes start ({end_ms} < {start_ms})"
@@ -346,7 +419,9 @@ fn parse_vtt_block(lines: &[&str], id_counter: u32) -> Result<Option<SubEntry>> 
         String::new()
     };
 
-    let text = strip_vtt_tags(&text);
+    let text = unescape_vtt_entities(&strip_vtt_tags(&text))
+        .trim()
+        .to_string();
     if text.is_empty() {
         return Ok(None);
     }
@@ -394,20 +469,21 @@ pub(crate) fn parse_vtt_timestamp(s: &str) -> Result<i64> {
 
 pub(crate) fn strip_vtt_tags(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
-    let mut in_tag = false;
-    for c in text.chars() {
-        if c == '<' {
-            in_tag = true;
-            continue;
+    let mut rest = text;
+    while let Some(open) = rest.find('<') {
+        result.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        if let Some(close) = after_open.find('>') {
+            let inside = &after_open[..close];
+            if !inside.contains('<') && !inside.contains('\n') {
+                rest = &after_open[close + 1..];
+                continue;
+            }
         }
-        if c == '>' {
-            in_tag = false;
-            continue;
-        }
-        if !in_tag {
-            result.push(c);
-        }
+        result.push('<');
+        rest = after_open;
     }
+    result.push_str(rest);
     result.trim().to_string()
 }
 
@@ -420,6 +496,7 @@ pub fn parse_subtitle_file(path: &str) -> Result<(Vec<SubEntry>, &'static str)> 
     let entries = match format {
         "ass" => parse_ass(&content)?,
         "vtt" => parse_vtt(&content)?,
+        "lrc" => anyhow::bail!("Unsupported subtitle format: .lrc ({})", path),
         _ => parse_srt(&content)?,
     };
 
@@ -472,7 +549,7 @@ Dialogue: 0,0:00:05.00,0:00:08.50,Default,Actor2,0,0,0,,I'm good, thanks, really
     }
 
     #[test]
-    fn malformed_ass_timestamps_skip_only_the_bad_dialogue() {
+    fn malformed_ass_timestamps_return_error_with_line_number() {
         let content = "[Events]\nFormat: Start, End, Text\nDialogue: nope,0:00:02.00,Bad start\nDialogue: 0:00:02.00,0:00:60.00,Bad end\nDialogue: 0:00:03.00,0:00:04.00,Good cue\n";
         let error = parse_ass(content).unwrap_err();
         assert!(error.to_string().contains("line 3"));
@@ -599,5 +676,58 @@ with a line break
         assert_eq!(entries[0].text, "First");
         assert_eq!(entries[1].start_ms, 4000);
         assert_eq!(entries[1].text, "Second");
+    }
+
+    #[test]
+    fn strip_vtt_tags_preserves_unclosed_less_than() {
+        assert_eq!(strip_vtt_tags("x < 5"), "x < 5");
+        assert_eq!(strip_vtt_tags("x < 5 and <b>bold</b>"), "x < 5 and bold");
+        assert_eq!(strip_vtt_tags("x < 5\n<i>italic</i>"), "x < 5\nitalic");
+    }
+
+    #[test]
+    fn strip_ass_tags_preserves_unclosed_override_braces() {
+        assert_eq!(strip_ass_tags(r"x {\unclosed"), r"x {\unclosed");
+        assert_eq!(strip_ass_tags(r"{\b1}ok{\b0} {\open"), r"ok {\open");
+    }
+
+    #[test]
+    fn parse_ass_handles_bom_case_insensitivity_hard_space_and_single_digit_cs() {
+        let content = "\u{feff}[Events]\nformat: Start, End, Text\ndialogue: 0:00:01.5,0:00:02.05,Hello\\hworld\n";
+        let entries = parse_ass(content).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].start_ms, 1500);
+        assert_eq!(entries[0].end_ms, 2050);
+        assert_eq!(entries[0].text, "Hello world");
+
+        assert!(parse_ass_timestamp("0.00.01:50").is_err());
+        assert!(parse_ass("[Events]\nDialogue: 0:00:01.00,0:00:02.00,No format\n").is_err());
+    }
+
+    #[test]
+    fn parse_vtt_ignores_style_region_unescapes_entities_and_splits_arrows_flexibly() {
+        let content = "WEBVTT\n\nSTYLE\n::cue { color: yellow; }\n\nREGION\nid:top\n\n00:01.000-->00:02.000\n<b>&lt;x &amp; y&gt;&nbsp;ok</b> &amp;lt;literal&amp;gt;\n";
+        let entries = parse_vtt(content).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].text, "<x & y> ok &lt;literal&gt;");
+    }
+
+    #[test]
+    fn parse_srt_splits_timeline_without_spaces_and_preserves_equal_start_order() {
+        let content =
+            "1\n00:00:01,000-->00:00:02,000\nFirst\n\n2\n00:00:01,000  -->  00:00:02,500\nSecond\n";
+        let entries = parse_srt(content).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].text, "First");
+        assert_eq!(entries[1].text, "Second");
+    }
+
+    #[test]
+    fn parse_subtitle_file_rejects_lrc_explicitly() {
+        let dir = tempfile::tempdir().unwrap();
+        let lrc = dir.path().join("song.lrc");
+        std::fs::write(&lrc, "[00:01.00]Lyrics\n").unwrap();
+        let err = parse_subtitle_file(lrc.to_str().unwrap()).unwrap_err();
+        assert!(err.to_string().contains("Unsupported subtitle format"));
     }
 }

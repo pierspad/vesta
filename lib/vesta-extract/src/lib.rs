@@ -1,5 +1,13 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+//! Subtitle formatting, statistics, and embedded container track extraction helpers.
+
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::str::FromStr;
 use vesta_parser::Subtitle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,14 +19,25 @@ pub enum OutputFormat {
     Debug,
 }
 
+impl FromStr for OutputFormat {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if s.eq_ignore_ascii_case("json") {
+            Ok(Self::Json)
+        } else if s.eq_ignore_ascii_case("summary") {
+            Ok(Self::Summary)
+        } else if s.eq_ignore_ascii_case("debug") {
+            Ok(Self::Debug)
+        } else {
+            anyhow::bail!("Unsupported output format: {s}")
+        }
+    }
+}
+
 impl OutputFormat {
     pub fn parse(s: &str) -> Option<Self> {
-        match s.to_lowercase().as_str() {
-            "json" => Some(Self::Json),
-            "summary" => Some(Self::Summary),
-            "debug" => Some(Self::Debug),
-            _ => None,
-        }
+        s.parse().ok()
     }
 }
 
@@ -31,7 +50,8 @@ pub fn extract(subtitles: &HashMap<u32, Subtitle>, format: OutputFormat) -> Resu
 }
 
 pub fn extract_to_json(subtitles: &HashMap<u32, Subtitle>) -> Result<String> {
-    serde_json::to_string_pretty(subtitles)
+    let ordered: BTreeMap<u32, &Subtitle> = subtitles.iter().map(|(&id, sub)| (id, sub)).collect();
+    serde_json::to_string_pretty(&ordered)
         .map_err(|e| anyhow::anyhow!("Failed to serialize to JSON: {}", e))
 }
 
@@ -87,7 +107,7 @@ pub fn calculate_stats(subtitles: &HashMap<u32, Subtitle>) -> SubtitleStats {
         };
     }
 
-    let mut total_duration = 0.0;
+    let mut total_duration_ms: u128 = 0;
     let mut total_text_length = 0;
     let mut shortest_text_length = usize::MAX;
     let mut longest_text_length = 0;
@@ -97,7 +117,7 @@ pub fn calculate_stats(subtitles: &HashMap<u32, Subtitle>) -> SubtitleStats {
             .end
             .total_milliseconds()
             .saturating_sub(subtitle.start.total_milliseconds());
-        total_duration += duration as f64 / 1000.0;
+        total_duration_ms += u128::from(duration);
 
         // Report Unicode scalar values; UTF-8 bytes inflate non-ASCII text.
         let text_len = subtitle.text.chars().count();
@@ -105,6 +125,8 @@ pub fn calculate_stats(subtitles: &HashMap<u32, Subtitle>) -> SubtitleStats {
         shortest_text_length = shortest_text_length.min(text_len);
         longest_text_length = longest_text_length.max(text_len);
     }
+
+    let total_duration = total_duration_ms as f64 / 1000.0;
 
     SubtitleStats {
         total_count,
@@ -212,6 +234,35 @@ mod tests {
         let stats = calculate_stats(&subs);
         assert_eq!(stats.total_count, 1);
         assert_eq!(stats.total_duration_seconds, 0.0); // saturating_sub protects from panic
+    }
+
+    #[test]
+    fn extract_to_json_is_deterministically_ordered_by_id() {
+        let mut subs = HashMap::new();
+        subs.insert(10, create_test_subtitle(10, "Ten", 2000, 3000));
+        subs.insert(2, create_test_subtitle(2, "Two", 1000, 2000));
+        subs.insert(1, create_test_subtitle(1, "One", 0, 1000));
+
+        let json = extract_to_json(&subs).unwrap();
+        let pos_1 = json.find("\"1\"").unwrap();
+        let pos_2 = json.find("\"2\"").unwrap();
+        let pos_10 = json.find("\"10\"").unwrap();
+        assert!(pos_1 < pos_2 && pos_2 < pos_10, "{json}");
+    }
+
+    #[test]
+    fn output_format_from_str_parses_case_insensitively() {
+        assert_eq!("json".parse::<OutputFormat>().unwrap(), OutputFormat::Json);
+        assert_eq!("JSON".parse::<OutputFormat>().unwrap(), OutputFormat::Json);
+        assert_eq!(
+            "Summary".parse::<OutputFormat>().unwrap(),
+            OutputFormat::Summary
+        );
+        assert_eq!(
+            "dEbUg".parse::<OutputFormat>().unwrap(),
+            OutputFormat::Debug
+        );
+        assert!("xml".parse::<OutputFormat>().is_err());
     }
 }
 

@@ -13,13 +13,12 @@ use model::build_collection_metadata;
 
 static NEXT_APKG_ID: AtomicI64 = AtomicI64::new(0);
 
-fn reserve_note_id_block(count: usize, deck_id: i64) -> i64 {
+fn reserve_note_id_block(count: usize) -> i64 {
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64;
-    let deck_salt = (deck_id.abs() % 1_000) * 10_000;
-    let floor = now_ms.saturating_mul(1000).saturating_add(deck_salt);
+    let floor = now_ms;
     let count = (count as i64).max(1);
     let mut prev = NEXT_APKG_ID.load(Ordering::Relaxed);
     loop {
@@ -52,13 +51,36 @@ fn stable_id(seed: &str, band_base: i64) -> i64 {
     (hash % 1_000_000_000) as i64 + band_base
 }
 
-fn existing_media_field(
+fn escape_html_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\r' | '\n' => out.push(' '),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn collect_media_field(
     media_dir: &Path,
     filename: String,
     render: impl FnOnce(&str) -> String,
+    media_map: &mut std::collections::HashMap<String, String>,
+    media_files: &mut Vec<(String, PathBuf)>,
+    media_idx: &mut u64,
 ) -> String {
-    if media_dir.join(&filename).exists() {
-        render(&filename)
+    let file_path = media_dir.join(&filename);
+    if file_path.exists() {
+        let rendered = render(&filename);
+        let key = media_idx.to_string();
+        media_map.insert(key.clone(), filename);
+        media_files.push((key, file_path));
+        *media_idx += 1;
+        rendered
     } else {
         String::new()
     }
@@ -84,9 +106,15 @@ pub(crate) fn generate_apkg(
 
     let note_type_name = config.note_type_name.as_deref().unwrap_or("subs2srs");
 
-    let deck_id: i64 = stable_id(&config.deck_name, 1_000_000);
+    let deck_display_name = if config.deck_name.trim().is_empty() {
+        "Vesta"
+    } else {
+        config.deck_name.as_str()
+    };
+    let deck_id: i64 = stable_id(deck_display_name, 1_000_000);
     let model_id: i64 = stable_id(note_type_name, 2_000_000_000);
     let deck_sanitized = sanitize_filename(&config.deck_name);
+    let deck_tag_escaped = escape_html_text(deck_display_name);
     let ep = config.episode_number;
 
     let tmp_dir = tempfile::tempdir().map_err(|e| format!("Cannot create temp dir: {e}"))?;
@@ -95,7 +123,10 @@ pub(crate) fn generate_apkg(
     let (conf_json, models_json, decks_json, dconf_json) =
         build_collection_metadata(config, timestamp, deck_id, model_id);
     let mut notes = Vec::with_capacity(active_lines.len());
-    let note_id_base = reserve_note_id_block(active_lines.len(), deck_id);
+    let mut media_map: HashMap<String, String> = HashMap::new();
+    let mut media_files: Vec<(String, PathBuf)> = Vec::new();
+    let mut media_idx = 0u64;
+    let note_id_base = reserve_note_id_block(active_lines.len());
 
     for (seq, line) in active_lines.iter().enumerate() {
         let note_id = note_id_base.saturating_add(seq as i64);
@@ -113,6 +144,7 @@ pub(crate) fn generate_apkg(
                 |m| Some(m.subs1.text.as_str()),
                 "class=\"context\"",
                 false,
+                true,
             ));
         }
         if of.include_subs2 {
@@ -124,48 +156,70 @@ pub(crate) fn generate_apkg(
                     |m| m.subs2.as_ref().map(|s| s.text.as_str()),
                     "class=\"context\"",
                     false,
+                    true,
                 ),
                 None => String::new(),
             });
         }
         if of.include_audio {
-            fields.push(existing_media_field(
-                media_dir,
-                media_filename(
-                    MediaKind::Audio(config.audio_format),
-                    &deck_sanitized,
-                    ep,
-                    seq_num,
-                ),
-                |name| format!("[sound:{name}]"),
-            ));
+            if config.generate_audio {
+                fields.push(collect_media_field(
+                    media_dir,
+                    media_filename(
+                        MediaKind::Audio(config.audio_format),
+                        &deck_sanitized,
+                        ep,
+                        seq_num,
+                    ),
+                    |name| format!("[sound:{name}]"),
+                    &mut media_map,
+                    &mut media_files,
+                    &mut media_idx,
+                ));
+            } else {
+                fields.push(String::new());
+            }
         }
         if of.include_snapshot {
-            fields.push(existing_media_field(
-                media_dir,
-                media_filename(
-                    MediaKind::Snapshot(config.snapshot_format),
-                    &deck_sanitized,
-                    ep,
-                    seq_num,
-                ),
-                |name| format!("<img src=\"{name}\">"),
-            ));
+            if config.generate_snapshots {
+                fields.push(collect_media_field(
+                    media_dir,
+                    media_filename(
+                        MediaKind::Snapshot(config.snapshot_format),
+                        &deck_sanitized,
+                        ep,
+                        seq_num,
+                    ),
+                    |name| format!("<img src=\"{name}\">"),
+                    &mut media_map,
+                    &mut media_files,
+                    &mut media_idx,
+                ));
+            } else {
+                fields.push(String::new());
+            }
         }
         if of.include_video {
-            fields.push(existing_media_field(
-                media_dir,
-                media_filename(
-                    MediaKind::Video(video_clip_extension(&config.video_codec)),
-                    &deck_sanitized,
-                    ep,
-                    seq_num,
-                ),
-                |name| format!("[sound:{name}]"),
-            ));
+            if config.generate_video_clips {
+                fields.push(collect_media_field(
+                    media_dir,
+                    media_filename(
+                        MediaKind::Video(video_clip_extension(&config.video_codec)),
+                        &deck_sanitized,
+                        ep,
+                        seq_num,
+                    ),
+                    |name| format!("[sound:{name}]"),
+                    &mut media_map,
+                    &mut media_files,
+                    &mut media_idx,
+                ));
+            } else {
+                fields.push(String::new());
+            }
         }
         if of.include_tag {
-            fields.push(format!("{}_{:03}", config.deck_name, ep));
+            fields.push(format!("{}_{:03}", deck_tag_escaped, ep));
         }
         if of.include_sequence {
             fields.push(format!("{:03}_{:04}_{}", ep, seq_num, start_ts));
@@ -215,65 +269,11 @@ pub(crate) fn generate_apkg(
         notes,
     )?;
 
-    let mut media_map: HashMap<String, String> = HashMap::new();
-    let mut media_files: Vec<(String, PathBuf)> = Vec::new();
-    let mut media_idx = 0u64;
-
-    for (seq, _line) in active_lines.iter().enumerate() {
-        let seq_num = seq + 1;
-
-        if config.generate_audio {
-            let filename = media_filename(
-                MediaKind::Audio(config.audio_format),
-                &deck_sanitized,
-                ep,
-                seq_num,
-            );
-            let file_path = media_dir.join(&filename);
-            if file_path.exists() {
-                media_map.insert(media_idx.to_string(), filename.clone());
-                media_files.push((media_idx.to_string(), file_path));
-                media_idx += 1;
-            }
-        }
-
-        if config.generate_snapshots {
-            let filename = media_filename(
-                MediaKind::Snapshot(config.snapshot_format),
-                &deck_sanitized,
-                ep,
-                seq_num,
-            );
-            let file_path = media_dir.join(&filename);
-            if file_path.exists() {
-                media_map.insert(media_idx.to_string(), filename.clone());
-                media_files.push((media_idx.to_string(), file_path));
-                media_idx += 1;
-            }
-        }
-
-        if config.generate_video_clips {
-            let filename = media_filename(
-                MediaKind::Video(video_clip_extension(&config.video_codec)),
-                &deck_sanitized,
-                ep,
-                seq_num,
-            );
-            let file_path = media_dir.join(&filename);
-            if file_path.exists() {
-                media_map.insert(media_idx.to_string(), filename.clone());
-                media_files.push((media_idx.to_string(), file_path));
-                media_idx += 1;
-            }
-        }
-    }
-
     // If auto font and font embedding are enabled, and the downloaded font is available in cache, embed it
     if config.auto_card_font
         && config.embed_card_font
         && let Some(target_lang) = config.target_language.as_deref()
         && let Some((entry, font_path)) = crate::fonts::get_downloaded_font_for_lang(target_lang)
-        && font_path.exists()
     {
         media_map.insert(media_idx.to_string(), entry.filename.to_string());
         media_files.push((media_idx.to_string(), font_path));
@@ -380,6 +380,7 @@ mod tests {
         std::fs::create_dir(&media).unwrap();
         let mut cfg = base_config("Atomic", "Basic", OutputFields::default());
         cfg.generate_audio = true;
+        cfg.output_fields.include_audio = true;
         // A directory in place of an audio file fails during archive streaming,
         // after the collection and manifest have already been written.
         let filename = media_filename(
@@ -802,5 +803,136 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn apkg_note_and_card_ids_use_epoch_milliseconds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let media = tmp.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let apkg = tmp.path().join("ids.apkg");
+        let cfg = base_config("EpochCheck", "Basic", OutputFields::default());
+        generate_apkg(&[line(0, "Hello", None)], &cfg, &media, &apkg).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&apkg).unwrap()).unwrap();
+        let db = tmp.path().join("ids.sqlite");
+        std::io::copy(
+            &mut zip.by_name("collection.anki2").unwrap(),
+            &mut std::fs::File::create(&db).unwrap(),
+        )
+        .unwrap();
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let (nid, cid): (i64, i64) = conn
+            .query_row(
+                "SELECT notes.id, cards.id FROM notes JOIN cards ON cards.nid = notes.id",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(nid, cid);
+        assert!(nid >= 1_700_000_000_000, "ID {nid} below epoch-ms floor");
+        assert!(nid < 4_102_444_800_000, "ID {nid} exceeds year 2100 in ms");
+        assert!(nid < 10_000_000_000_000 * 10);
+    }
+
+    #[test]
+    fn apkg_escapes_html_in_subtitles_while_preserving_context_markup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let media = tmp.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let apkg = tmp.path().join("xss.apkg");
+        let lines = vec![
+            line(0, "Prev & <b1>", Some("N0 & <n0>")),
+            MatchedLine {
+                index: 1,
+                subs1: sub("<script>alert(1)</script> & x < 5 > 3\nNext line"),
+                subs2: Some(sub("Meaning <img src=x> & ok")),
+                active: true,
+                leading_context: vec![0],
+                trailing_context: vec![2],
+            },
+            line(2, "After > 0", Some("N2")),
+        ];
+        let mut cfg = base_config("XSS", "Basic", OutputFields::default());
+        cfg.output_fields.include_subs1 = true;
+        cfg.output_fields.include_subs2 = true;
+        // Mark only line 1 active so only one note is exported with context from 0 and 2.
+        let mut active_lines = lines;
+        active_lines[0].active = false;
+        active_lines[2].active = false;
+        generate_apkg(&active_lines, &cfg, &media, &apkg).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&apkg).unwrap()).unwrap();
+        let db = tmp.path().join("xss.sqlite");
+        std::io::copy(
+            &mut zip.by_name("collection.anki2").unwrap(),
+            &mut std::fs::File::create(&db).unwrap(),
+        )
+        .unwrap();
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let flds: String = conn
+            .query_row("SELECT flds FROM notes", [], |r| r.get(0))
+            .unwrap();
+        let parts: Vec<&str> = flds.split('\x1f').collect();
+        assert_eq!(
+            parts[0],
+            "<span class=\"context\">Prev &amp; &lt;b1&gt;</span><br>&lt;script&gt;alert(1)&lt;/script&gt; &amp; x &lt; 5 &gt; 3<br>Next line<br><span class=\"context\">After &gt; 0</span>"
+        );
+        assert_eq!(
+            parts[1],
+            "<span class=\"context\">N0 &amp; &lt;n0&gt;</span><br>Meaning &lt;img src=x&gt; &amp; ok<br><span class=\"context\">N2</span>"
+        );
+        assert!(!flds.contains("<script>"));
+        assert!(!flds.contains("<img src=x>"));
+    }
+
+    #[test]
+    fn apkg_skips_orphaned_media_when_output_fields_disabled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let media = tmp.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let mut cfg = base_config("OrphanCheck", "Basic", OutputFields::default());
+        cfg.generate_audio = true;
+        cfg.output_fields.include_audio = false;
+        let filename = media_filename(
+            MediaKind::Audio(cfg.audio_format),
+            "OrphanCheck",
+            cfg.episode_number,
+            1,
+        );
+        std::fs::write(media.join(filename), b"unused audio").unwrap();
+        let apkg = tmp.path().join("no_orphan.apkg");
+        generate_apkg(&[line(0, "Hello", None)], &cfg, &media, &apkg).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&apkg).unwrap()).unwrap();
+        let manifest: std::collections::HashMap<String, String> =
+            serde_json::from_reader(zip.by_name("media").unwrap()).unwrap();
+        assert!(manifest.is_empty());
+        assert!(zip.by_name("0").is_err());
+    }
+
+    #[test]
+    fn apkg_empty_deck_name_uses_non_empty_fallback() {
+        let tmp = tempfile::tempdir().unwrap();
+        let media = tmp.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let apkg = tmp.path().join("empty_deck.apkg");
+        let cfg = base_config("   ", "Basic", OutputFields::default());
+        generate_apkg(&[line(0, "Hello", None)], &cfg, &media, &apkg).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&apkg).unwrap()).unwrap();
+        let db = tmp.path().join("empty_deck.sqlite");
+        std::io::copy(
+            &mut zip.by_name("collection.anki2").unwrap(),
+            &mut std::fs::File::create(&db).unwrap(),
+        )
+        .unwrap();
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let decks: String = conn
+            .query_row("SELECT decks FROM col WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&decks).unwrap();
+        let (_, deck) = parsed.as_object().unwrap().iter().next().unwrap();
+        assert_eq!(deck["name"].as_str().unwrap(), "Vesta");
     }
 }

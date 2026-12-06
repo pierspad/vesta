@@ -319,3 +319,35 @@ async fn stderr_read_failures_are_propagated() {
         "broken diagnostic pipe"
     );
 }
+
+#[test]
+fn crafted_wav_header_claiming_excessive_frames_is_rejected_without_oom() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("crafted.wav");
+    let mut header = Vec::with_capacity(44);
+    header.extend_from_slice(b"RIFF");
+    header.extend_from_slice(&u32::MAX.to_le_bytes());
+    header.extend_from_slice(b"WAVE");
+    header.extend_from_slice(b"fmt ");
+    header.extend_from_slice(&16u32.to_le_bytes());
+    header.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    header.extend_from_slice(&1u16.to_le_bytes()); // mono
+    header.extend_from_slice(&16_000u32.to_le_bytes());
+    header.extend_from_slice(&32_000u32.to_le_bytes());
+    header.extend_from_slice(&2u16.to_le_bytes());
+    header.extend_from_slice(&16u16.to_le_bytes());
+    header.extend_from_slice(b"data");
+    header.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    std::fs::write(&path, &header).unwrap();
+
+    let error = read_wav_to_f32(&path).unwrap_err();
+    assert!(error.to_string().contains("exceeding file size"), "{error}");
+
+    let alloc_err = downmix([Ok(0.5)].into_iter(), 1, usize::MAX / 2, 1.0).unwrap_err();
+    assert!(
+        alloc_err
+            .to_string()
+            .contains("Cannot allocate WAV sample buffer"),
+        "{alloc_err}"
+    );
+}

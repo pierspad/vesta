@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 use vesta_translate::{TierScheduler, TranslatorPool, is_rate_limit_error, pool_concurrency};
 
@@ -51,12 +51,52 @@ enum Job {
     Batch(Vec<RefineCard>),
 }
 
+struct QueueState {
+    queue: VecDeque<Job>,
+    in_flight: usize,
+}
+
 struct Shared<F: FnMut(RefineEvent) + Send + 'static> {
     scheduler: Mutex<TierScheduler>,
-    queue: Mutex<VecDeque<Job>>,
+    state: StdMutex<QueueState>,
+    notify: Notify,
     on_event: Mutex<F>,
     summary: Mutex<RefineRunSummary>,
     total: usize,
+}
+
+struct InFlightGuard<'a, F: FnMut(RefineEvent) + Send + 'static> {
+    shared: &'a Shared<F>,
+}
+
+impl<F: FnMut(RefineEvent) + Send + 'static> Drop for InFlightGuard<'_, F> {
+    fn drop(&mut self) {
+        {
+            let mut state = self
+                .shared
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.in_flight = state.in_flight.saturating_sub(1);
+        }
+        self.shared.notify.notify_waiters();
+    }
+}
+
+fn requeue_singles<F>(shared: &Shared<F>, cards: Vec<RefineCard>)
+where
+    F: FnMut(RefineEvent) + Send + 'static,
+{
+    {
+        let mut state = shared
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for card in cards {
+            state.queue.push_back(Job::Single(card));
+        }
+    }
+    shared.notify.notify_waiters();
 }
 
 /// Refines `cards` concurrently using the tiered provider pool.
@@ -101,7 +141,11 @@ where
     let concurrency = pool_concurrency(&pool);
     let shared = Arc::new(Shared {
         scheduler: Mutex::new(TierScheduler::new(&pool)),
-        queue: Mutex::new(jobs),
+        state: StdMutex::new(QueueState {
+            queue: jobs,
+            in_flight: 0,
+        }),
+        notify: Notify::new(),
         on_event: Mutex::new(on_event),
         summary: Mutex::new(RefineRunSummary::default()),
         total,
@@ -145,12 +189,36 @@ async fn worker_loop<F>(
     F: FnMut(RefineEvent) + Send + 'static,
 {
     loop {
-        if token.is_cancelled() {
-            return;
-        }
-        let Some(job) = shared.queue.lock().await.pop_front() else {
-            return;
+        let job = loop {
+            if token.is_cancelled() {
+                return;
+            }
+            // Register the waiter before inspecting state so no wakeup can be missed.
+            let notified = shared.notify.notified();
+            tokio::pin!(notified);
+            let _ = notified.as_mut().enable();
+            {
+                let mut state = shared
+                    .state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if let Some(job) = state.queue.pop_front() {
+                    state.in_flight += 1;
+                    break job;
+                }
+                if state.in_flight == 0 {
+                    drop(state);
+                    shared.notify.notify_waiters();
+                    return;
+                }
+            }
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => return,
+                _ = notified => {}
+            }
         };
+        let _in_flight = InFlightGuard { shared: &shared };
 
         // Failover: try subsequent pool entries until the job succeeds or the pool is exhausted.
         loop {
@@ -161,7 +229,13 @@ async fn worker_loop<F>(
             let acquired = { shared.scheduler.lock().await.acquire() };
             let Some((ti, ei)) = acquired else {
                 shared.summary.lock().await.pool_exhausted = true;
-                shared.queue.lock().await.push_front(job);
+                {
+                    let mut state = shared
+                        .state
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    state.queue.push_front(job);
+                }
                 return;
             };
             let entry = pool[ti][ei].clone();
@@ -231,10 +305,7 @@ async fn worker_loop<F>(
                                     ),
                                 })
                                 .await;
-                                let mut queue = shared.queue.lock().await;
-                                for card in missing {
-                                    queue.push_back(Job::Single(card));
-                                }
+                                requeue_singles(&shared, missing);
                             }
                         }
                     }
@@ -279,10 +350,7 @@ async fn worker_loop<F>(
                             },
                         )
                         .await;
-                        let mut queue = shared.queue.lock().await;
-                        for card in cards.clone() {
-                            queue.push_back(Job::Single(card));
-                        }
+                        requeue_singles(&shared, cards.clone());
                         break;
                     }
                 },
@@ -511,7 +579,11 @@ mod tests {
         let pool = test_pool("http://127.0.0.1:1".into(), None);
         let shared = Shared {
             scheduler: Mutex::new(TierScheduler::new(&pool)),
-            queue: Mutex::new(VecDeque::new()),
+            state: StdMutex::new(QueueState {
+                queue: VecDeque::new(),
+                in_flight: 0,
+            }),
+            notify: Notify::new(),
             on_event: Mutex::new(|_: RefineEvent| {}),
             summary: Mutex::new(RefineRunSummary::default()),
             total: 4,
@@ -572,5 +644,89 @@ mod tests {
         assert!(p.contains("Explain the grammar"));
         assert!(p.contains("\"expression\": \"Hallo\""));
         assert!(p.contains("\"id\": \"42\""));
+    }
+
+    #[tokio::test]
+    async fn batch_fallback_preserves_multi_worker_concurrency() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+
+        let server = tokio::spawn(async move {
+            // 1. Initial batch request fails, triggering Job::Single fallbacks for both cards.
+            let (mut batch_stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            assert!(batch_stream.read(&mut buf).await.unwrap() > 0);
+            let err_body = r#"{"error":{"message":"bad batch"}}"#;
+            batch_stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{err_body}",
+                        err_body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+
+            // 2. Accept BOTH single-card fallback requests before answering either.
+            // If idle workers exited before fallbacks were re-queued, this would deadlock.
+            let (mut s1, _) = listener.accept().await.unwrap();
+            let (mut s2, _) = listener.accept().await.unwrap();
+            assert!(s1.read(&mut buf).await.unwrap() > 0);
+            assert!(s2.read(&mut buf).await.unwrap() > 0);
+
+            for (idx, mut stream) in [s1, s2].into_iter().enumerate() {
+                let body = serde_json::json!({
+                    "choices": [{"message": {"role": "assistant", "content": format!("note-{idx}")}}]
+                })
+                .to_string();
+                stream
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+
+        let entry = |label: &str| vesta_translate::PoolEntry {
+            translator: vesta_translate::Translator::new(vesta_translate::TranslatorConfig {
+                api_type: vesta_translate::ApiType::Local,
+                api_key: None,
+                base_url: url.clone(),
+                model: "test".into(),
+            }),
+            rate_limiter: None,
+            max_requests: None,
+            label: label.into(),
+        };
+        let pool = vec![vec![entry("worker-1"), entry("worker-2")]];
+
+        let summary = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            refine_cards_tiered(
+                vec![test_card("1"), test_card("2")],
+                RefineRunConfig {
+                    prompt: "Explain".into(),
+                    batch_mode: true,
+                    batch_size: 2,
+                },
+                pool,
+                |_| {},
+                CancellationToken::new(),
+            ),
+        )
+        .await
+        .expect("fallback workers must remain alive to run single cards concurrently")
+        .unwrap();
+
+        server.await.unwrap();
+        assert_eq!((summary.done, summary.failed, summary.remaining), (2, 0, 0));
     }
 }

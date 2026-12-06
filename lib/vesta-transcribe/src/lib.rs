@@ -1,3 +1,11 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+//! Headless local Whisper and cloud speech-to-text pipelines with WAV audio
+//! preprocessing, VAD segmentation, cancellation, and progress callbacks.
+
 pub mod audio;
 pub mod cloud;
 pub mod model;

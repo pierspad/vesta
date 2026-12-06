@@ -180,3 +180,81 @@ async fn concurrent_downloads_publish_one_complete_resource() {
     assert_eq!(std::fs::read(&path).unwrap(), b"data");
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
 }
+
+#[tokio::test]
+async fn chunked_transfer_without_content_length_succeeds() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("chunked.bin");
+    let (url, _, server) = server(
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\ndata\r\n0\r\n\r\n",
+        false,
+    )
+    .await;
+    let progress = std::sync::Mutex::new(Vec::new());
+    download_to(
+        &url,
+        &path,
+        |percent| progress.lock().unwrap().push(percent),
+        None,
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"data");
+    assert_eq!(progress.into_inner().unwrap(), [0, 100]);
+}
+
+#[tokio::test]
+async fn oversize_responses_are_rejected_and_leave_no_partial_file() {
+    for response in [
+        b"HTTP/1.1 200 OK\r\nContent-Length: 16\r\nConnection: close\r\n\r\n0123456789abcdef".as_slice(),
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nc\r\n0123456789ab\r\n0\r\n\r\n".as_slice(),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("oversize.bin");
+        let (url, _, server) = server(response, false).await;
+        let err = download_to_file_with_limit(&url, &path, |_| {}, None, 8)
+            .await
+            .unwrap_err();
+        server.await.unwrap();
+        assert!(err.to_string().contains("exceeds"), "{err}");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn redirect_policy_blocks_https_downgrade_and_follows_valid_http_redirect() {
+    assert!(is_https_downgrade(["https"], "http"));
+    assert!(is_https_downgrade(["HTTPS"], "HTTP"));
+    assert!(is_https_downgrade(["http", "https"], "http"));
+    assert!(!is_https_downgrade(["https"], "https"));
+    assert!(!is_https_downgrade(["http"], "http"));
+    assert!(!is_https_downgrade(["http"], "https"));
+
+    let (target_url, _, target_server) = server(
+        b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nredirected",
+        false,
+    )
+    .await;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let redirect_url = format!("http://{}/start", listener.local_addr().unwrap());
+    let redirect_server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = [0u8; 4096];
+        assert!(stream.read(&mut request).await.unwrap() > 0);
+        let resp = format!(
+            "HTTP/1.1 302 Found\r\nLocation: {target_url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(resp.as_bytes()).await.unwrap();
+    });
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("redirected.bin");
+    download_to(&redirect_url, &path, |_| {}, None)
+        .await
+        .unwrap();
+    redirect_server.await.unwrap();
+    target_server.await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"redirected");
+}

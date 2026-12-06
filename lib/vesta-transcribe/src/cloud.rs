@@ -1,9 +1,12 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use std::sync::LazyLock;
 
 use crate::transcribe::TranscribedSegment;
 
-#[derive(Debug, Clone, Deserialize)]
+const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Deserialize)]
 pub struct CloudConfig {
     pub provider: String,
     pub api_key: String,
@@ -14,6 +17,26 @@ pub struct CloudConfig {
     pub language: Option<String>,
 
     pub translate_to_english: bool,
+}
+
+impl std::fmt::Debug for CloudConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CloudConfig")
+            .field("provider", &self.provider)
+            .field(
+                "api_key",
+                &if self.api_key.trim().is_empty() {
+                    ""
+                } else {
+                    "[REDACTED]"
+                },
+            )
+            .field("api_url", &self.api_url)
+            .field("model", &self.model)
+            .field("language", &self.language)
+            .field("translate_to_english", &self.translate_to_english)
+            .finish()
+    }
 }
 
 impl CloudConfig {
@@ -46,20 +69,34 @@ fn api_redirect_policy() -> reqwest::redirect::Policy {
     })
 }
 
-/// Builds the cloud HTTP client and returns configuration errors to the caller.
-pub fn try_default_client() -> Result<reqwest::Client, reqwest::Error> {
+static CLOUD_HTTP_CLIENT: LazyLock<Result<reqwest::Client, String>> =
+    LazyLock::new(|| build_cloud_client().map_err(|e| e.to_string()));
+
+fn build_cloud_client() -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
         .redirect(api_redirect_policy())
         .timeout(std::time::Duration::from_secs(900))
         .build()
 }
 
+/// Builds the cloud HTTP client and returns configuration errors to the caller.
+pub fn try_default_client() -> Result<reqwest::Client, reqwest::Error> {
+    match CLOUD_HTTP_CLIENT.as_ref() {
+        Ok(client) => Ok(client.clone()),
+        Err(_) => build_cloud_client(),
+    }
+}
+
 /// Compatibility wrapper that uses reqwest defaults if timeout setup fails.
 pub fn default_client() -> reqwest::Client {
     try_default_client().unwrap_or_else(|error| {
-        eprintln!("Warning: could not configure cloud HTTP client timeout ({error}); using reqwest defaults");
-        reqwest::Client::builder().redirect(api_redirect_policy()).build()
-            .expect("Failed to initialize default cloud HTTP client")
+        eprintln!(
+            "Warning: could not configure cloud HTTP client timeout ({error}); using reqwest defaults"
+        );
+        reqwest::Client::builder()
+            .redirect(api_redirect_policy())
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
     })
 }
 
@@ -73,8 +110,8 @@ fn default_base_url(provider: &str) -> &'static str {
     }
 }
 
-/// Trascrive un singolo chunk audio (WAV) restituendo segmenti con timestamp
-/// **relativi al chunk** (l'offset lo aggiunge il chiamante).
+/// Transcribes a single WAV audio chunk, returning segments with timestamps
+/// relative to the chunk (the caller adds the chunk offset).
 pub async fn transcribe_chunk(
     client: &reqwest::Client,
     cfg: &CloudConfig,
@@ -131,12 +168,39 @@ fn wordless_fallback_segments(
     }])
 }
 
+async fn read_bounded_text(mut resp: reqwest::Response, label: &str) -> Result<String> {
+    if let Some(content_length) = resp.content_length()
+        && content_length > MAX_RESPONSE_BYTES as u64
+    {
+        anyhow::bail!(
+            "{label} response exceeds maximum allowed size ({content_length} > {MAX_RESPONSE_BYTES} bytes)"
+        );
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(reqwest::Error::without_url)
+        .with_context(|| format!("Failed to read {label} response"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            anyhow::bail!(
+                "{label} response exceeds maximum allowed size ({MAX_RESPONSE_BYTES} bytes)"
+            );
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 async fn read_json_checked<T: serde::de::DeserializeOwned>(
     resp: reqwest::Response,
     label: &str,
 ) -> Result<T> {
     let status = resp.status();
-    let body = resp.text().await.unwrap_or_default();
+    let body = read_bounded_text(resp, label).await?;
     if !status.is_success() {
         anyhow::bail!("{label} ({}): {}", status, truncate(&body, 400));
     }
@@ -229,10 +293,11 @@ async fn openai_compatible(
         .multipart(form)
         .send()
         .await
+        .map_err(reqwest::Error::without_url)
         .context("Cloud transcription request failed")?;
 
     let status = resp.status();
-    let body = resp.text().await.unwrap_or_default();
+    let body = read_bounded_text(resp, "Transcription API").await?;
     if !status.is_success() {
         anyhow::bail!(
             "Transcription API error ({}): {}",
@@ -342,27 +407,38 @@ async fn deepgram(
     } else {
         cfg.model.trim()
     };
-    let mut url = format!(
-        "{}/listen?model={}&smart_format=true&punctuate=true&utterances=true",
-        cfg.base_url(),
-        model
-    );
-    match cfg.language.as_ref().filter(|l| l.as_str() != "auto") {
-        Some(lang) => url.push_str(&format!("&language={}", lang)),
-        None => url.push_str("&detect_language=true"),
+    let base = cfg.base_url();
+    let mut url = reqwest::Url::parse(&format!("{base}/listen"))
+        .with_context(|| format!("Invalid Deepgram base URL: {base}"))?;
+    {
+        let mut query = url.query_pairs_mut();
+        query
+            .append_pair("model", model)
+            .append_pair("smart_format", "true")
+            .append_pair("punctuate", "true")
+            .append_pair("utterances", "true");
+        match cfg.language.as_ref().filter(|l| l.as_str() != "auto") {
+            Some(lang) => {
+                query.append_pair("language", lang);
+            }
+            None => {
+                query.append_pair("detect_language", "true");
+            }
+        }
     }
 
     let resp = client
-        .post(&url)
+        .post(url)
         .header("Authorization", format!("Token {}", cfg.api_key))
         .header("Content-Type", "audio/wav")
         .body(audio)
         .send()
         .await
+        .map_err(reqwest::Error::without_url)
         .context("Deepgram request failed")?;
 
     let status = resp.status();
-    let body = resp.text().await.unwrap_or_default();
+    let body = read_bounded_text(resp, "Deepgram API").await?;
     if !status.is_success() {
         anyhow::bail!("Deepgram API error ({}): {}", status, truncate(&body, 400));
     }
@@ -453,6 +529,7 @@ async fn assemblyai(
         .body(audio)
         .send()
         .await
+        .map_err(reqwest::Error::without_url)
         .context("AssemblyAI upload failed")?;
     let up: AaiUpload = read_json_checked(up_resp, "AssemblyAI upload error").await?;
 
@@ -473,6 +550,7 @@ async fn assemblyai(
         .json(&create)
         .send()
         .await
+        .map_err(reqwest::Error::without_url)
         .context("AssemblyAI create transcript failed")?;
     let created: AaiTranscript =
         read_json_checked(created_resp, "AssemblyAI create transcript error").await?;
@@ -498,6 +576,7 @@ async fn assemblyai(
             .timeout(remaining)
             .send()
             .await
+            .map_err(reqwest::Error::without_url)
             .context("AssemblyAI poll failed")?;
         let poll: AaiTranscript = read_json_checked(poll_resp, "AssemblyAI poll error").await?;
 
@@ -565,7 +644,7 @@ fn segments_from_words(words: Vec<Word>, max_chars: usize) -> Vec<TranscribedSeg
             || token.ends_with('?')
             || token.ends_with('…');
 
-        if ends_sentence || cur_text.len() >= max_chars {
+        if ends_sentence || cur_text.chars().count() >= max_chars {
             segments.push(TranscribedSegment {
                 start_ms: cur_start.unwrap_or(0),
                 end_ms: cur_end,
@@ -977,5 +1056,51 @@ mod tests {
         .unwrap_err();
         assert!(aai_err.to_string().contains("bad audio"), "{aai_err}");
         aai_server.join().unwrap();
+    }
+
+    #[test]
+    fn cloud_config_debug_redacts_api_key() {
+        let cfg = config("openai", "https://api.openai.com/v1".into(), "whisper-1");
+        let debug = format!("{cfg:?}");
+        assert!(!debug.contains("test-key"));
+        assert!(debug.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn segments_from_words_counts_unicode_characters() {
+        let words: Vec<Word> = (0..10)
+            .map(|idx| Word {
+                start_ms: idx * 100,
+                end_ms: (idx + 1) * 100,
+                text: "你".into(),
+            })
+            .collect();
+        // 10 CJK chars + 9 spaces = 19 chars (< 25 chars), even though bytes > 25.
+        let segs = segments_from_words(words, 25);
+        assert_eq!(segs.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn deepgram_url_encodes_query_parameters() {
+        let (url, server) = mock_server(vec![(
+            200,
+            r#"{"results":{"utterances":[{"start":0.1,"end":0.8,"transcript":"Ok"}]}}"#.into(),
+        )]);
+        let mut cfg = config("deepgram", url, "nova-3&evil=1");
+        cfg.language = Some("zh-TW&detect=false".into());
+        let segments = transcribe_chunk(&default_client(), &cfg, wav(), "audio.wav")
+            .await
+            .unwrap();
+        assert_eq!(segments[0].text, "Ok");
+        let request = &server.join().unwrap()[0];
+        let request_line = request.lines().next().unwrap();
+        assert!(
+            request_line.contains("model=nova-3%26evil%3D1"),
+            "{request_line}"
+        );
+        assert!(
+            request_line.contains("language=zh-TW%26detect%3Dfalse"),
+            "{request_line}"
+        );
     }
 }

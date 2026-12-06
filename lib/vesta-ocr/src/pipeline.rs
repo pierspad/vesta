@@ -52,8 +52,36 @@ pub struct OcrSegment {
     pub text: String,
 }
 
+struct RedactedTierEntry<'a>(&'a TierEntry);
+
+impl std::fmt::Debug for RedactedTierEntry<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TierEntry")
+            .field("provider", &self.0.provider)
+            .field("model", &self.0.model)
+            .field("api_key", &self.0.api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("api_url", &self.0.api_url)
+            .field("rpm", &self.0.rpm)
+            .field("max_requests", &self.0.max_requests)
+            .finish()
+    }
+}
+
+struct RedactedTiers<'a>(&'a [Vec<TierEntry>]);
+
+impl std::fmt::Debug for RedactedTiers<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut list = f.debug_list();
+        for tier in self.0 {
+            let entries: Vec<RedactedTierEntry<'_>> = tier.iter().map(RedactedTierEntry).collect();
+            list.entry(&entries);
+        }
+        list.finish()
+    }
+}
+
 /// Configuration for bitmap subtitle OCR extraction and conversion to SRT.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OcrConfig {
     /// Input media container path.
     pub input_path: PathBuf,
@@ -73,8 +101,23 @@ pub struct OcrConfig {
     pub ffprobe_path: String,
 }
 
+impl std::fmt::Debug for OcrConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OcrConfig")
+            .field("input_path", &self.input_path)
+            .field("output_path", &self.output_path)
+            .field("track_index", &self.track_index)
+            .field("language", &self.language)
+            .field("tiers", &RedactedTiers(&self.tiers))
+            .field("preview_limit", &self.preview_limit)
+            .field("ffmpeg_path", &self.ffmpeg_path)
+            .field("ffprobe_path", &self.ffprobe_path)
+            .finish()
+    }
+}
+
 /// Configuration for burned-in (hardcoded) video subtitle ROI OCR extraction and conversion to SRT.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct HardcodedOcrConfig {
     /// Input video container path.
     pub input_path: PathBuf,
@@ -94,6 +137,22 @@ pub struct HardcodedOcrConfig {
     pub ffmpeg_path: String,
     /// Path or executable name for `ffprobe`.
     pub ffprobe_path: String,
+}
+
+impl std::fmt::Debug for HardcodedOcrConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HardcodedOcrConfig")
+            .field("input_path", &self.input_path)
+            .field("output_path", &self.output_path)
+            .field("roi", &self.roi)
+            .field("sample_fps", &self.sample_fps)
+            .field("language", &self.language)
+            .field("tiers", &RedactedTiers(&self.tiers))
+            .field("preview_limit", &self.preview_limit)
+            .field("ffmpeg_path", &self.ffmpeg_path)
+            .field("ffprobe_path", &self.ffprobe_path)
+            .finish()
+    }
 }
 
 /// Summary returned after writing an OCR-converted `.srt` file.
@@ -284,6 +343,16 @@ pub fn build_backend_from_tiers(
     }
 }
 
+async fn build_backend_from_tiers_async(
+    tiers: &[Vec<TierEntry>],
+    diagnostics: Option<Arc<dyn Fn(TranslationDiagnostic) + Send + Sync>>,
+) -> Result<Arc<dyn OcrBackend>> {
+    let tiers = tiers.to_vec();
+    tokio::task::spawn_blocking(move || build_backend_from_tiers(&tiers, diagnostics))
+        .await
+        .context("OCR backend initialization task failed")?
+}
+
 fn format_srt_segments(segments: &[OcrSegment]) -> String {
     let mut out = String::with_capacity(segments.len() * 64);
     for (idx, seg) in segments.iter().enumerate() {
@@ -331,8 +400,8 @@ async fn recognize_extracted_cues(
     }
 
     let worker_count = concurrency.clamp(1, 16).min(total);
-    let queue_items: VecDeque<(usize, BitmapSubtitleCue)> =
-        cues.iter().cloned().enumerate().collect();
+    let timings: Vec<(u64, u64)> = cues.iter().map(|c| (c.start_ms, c.end_ms)).collect();
+    let queue_items: VecDeque<(usize, BitmapSubtitleCue)> = cues.into_iter().enumerate().collect();
     let queue = Arc::new(Mutex::new(queue_items));
     let results: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(vec![None; total]));
     let completed = Arc::new(AtomicUsize::new(0));
@@ -412,7 +481,7 @@ async fn recognize_extracted_cues(
 
     let ordered_texts = std::mem::take(&mut *results.lock().await);
     let mut segments = Vec::new();
-    for (cue, maybe_text) in cues.into_iter().zip(ordered_texts) {
+    for ((start_ms, end_ms), maybe_text) in timings.into_iter().zip(ordered_texts) {
         let text = maybe_text.unwrap_or_default();
         let trimmed = text.trim();
         if trimmed.is_empty() {
@@ -421,8 +490,8 @@ async fn recognize_extracted_cues(
         let id = u32::try_from(segments.len() + 1).context("Subtitle count overflow")?;
         segments.push(OcrSegment {
             id,
-            start_ms: cue.start_ms,
-            end_ms: cue.end_ms,
+            start_ms,
+            end_ms,
             text: trimmed.to_string(),
         });
     }
@@ -506,7 +575,7 @@ pub async fn ocr_bitmap_track_to_srt(
     callbacks: OcrCallbacks,
     cancel: &CancellationToken,
 ) -> Result<OcrOutcome> {
-    let backend = build_backend_from_tiers(&config.tiers, None)?;
+    let backend = build_backend_from_tiers_async(&config.tiers, None).await?;
     let concurrency = backend.recommended_concurrency();
     ocr_bitmap_track_with_backend_concurrency(config, backend, concurrency, callbacks, cancel).await
 }
@@ -561,7 +630,7 @@ pub async fn preview_ocr_bitmap_track(
     config: &OcrConfig,
     cancel: &CancellationToken,
 ) -> Result<String> {
-    let backend = build_backend_from_tiers(&config.tiers, None)?;
+    let backend = build_backend_from_tiers_async(&config.tiers, None).await?;
     let concurrency = backend.recommended_concurrency();
     preview_ocr_bitmap_track_with_backend(config, backend, concurrency, cancel).await
 }
@@ -617,7 +686,7 @@ pub async fn ocr_hardcoded_to_srt(
     callbacks: OcrCallbacks,
     cancel: &CancellationToken,
 ) -> Result<OcrOutcome> {
-    let backend = build_backend_from_tiers(&config.tiers, None)?;
+    let backend = build_backend_from_tiers_async(&config.tiers, None).await?;
     let concurrency = backend.recommended_concurrency();
     ocr_hardcoded_with_backend_concurrency(config, backend, concurrency, callbacks, cancel).await
 }
@@ -643,7 +712,7 @@ pub async fn preview_ocr_hardcoded(
     if cancel.is_cancelled() {
         bail!("OCR cancelled by user");
     }
-    let backend = build_backend_from_tiers(&config.tiers, None)?;
+    let backend = build_backend_from_tiers_async(&config.tiers, None).await?;
     let concurrency = backend.recommended_concurrency();
     let limit = Some(config.preview_limit.unwrap_or(DEFAULT_PREVIEW_LIMIT));
     let callbacks = OcrCallbacks::default();
@@ -1233,5 +1302,50 @@ mod tests {
             }],
         ];
         assert!(build_backend_from_tiers(&mixed, None).is_ok());
+    }
+
+    #[test]
+    fn ocr_configs_redact_api_keys_in_debug_output() {
+        let secret = "sk-ocr-super-secret-value";
+        let tier = vec![vec![TierEntry {
+            provider: "openai".to_string(),
+            model: "gpt-4o".to_string(),
+            api_key: Some(secret.to_string()),
+            api_url: None,
+            rpm: None,
+            max_requests: None,
+        }]];
+        let ocr_cfg = OcrConfig {
+            input_path: PathBuf::from("in.mkv"),
+            output_path: PathBuf::from("out.srt"),
+            track_index: 0,
+            language: None,
+            tiers: tier.clone(),
+            preview_limit: None,
+            ffmpeg_path: "ffmpeg".to_string(),
+            ffprobe_path: "ffprobe".to_string(),
+        };
+        let hc_cfg = HardcodedOcrConfig {
+            input_path: PathBuf::from("in.mkv"),
+            output_path: PathBuf::from("out.srt"),
+            roi: VideoRoi {
+                x: 0.1,
+                y: 0.7,
+                width: 0.8,
+                height: 0.2,
+            },
+            sample_fps: 2.0,
+            language: None,
+            tiers: tier,
+            preview_limit: None,
+            ffmpeg_path: "ffmpeg".to_string(),
+            ffprobe_path: "ffprobe".to_string(),
+        };
+        let ocr_dbg = format!("{ocr_cfg:?}");
+        let hc_dbg = format!("{hc_cfg:?}");
+        assert!(!ocr_dbg.contains(secret));
+        assert!(!hc_dbg.contains(secret));
+        assert!(ocr_dbg.contains("[REDACTED]"));
+        assert!(hc_dbg.contains("[REDACTED]"));
     }
 }

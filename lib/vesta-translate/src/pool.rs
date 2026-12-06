@@ -4,7 +4,7 @@ use crate::rate_limiter::RateLimitConfig;
 use crate::translator::{ApiType, DEFAULT_GOOGLE_MODEL, Translator, TranslatorConfig};
 use crate::{PoolEntry, TranslatorPool};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct TierEntry {
     pub provider: String,
 
@@ -17,6 +17,19 @@ pub struct TierEntry {
     pub rpm: Option<u32>,
 
     pub max_requests: Option<u32>,
+}
+
+impl std::fmt::Debug for TierEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TierEntry")
+            .field("provider", &self.provider)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("api_url", &self.api_url)
+            .field("rpm", &self.rpm)
+            .field("max_requests", &self.max_requests)
+            .finish()
+    }
 }
 
 pub fn provider_defaults(provider: &str) -> (ApiType, &'static str, u32, &'static str) {
@@ -72,11 +85,15 @@ pub fn provider_allows_missing_key(provider: &str) -> bool {
     matches!(provider.to_lowercase().as_str(), "local" | "custom")
 }
 
-fn build_pool_entry_with(
+fn prepare_entry_parts(
     entry: &TierEntry,
     tier_human: usize,
-    build_translator: impl FnOnce(TranslatorConfig) -> Result<Translator, reqwest::Error>,
-) -> Result<PoolEntry, reqwest::Error> {
+) -> (
+    TranslatorConfig,
+    Option<std::sync::Arc<crate::RateLimiter>>,
+    Option<u32>,
+    String,
+) {
     let (api_type, default_url, default_rpm, default_model) = provider_defaults(&entry.provider);
     let base_url = entry
         .api_url
@@ -89,21 +106,21 @@ fn build_pool_entry_with(
         entry.model.clone()
     };
     let api_key = entry.api_key.clone().filter(|k| !k.trim().is_empty());
-    let translator = build_translator(TranslatorConfig {
+    let config = TranslatorConfig {
         api_type,
         api_key,
         base_url,
         model: model.clone(),
-    })?;
+    };
     let rpm = entry.rpm.unwrap_or(default_rpm);
     let rate_limiter = (rpm > 0).then(|| RateLimitConfig::with_burst(rpm, 3).create_limiter());
 
-    Ok(PoolEntry {
-        translator,
+    (
+        config,
         rate_limiter,
-        max_requests: entry.max_requests.filter(|n| *n > 0),
-        label: format!("T{} · {} · {}", tier_human, entry.provider, model),
-    })
+        entry.max_requests,
+        format!("T{} · {} · {}", tier_human, entry.provider, model),
+    )
 }
 
 /// Fallible variant for callers that need to report HTTP client setup errors.
@@ -111,13 +128,24 @@ pub fn try_build_pool_entry(
     entry: &TierEntry,
     tier_human: usize,
 ) -> Result<PoolEntry, reqwest::Error> {
-    build_pool_entry_with(entry, tier_human, Translator::try_new)
+    let (config, rate_limiter, max_requests, label) = prepare_entry_parts(entry, tier_human);
+    Ok(PoolEntry {
+        translator: Translator::try_new(config)?,
+        rate_limiter,
+        max_requests,
+        label,
+    })
 }
 
 /// Compatibility wrapper that preserves the original infallible API.
 pub fn build_pool_entry(entry: &TierEntry, tier_human: usize) -> PoolEntry {
-    build_pool_entry_with(entry, tier_human, |config| Ok(Translator::new(config)))
-        .expect("legacy translator construction is infallible")
+    let (config, rate_limiter, max_requests, label) = prepare_entry_parts(entry, tier_human);
+    PoolEntry {
+        translator: Translator::new(config),
+        rate_limiter,
+        max_requests,
+        label,
+    }
 }
 
 pub fn build_pool(tiers: &[Vec<TierEntry>]) -> Result<TranslatorPool, String> {
@@ -256,5 +284,29 @@ mod tests {
             max_requests: None,
         }]];
         assert!(build_pool(&invalid_tiers).is_err());
+    }
+
+    #[test]
+    fn max_requests_zero_is_preserved_and_tier_entry_debug_redacts_api_key() {
+        let entry = TierEntry {
+            provider: "openai".into(),
+            model: "gpt-4o-mini".into(),
+            api_key: Some("secret-tier-key".into()),
+            api_url: None,
+            rpm: Some(10),
+            max_requests: Some(0),
+        };
+        let debug = format!("{entry:?}");
+        assert!(!debug.contains("secret-tier-key"));
+        assert!(debug.contains("[REDACTED]"));
+
+        let built = build_pool_entry(&entry, 1);
+        assert_eq!(built.max_requests, Some(0));
+
+        let try_built = try_build_pool_entry(&entry, 1).unwrap();
+        assert_eq!(try_built.max_requests, Some(0));
+
+        let pool = build_pool(&[vec![entry]]).unwrap();
+        assert_eq!(pool[0][0].max_requests, Some(0));
     }
 }

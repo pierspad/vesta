@@ -14,7 +14,7 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
         snapshot_settings,
         mut snapshot_groups,
         crop: effective_crop,
-        workers: batch_size,
+        semaphore,
     } = jobs;
     let needs_audio = config.generate_audio && media_source_arc.is_some();
     let needs_snapshots = config.generate_snapshots && video_source_arc.is_some();
@@ -28,14 +28,13 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
     let mut audio_count = 0usize;
     let mut snapshot_count = 0usize;
     let mut video_count = 0usize;
+    let mut panicked_tasks = 0usize;
 
     let total_media_ops = active_lines.len()
         * (needs_audio as usize + needs_snapshots as usize + needs_video as usize);
     let mut completed_ops = 0usize;
 
     if total_media_ops > 0 {
-        let semaphore = Arc::new(tokio::sync::Semaphore::new(batch_size));
-
         let hw_video_semaphore = video_encoder
             .is_hardware()
             .then(|| Arc::new(tokio::sync::Semaphore::new(3)));
@@ -47,8 +46,7 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
             let start_ms = line.subs1.start_ms;
             let end_ms = line.subs1.end_ms;
 
-            if needs_audio {
-                let source = media_source_arc.clone().unwrap();
+            if needs_audio && let Some(source) = media_source_arc.clone() {
                 let output_path = media_dir.join(media_filename(
                     MediaKind::Audio(config.audio_format),
                     &deck_sanitized,
@@ -71,7 +69,13 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
                 let task_cancel = cancel.clone();
 
                 tasks.spawn(async move {
-                    let _permit = permit.acquire_owned().await.expect("semaphore open");
+                    let Ok(_permit) = permit.acquire_owned().await else {
+                        return vec![(
+                            "audio",
+                            Err(anyhow::anyhow!("Audio semaphore closed")),
+                            seq_num,
+                        )];
+                    };
                     let result = extract_audio_clip(
                         &source,
                         &output_path,
@@ -94,15 +98,11 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
 
             if let Some(requests) = snapshot_groups.remove(&seq_num) {
                 let settings = snapshot_settings.clone();
-                let permit = semaphore.clone();
-                tasks.spawn(async move {
-                    let _permit = permit.acquire_owned().await.expect("semaphore open");
-                    settings.extract(requests).await
-                });
+                let sem = semaphore.clone();
+                tasks.spawn(async move { settings.extract(requests, sem).await });
             }
 
-            if needs_video {
-                let source = video_source_arc.clone().unwrap();
+            if needs_video && let Some(source) = video_source_arc.clone() {
                 let output_path = media_dir.join(media_filename(
                     MediaKind::Video(video_clip_extension(&video_codec)),
                     &deck_sanitized,
@@ -131,7 +131,13 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
 
                 let hw_permit_source = hw_video_semaphore.clone();
                 tasks.spawn(async move {
-                    let _permit = permit.acquire_owned().await.expect("semaphore open");
+                    let Ok(_permit) = permit.acquire_owned().await else {
+                        return vec![(
+                            "video",
+                            Err(anyhow::anyhow!("Video semaphore closed")),
+                            seq_num,
+                        )];
+                    };
                     let _hw_permit = match hw_video_semaphore_acquire(hw_permit_source).await {
                         Ok(p) => p,
                         Err(_) => {
@@ -223,8 +229,24 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
                 }));
             }
 
-            let Ok(results) = joined else {
-                continue;
+            let results = match joined {
+                Ok(results) => results,
+                Err(join_err) => {
+                    if !join_err.is_cancelled() {
+                        panicked_tasks += 1;
+                        eprintln!("Media worker task panicked: {join_err}");
+                        emit(
+                            progress,
+                            "media",
+                            &format!("Media worker task panicked: {join_err}"),
+                            completed_ops,
+                            total_media_ops,
+                            15.0 + (completed_ops as f64 / total_media_ops.max(1) as f64) * 75.0,
+                            HashMap::from([("error".to_string(), join_err.to_string())]),
+                        );
+                    }
+                    continue;
+                }
             };
             for (kind, result, seq_num) in results {
                 completed_ops += 1;
@@ -318,6 +340,11 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
     if failed_media > 0 {
         return Err(format!(
             "Failed to generate {failed_media} media file(s); no deck was exported."
+        ));
+    }
+    if panicked_tasks > 0 {
+        return Err(format!(
+            "{panicked_tasks} media worker task(s) panicked; no deck was exported."
         ));
     }
 
@@ -428,7 +455,7 @@ printf clip > "$out"
                 crop: 0,
                 // Independent of host CPU count: exercise four workers and three
                 // hardware sessions with real, failing child processes.
-                workers: 4,
+                semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
             }),
         )
         .await

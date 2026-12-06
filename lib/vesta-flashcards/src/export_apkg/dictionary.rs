@@ -12,7 +12,7 @@ pub(super) fn lookup_script(language: Option<&str>) -> String {
     } else {
         "und"
     };
-    let language_json = serde_json::to_string(language).unwrap();
+    let language_json = serde_json::to_string(language).unwrap_or_else(|_| "\"und\"".to_string());
     format!(
         "<script>\n{}\n</script>",
         include_str!("dictionary.js").replace("__VESTA_LANGUAGE__", &language_json)

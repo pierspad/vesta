@@ -1,3 +1,11 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+//! Headless engine to load Anki decks (TSV / APKG), enrich card notes via LLM
+//! prompts, and save updated annotations back to disk.
+
 use serde::{Deserialize, Serialize};
 use vesta_translate::{Translator, TranslatorConfig, provider_defaults};
 
@@ -86,12 +94,39 @@ fn resolve_llm_config(config: RefineLlmConfig) -> Result<TranslatorConfig, Strin
 pub fn interpolate_prompt(template: &str, card: &RefineCard) -> String {
     let expression = strip_html(&card.expression);
     let meaning = strip_html(&card.meaning);
-    template
-        .replace("{{expression}}", &expression)
-        .replace("{{front}}", &expression)
-        .replace("{{meaning}}", &meaning)
-        .replace("{{back}}", &meaning)
-        .replace("{{notes}}", &card.notes)
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+
+    // Single-pass scan so card fields containing `{{...}}` are never re-expanded.
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after_open = &rest[start + 2..];
+        let Some(end) = after_open.find("}}") else {
+            out.push_str("{{");
+            rest = after_open;
+            continue;
+        };
+        let key = &after_open[..end];
+        if key.contains("{{") {
+            out.push_str("{{");
+            rest = after_open;
+            continue;
+        }
+        match key {
+            "expression" | "front" => out.push_str(&expression),
+            "meaning" | "back" => out.push_str(&meaning),
+            "notes" => out.push_str(&card.notes),
+            _ => {
+                out.push_str("{{");
+                out.push_str(key);
+                out.push_str("}}");
+            }
+        }
+        rest = &after_open[end + 2..];
+    }
+
+    out.push_str(rest);
+    out
 }
 
 pub fn strip_html(text: &str) -> std::borrow::Cow<'_, str> {
@@ -99,15 +134,22 @@ pub fn strip_html(text: &str) -> std::borrow::Cow<'_, str> {
         return std::borrow::Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
-    let mut in_tag = false;
-    for ch in text.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            c if !in_tag => out.push(c),
-            _ => {}
+    let mut rest = text;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        let starts_like_tag = after_open
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'/');
+        if starts_like_tag && let Some(close) = after_open.find('>') {
+            rest = &after_open[close + 1..];
+        } else {
+            out.push('<');
+            rest = after_open;
         }
     }
+    out.push_str(rest);
     std::borrow::Cow::Owned(out)
 }
 
@@ -183,5 +225,35 @@ mod config_tests {
                 "Provider {provider} should fail without API key or when unsupported"
             );
         }
+    }
+
+    #[test]
+    fn interpolate_prompt_does_not_reexpand_nested_placeholders() {
+        let card = RefineCard {
+            id: "1".into(),
+            expression: "literal {{meaning}} and {{notes}}".into(),
+            meaning: "secret {{notes}}".into(),
+            notes: "note {{expression}}".into(),
+        };
+        let rendered = interpolate_prompt(
+            "E={{expression}}|F={{front}}|M={{meaning}}|B={{back}}|N={{notes}}|U={{unknown}}",
+            &card,
+        );
+        assert_eq!(
+            rendered,
+            "E=literal {{meaning}} and {{notes}}|F=literal {{meaning}} and {{notes}}|M=secret {{notes}}|B=secret {{notes}}|N=note {{expression}}|U={{unknown}}"
+        );
+
+        let partial = interpolate_prompt("{{prefix {{expression}}", &card);
+        assert_eq!(partial, "{{prefix literal {{meaning}} and {{notes}}");
+    }
+
+    #[test]
+    fn strip_html_preserves_math_and_unclosed_angle_brackets() {
+        assert_eq!(strip_html("2 < 3"), "2 < 3");
+        assert_eq!(strip_html("2 < 3 and 5 > 4"), "2 < 3 and 5 > 4");
+        assert_eq!(strip_html("x <10 and <b>bold</b>"), "x <10 and bold");
+        assert_eq!(strip_html("a <unclosed tag"), "a <unclosed tag");
+        assert_eq!(strip_html("<div>hello</div>"), "hello");
     }
 }

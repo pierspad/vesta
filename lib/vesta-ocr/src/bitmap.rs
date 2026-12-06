@@ -16,6 +16,17 @@ const MAX_PGS_OBJECT_PIXELS: usize = 4096 * 4096;
 const MAX_VALID_PACKET_DURATION_MS: u64 = 60_000;
 const PACKET_GROUP_WINDOW_MS: u64 = 20;
 
+/// Prefixes relative paths starting with `-` or containing `:` so FFmpeg/FFprobe never
+/// interprets a filename as an option flag or protocol prefix.
+pub(crate) fn safe_media_input_arg(path: &Path) -> std::path::PathBuf {
+    let raw = path.to_string_lossy();
+    if path.is_relative() && (raw.starts_with('-') || raw.contains(':')) {
+        Path::new(".").join(path)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 /// Single decoded bitmap subtitle cue rendered as an in-memory PNG.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BitmapSubtitleCue {
@@ -924,8 +935,9 @@ async fn extract_pgs_from_container(
     let sup_path = temp_dir.path().join("track.sup");
 
     let mut cmd = tokio::process::Command::new(ffmpeg);
-    cmd.args(["-nostdin", "-v", "error", "-i"])
-        .arg(input)
+    cmd.stdin(Stdio::null())
+        .args(["-nostdin", "-v", "error", "-i"])
+        .arg(safe_media_input_arg(input))
         .args([
             "-map",
             &format!("0:{stream_index}"),
@@ -949,7 +961,9 @@ async fn extract_pgs_from_container(
     let bytes = tokio::fs::read(&sup_path)
         .await
         .context("Failed to read extracted PGS stream")?;
-    parse_pgs_sup(&bytes, limit)
+    tokio::task::spawn_blocking(move || parse_pgs_sup(&bytes, limit))
+        .await
+        .context("PGS subtitle parse task failed")?
 }
 
 async fn extract_rendered_bitmap_cues(
@@ -962,6 +976,7 @@ async fn extract_rendered_bitmap_cues(
 ) -> Result<Vec<BitmapSubtitleCue>> {
     let mut probe_cmd = tokio::process::Command::new(ffprobe);
     probe_cmd
+        .stdin(Stdio::null())
         .args([
             "-v",
             "error",
@@ -974,8 +989,9 @@ async fn extract_rendered_bitmap_cues(
             "format=start_time:stream=width,height:packet=pts_time,duration_time,size",
             "-of",
             "json",
+            "-i",
         ])
-        .arg(input);
+        .arg(safe_media_input_arg(input));
 
     let probe_output = run_cancellable_output(
         probe_cmd,
@@ -1057,6 +1073,7 @@ async fn extract_rendered_bitmap_cues(
 
                 let mut render_cmd = tokio::process::Command::new(&ffmpeg);
                 render_cmd
+                    .stdin(Stdio::null())
                     .args([
                         "-nostdin",
                         "-v",
@@ -1065,7 +1082,7 @@ async fn extract_rendered_bitmap_cues(
                         &format!("{seek_sec:.6}"),
                         "-i",
                     ])
-                    .arg(&input_path)
+                    .arg(safe_media_input_arg(&input_path))
                     .args([
                         "-f",
                         "lavfi",

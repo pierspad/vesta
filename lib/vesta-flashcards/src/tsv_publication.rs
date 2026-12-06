@@ -12,6 +12,53 @@ fn lock_path(tsv: &Path) -> PathBuf {
     ))
 }
 
+fn resolve_path_best_effort(path: &Path) -> Result<PathBuf, String> {
+    if let Ok(canon) = fs::canonicalize(path) {
+        return Ok(canon);
+    }
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|error| format!("Cannot resolve current directory: {error}"))?
+            .join(path)
+    };
+    let mut normalized = PathBuf::new();
+    for component in abs.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    let mut suffix = Vec::new();
+    let mut cursor = normalized.as_path();
+    while let Some(name) = cursor.file_name() {
+        if let Ok(canon) = fs::canonicalize(cursor) {
+            let mut out = canon;
+            for part in suffix.into_iter().rev() {
+                out.push(part);
+            }
+            return Ok(out);
+        }
+        suffix.push(name.to_os_string());
+        let Some(parent) = cursor.parent() else {
+            break;
+        };
+        cursor = parent;
+    }
+    if let Ok(canon) = fs::canonicalize(cursor) {
+        let mut out = canon;
+        for part in suffix.into_iter().rev() {
+            out.push(part);
+        }
+        return Ok(out);
+    }
+    Ok(normalized)
+}
+
 pub(crate) fn publish(
     workspace: tempfile::TempDir,
     media_destination: &Path,
@@ -44,18 +91,34 @@ pub(crate) fn publish(
     };
     let backup = workspace.path().join("previous.media");
     // A TSV symlink into the media tree would change meaning during the swap
-    // and could overwrite one of the newly generated media files.
-    if had_previous
-        && fs::symlink_metadata(tsv_destination)
-            .is_ok_and(|metadata| metadata.file_type().is_symlink())
-    {
-        let media_root = fs::canonicalize(media_destination)
-            .map_err(|error| format!("Cannot resolve media destination: {error}"))?;
-        let tsv_target = fs::canonicalize(tsv_destination)
-            .map_err(|error| format!("Cannot resolve TSV destination: {error}"))?;
-        if tsv_target.starts_with(media_root) {
-            return Err("TSV destination must not point inside its media directory".into());
+    // and could overwrite one of the newly generated media files. Check
+    // unconditionally even when no previous media directory exists yet.
+    match fs::symlink_metadata(tsv_destination) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            let media_root = resolve_path_best_effort(media_destination)?;
+            let tsv_target = match fs::canonicalize(tsv_destination) {
+                Ok(canon) => canon,
+                Err(_) => {
+                    let link_target = fs::read_link(tsv_destination)
+                        .map_err(|error| format!("Cannot resolve TSV destination: {error}"))?;
+                    let resolved = if link_target.is_absolute() {
+                        link_target
+                    } else {
+                        tsv_destination
+                            .parent()
+                            .unwrap_or_else(|| Path::new("."))
+                            .join(link_target)
+                    };
+                    resolve_path_best_effort(&resolved)?
+                }
+            };
+            if tsv_target.starts_with(&media_root) {
+                return Err("TSV destination must not point inside its media directory".into());
+            }
         }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Cannot inspect TSV destination: {error}")),
     }
     if had_previous {
         fs::rename(media_destination, &backup)
@@ -209,6 +272,18 @@ mod tests {
         std::os::unix::fs::symlink(media.join("new.mp3"), &tsv).unwrap();
         assert!(publish(staged(dir.path()), &media, &tsv, b"new tsv").is_err());
         assert_eq!(fs::read(media.join("new.mp3")).unwrap(), b"old audio");
+        assert!(fs::symlink_metadata(tsv).unwrap().file_type().is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tsv_symlink_into_absent_media_is_rejected_without_previous_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("Deck.media");
+        let tsv = dir.path().join("Deck.tsv");
+        std::os::unix::fs::symlink(media.join("new.mp3"), &tsv).unwrap();
+        assert!(publish(staged(dir.path()), &media, &tsv, b"new tsv").is_err());
+        assert!(!media.exists());
         assert!(fs::symlink_metadata(tsv).unwrap().file_type().is_symlink());
     }
 }

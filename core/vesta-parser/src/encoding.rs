@@ -15,26 +15,42 @@
 //! The output is always a clean UTF-8 `String` without a leading BOM.
 
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::{Encoding, UTF_16BE, UTF_16LE};
 
+const MAX_SUBTITLE_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const CHARDET_SAMPLE_BYTES: usize = 256 * 1024;
+
 /// Reads a text file (typically a subtitle file) with automatic encoding detection.
 /// Unmappable bytes in legacy encodings are replaced with `U+FFFD`.
 pub fn read_text_auto<P: AsRef<Path>>(path: P) -> Result<String> {
-    let path = path.as_ref();
-    let bytes =
-        fs::read(path).with_context(|| format!("Failed to read file {}", path.display()))?;
+    read_text_auto_with_limit(path.as_ref(), MAX_SUBTITLE_FILE_BYTES)
+}
+
+fn read_text_auto_with_limit(path: &Path, max_bytes: u64) -> Result<String> {
+    let file =
+        fs::File::open(path).with_context(|| format!("Failed to read file {}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("Failed to read file {}", path.display()))?;
+    anyhow::ensure!(
+        bytes.len() as u64 <= max_bytes,
+        "Subtitle file {} exceeds max allowed size ({max_bytes} bytes)",
+        path.display()
+    );
     Ok(decode_auto(&bytes))
 }
 
 /// Decodes a byte buffer into a UTF-8 `String` using automatic encoding detection.
 pub fn decode_auto(bytes: &[u8]) -> String {
-    // 1. Explicit BOM: decode() strips the BOM automatically.
-    if Encoding::for_bom(bytes).is_some() {
-        let (text, _, _) = encoding_rs::UTF_8.decode(bytes);
+    // 1. Explicit BOM: decode using the encoding indicated by the BOM.
+    if let Some((enc, bom_len)) = Encoding::for_bom(bytes) {
+        let (text, _) = enc.decode_without_bom_handling(&bytes[bom_len..]);
         return text.into_owned();
     }
 
@@ -53,7 +69,8 @@ pub fn decode_auto(bytes: &[u8]) -> String {
     // 4. Legacy code page: statistical detection. ISO-2022-JP is allowed for local
     // files, and UTF-8 detection is disabled because step 3 already ruled it out.
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
-    detector.feed(bytes, true);
+    let sample = &bytes[..bytes.len().min(CHARDET_SAMPLE_BYTES)];
+    detector.feed(sample, true);
     let encoding = detector.guess(None, Utf8Detection::Deny);
     let (text, _, _) = encoding.decode(bytes);
     text.into_owned()
@@ -158,7 +175,7 @@ mod tests {
 
     #[test]
     fn windows_1252_accents_survive() {
-        // "però" in Windows-1252: 'ò' = 0xF2 (UTF-8 invalido → path chardetng).
+        // "però" in Windows-1252: 'ò' = 0xF2 (invalid UTF-8 -> chardetng path).
         let text = "1\n00:00:01,000 --> 00:00:02,000\nPer\u{f2} s\u{ec}, andr\u{e0} l\u{e0}. \
                     Citt\u{e0} unit\u{e0} variet\u{e0} met\u{e0} qualit\u{e0} verit\u{e0}.\n";
         let (bytes, _, _) = encoding_rs::WINDOWS_1252.encode(text);
@@ -167,10 +184,22 @@ mod tests {
 
     #[test]
     fn gbk_chinese_survives() {
-        // Il caso segnalato dall'utente: sottotitoli cinesi in GBK.
+        // User-reported case: Chinese subtitles encoded in GBK.
         let text = "1\n00:00:01,000 --> 00:00:02,000\n\u{4f60}\u{597d}\u{ff0c}\u{4e16}\u{754c}\
                     \u{3002}\u{8fd9}\u{662f}\u{4e00}\u{4e2a}\u{5b57}\u{5e55}\u{6587}\u{4ef6}\u{3002}\n";
         let (bytes, _, _) = encoding_rs::GBK.encode(text);
         assert_eq!(decode_auto(&bytes), text);
+    }
+
+    #[test]
+    fn read_text_auto_rejects_files_exceeding_size_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("oversize.srt");
+        fs::write(&path, vec![b'a'; 64]).unwrap();
+        let err = read_text_auto_with_limit(&path, 32).unwrap_err();
+        assert!(
+            err.to_string().contains("exceeds max allowed size"),
+            "{err}"
+        );
     }
 }

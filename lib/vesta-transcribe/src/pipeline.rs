@@ -9,7 +9,7 @@ use crate::audio::{convert_to_wav, read_wav_to_f32, segment_to_wav_chunks};
 use crate::cloud::{CloudConfig, transcribe_chunk, try_default_client};
 use crate::transcribe::{TranscribeOptions, TranscribedSegment, transcribe_full};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct TranscriptionConfig {
     pub input_path: String,
     pub output_path: String,
@@ -49,6 +49,28 @@ pub struct TranscriptionConfig {
 
 fn default_true() -> bool {
     true
+}
+
+impl std::fmt::Debug for TranscriptionConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TranscriptionConfig")
+            .field("input_path", &self.input_path)
+            .field("output_path", &self.output_path)
+            .field("model", &self.model)
+            .field("language", &self.language)
+            .field("translate_to_english", &self.translate_to_english)
+            .field("word_timestamps", &self.word_timestamps)
+            .field("max_segment_length", &self.max_segment_length)
+            .field("provider", &self.provider)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("api_url", &self.api_url)
+            .field("quality", &self.quality)
+            .field("vad", &self.vad)
+            .field("vad_model_id", &self.vad_model_id)
+            .field("vad_custom_path", &self.vad_custom_path)
+            .field("use_gpu", &self.use_gpu)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,11 +144,11 @@ pub fn postprocess_segments(raw: Vec<RawSegment>, max_segment_len: u32) -> Vec<R
         }
 
         let duration_ms = seg.end_ms - seg.start_ms;
+        let char_count = text.chars().count();
         let should_merge =
-            !merged.is_empty() && (duration_ms < 1000 && text.len() < 10 || text.len() < 3);
+            !merged.is_empty() && (duration_ms < 1000 && char_count < 10 || char_count < 3);
 
-        if should_merge {
-            let last = merged.last_mut().unwrap();
+        if should_merge && let Some(last) = merged.last_mut() {
             last.end_ms = seg.end_ms;
             last.text = format!("{} {}", last.text, text);
         } else {
@@ -140,14 +162,14 @@ pub fn postprocess_segments(raw: Vec<RawSegment>, max_segment_len: u32) -> Vec<R
 
     let mut result: Vec<RawSegment> = Vec::new();
     for seg in merged {
-        if seg.text.len() <= max_chars {
+        if seg.text.chars().count() <= max_chars {
             result.push(seg);
             continue;
         }
 
         let total_duration = seg.end_ms - seg.start_ms;
         let text = &seg.text;
-        let total_chars = text.len();
+        let total_bytes = text.len();
 
         let mut splits: Vec<usize> = Vec::new();
         let mut last_split = 0;
@@ -168,15 +190,16 @@ pub fn postprocess_segments(raw: Vec<RawSegment>, max_segment_len: u32) -> Vec<R
         }
 
         let mut prev_pos = 0;
-        for (idx, split_pos) in splits.iter().enumerate() {
-            let sub_text = text[prev_pos..*split_pos].trim().to_string();
+        let mut last_end = seg.start_ms;
+        for split_pos in splits {
+            let sub_text = text[prev_pos..split_pos].trim().to_string();
             if sub_text.is_empty() {
-                prev_pos = *split_pos;
+                prev_pos = split_pos;
                 continue;
             }
 
-            let ratio_start = prev_pos as f64 / total_chars as f64;
-            let ratio_end = *split_pos as f64 / total_chars as f64;
+            let ratio_start = prev_pos as f64 / total_bytes as f64;
+            let ratio_end = split_pos as f64 / total_bytes as f64;
             let sub_start = seg.start_ms + (ratio_start * total_duration as f64) as i64;
             let sub_end = seg.start_ms + (ratio_end * total_duration as f64) as i64;
 
@@ -185,17 +208,18 @@ pub fn postprocess_segments(raw: Vec<RawSegment>, max_segment_len: u32) -> Vec<R
                 end_ms: sub_end,
                 text: sub_text,
             });
-            prev_pos = *split_pos;
+            prev_pos = split_pos;
+            last_end = sub_end;
+        }
 
-            if idx == splits.len() - 1 && prev_pos < total_chars {
-                let remainder = text[prev_pos..].trim().to_string();
-                if !remainder.is_empty() {
-                    result.push(RawSegment {
-                        start_ms: sub_end,
-                        end_ms: seg.end_ms,
-                        text: remainder,
-                    });
-                }
+        if prev_pos < total_bytes {
+            let remainder = text[prev_pos..].trim().to_string();
+            if !remainder.is_empty() {
+                result.push(RawSegment {
+                    start_ms: last_end,
+                    end_ms: seg.end_ms,
+                    text: remainder,
+                });
             }
         }
     }
@@ -392,6 +416,21 @@ pub fn run_local(
 
 const CLOUD_CHUNK_SECONDS: i64 = 480;
 
+fn wav_duration_ms(wav_bytes: &[u8]) -> Result<i64> {
+    let reader =
+        hound::WavReader::new(std::io::Cursor::new(wav_bytes)).context("Invalid WAV chunk")?;
+    let spec = reader.spec();
+    anyhow::ensure!(spec.sample_rate > 0, "WAV chunk has zero sample rate");
+    Ok(((f64::from(reader.duration()) * 1000.0) / f64::from(spec.sample_rate)).round() as i64)
+}
+
+fn advance_chunk_offset_ms(running_offset_ms: &mut i64, wav_bytes: &[u8]) -> Result<i64> {
+    let chunk_duration_ms = wav_duration_ms(wav_bytes)?;
+    let offset_ms = *running_offset_ms;
+    *running_offset_ms += chunk_duration_ms;
+    Ok(offset_ms)
+}
+
 async fn read_chunk_cancellable<F>(
     chunk_number: usize,
     cancel_token: &CancellationToken,
@@ -459,6 +498,7 @@ pub async fn run_cloud(
 
     let total = chunks.len();
     let mut all: Vec<TranscribedSegment> = Vec::new();
+    let mut running_offset_ms = 0i64;
 
     for (idx, chunk_path) in chunks.iter().enumerate() {
         if cancel_token.is_cancelled() {
@@ -479,7 +519,8 @@ pub async fn run_cloud(
 
         let bytes =
             read_chunk_cancellable(idx + 1, cancel_token, tokio::fs::read(chunk_path)).await?;
-        let offset_ms = idx as i64 * CLOUD_CHUNK_SECONDS * 1000;
+        let offset_ms = advance_chunk_offset_ms(&mut running_offset_ms, &bytes)
+            .with_context(|| format!("Failed to inspect WAV duration for chunk {}", idx + 1))?;
 
         let segs = tokio::select! {
             biased;
@@ -797,5 +838,116 @@ mod publication_tests {
             std::fs::read_to_string(output).unwrap(),
             "1\n00:00:01,250 --> 00:00:02,500\n日本語\n\n"
         );
+    }
+
+    #[test]
+    fn postprocess_segments_uses_char_counts_and_retains_trailing_remainder() {
+        // 15 CJK chars = 45 UTF-8 bytes: must NOT split when max_segment_len = 20 chars.
+        let cjk = "今天天气真不错我们一起去散步吧";
+        assert_eq!(cjk.chars().count(), 15);
+        assert_eq!(cjk.len(), 45);
+        let cjk_out = postprocess_segments(
+            vec![RawSegment {
+                start_ms: 0,
+                end_ms: 3000,
+                text: cjk.into(),
+            }],
+            20,
+        );
+        assert_eq!(cjk_out.len(), 1);
+        assert_eq!(cjk_out[0].text, cjk);
+
+        // Short 2-char CJK segment (6 bytes) must merge under char_count < 3.
+        let merged = postprocess_segments(
+            vec![
+                RawSegment {
+                    start_ms: 0,
+                    end_ms: 1000,
+                    text: "第一个句子".into(),
+                },
+                RawSegment {
+                    start_ms: 1000,
+                    end_ms: 2500,
+                    text: "好的".into(),
+                },
+            ],
+            80,
+        );
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].text, "第一个句子 好的");
+
+        // Trailing remainder after sentence punctuation must be emitted.
+        let split = postprocess_segments(
+            vec![RawSegment {
+                start_ms: 0,
+                end_ms: 6000,
+                text: "First sentence is definitely long enough. Trailing tail without period"
+                    .into(),
+            }],
+            30,
+        );
+        assert_eq!(split.len(), 2);
+        assert_eq!(split[0].text, "First sentence is definitely long enough.");
+        assert_eq!(split[1].text, "Trailing tail without period");
+        assert_eq!(split[1].end_ms, 6000);
+    }
+
+    #[test]
+    fn cloud_chunk_offset_accumulates_actual_wav_durations() {
+        let make_wav = |samples: usize| -> Vec<u8> {
+            let mut cursor = std::io::Cursor::new(Vec::new());
+            let mut writer = hound::WavWriter::new(
+                &mut cursor,
+                hound::WavSpec {
+                    channels: 1,
+                    sample_rate: 16_000,
+                    bits_per_sample: 16,
+                    sample_format: hound::SampleFormat::Int,
+                },
+            )
+            .unwrap();
+            for _ in 0..samples {
+                writer.write_sample(0i16).unwrap();
+            }
+            writer.finalize().unwrap();
+            cursor.into_inner()
+        };
+
+        let chunk_a = make_wav(24_000); // 1500 ms
+        let chunk_b = make_wav(36_000); // 2250 ms
+        let mut running_offset_ms = 0;
+        assert_eq!(
+            advance_chunk_offset_ms(&mut running_offset_ms, &chunk_a).unwrap(),
+            0
+        );
+        assert_eq!(
+            advance_chunk_offset_ms(&mut running_offset_ms, &chunk_b).unwrap(),
+            1500
+        );
+        assert_eq!(running_offset_ms, 3750);
+    }
+
+    #[test]
+    fn transcription_config_debug_redacts_api_key() {
+        let cfg = TranscriptionConfig {
+            input_path: "in.mp4".into(),
+            output_path: "out.srt".into(),
+            model: "whisper-1".into(),
+            language: "en".into(),
+            translate_to_english: false,
+            word_timestamps: false,
+            max_segment_length: 80,
+            provider: Some("openai".into()),
+            api_key: Some("super-secret-token".into()),
+            api_url: None,
+            quality: false,
+            vad: false,
+            vad_model_id: None,
+            vad_custom_path: None,
+            use_gpu: false,
+        };
+        let debug = format!("{cfg:?}");
+        assert!(!debug.contains("super-secret-token"));
+        assert!(debug.contains("[REDACTED]"));
     }
 }
