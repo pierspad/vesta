@@ -112,10 +112,90 @@ class TestDocContracts(unittest.TestCase):
 
     def test_subcommand_specific_cli_flag_resolution(self) -> None:
         _, ctx = cdc.build_current_manifest()
-        refine_sub = ctx["cli"]["crates"]["vesta-refine-cli"]["subcommand_flags"]
+        refine = ctx["cli"]["crates"]["vesta-refine-cli"]
+        self.assertEqual(refine["subcommands"], ["ankiconnect", "edit", "enrich", "inspect"])
+        refine_sub = refine["subcommand_flags"]
         self.assertIn("--input", refine_sub["inspect"])
         self.assertNotIn("--allow-partial", refine_sub["inspect"])
         self.assertIn("--allow-partial", refine_sub["enrich"])
+
+    def test_enum_command_strips_attributes_and_comments(self) -> None:
+        enum_body = r'''
+    /// Doc comment starting with CapitalizedWord
+    /* Block comment with BogusVariant { foo: u8 },
+       Nested /* InnerBogus */ */
+    #[command(long_about = r#"First line
+
+The JSON config must contain...
+[{"provider":"openai"}]
+Supported conversions..."#)]
+    Enrich {
+        /// Input path (comment with FakeVariant).
+        #[arg(short, long)]
+        input: PathBuf,
+        #[arg(long)]
+        allow_partial: bool,
+    },
+    #[command(after_help = "Example:\n  ShouldNotMatch")]
+    Preview(PreviewArgs),
+    Models, // trailing comment with AnotherFake
+'''
+        struct_blocks = {
+            "PreviewArgs": "\n    #[arg(long)]\n    json: bool,\n",
+        }
+        subcommands, subcommand_flags = cdc._parse_command_enum_variants(
+            enum_body, struct_blocks, {}
+        )
+        self.assertEqual(subcommands, ["enrich", "preview", "models"])
+        self.assertEqual(subcommand_flags["enrich"], ["--allow-partial", "--input"])
+        self.assertEqual(subcommand_flags["preview"], ["--json"])
+        self.assertEqual(subcommand_flags["models"], [])
+
+    def test_multiline_shell_continuation_flag_checking(self) -> None:
+        all_flags = {"--input", "--output", "--allow-partial", "--help", "--version"}
+        sub_flags = {
+            "inspect": {"--input", "--query", "--help", "--version"},
+            "enrich": {"--input", "--output", "--allow-partial", "--help", "--version"},
+        }
+
+        valid_doc = """```sh
+vesta-cli refine enrich \\
+  --input deck.apkg \\
+  --output deck.out.apkg \\
+  --allow-partial
+```
+See [docs](README.md#batch---manifest) for details.
+"""
+        self.assertEqual(
+            cdc._verify_cli_flags_in_text(
+                "docs/CLI.md", valid_doc, "vesta-refine", "refine", all_flags, sub_flags
+            ),
+            [],
+        )
+
+        bad_flag_doc = """```sh
+vesta-cli refine enrich \\
+  --input deck.apkg \\
+  --bogus-wrapped-flag
+```
+"""
+        bad_errs = cdc._verify_cli_flags_in_text(
+            "docs/CLI.md", bad_flag_doc, "vesta-refine", "refine", all_flags, sub_flags
+        )
+        self.assertEqual(len(bad_errs), 1)
+        self.assertIn("--bogus-wrapped-flag", bad_errs[0])
+
+        wrong_sub_doc = """```sh
+vesta-cli refine inspect \\
+  --input deck.apkg \\
+  --allow-partial
+```
+"""
+        sub_errs = cdc._verify_cli_flags_in_text(
+            "docs/PLUGINS.md", wrong_sub_doc, "vesta-refine", "refine", all_flags, sub_flags
+        )
+        self.assertEqual(len(sub_errs), 1)
+        self.assertIn("--allow-partial", sub_errs[0])
 
     def test_plugin_sdk_cli_scaffold_validate_and_smoke(self) -> None:
         import subprocess

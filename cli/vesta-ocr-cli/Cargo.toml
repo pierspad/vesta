@@ -3,10 +3,11 @@ name = "vesta-ocr-cli"
 version = "1.3.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "Headless command-line front-end for the vesta-ocr pipeline (bitmap subtitle track extraction and OCR to SRT)."
-authors = ["Pierpaolo Spadafora <pierpaolospadafora@proton.me>"]
-license = "GPL-3.0-only"
-repository = "https://github.com/pierspad/vesta"
+description = "Headless command-line front-end for the vesta-ocr pipeline (bitmap subtitle track and burned-in video OCR to SRT)."
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 readme = "README.md"
 
 [[bin]]
@@ -19,9 +20,12 @@ vesta-translate = { workspace = true }
 vesta-parser = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true }
-tokio-util = "0.7"
+tokio-util.workspace = true
 anyhow = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[lints]
+workspace = true

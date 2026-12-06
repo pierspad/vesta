@@ -249,6 +249,167 @@ def _extract_flags_from_block(
     return sorted(set(arg_fields))
 
 
+def _strip_enum_top_attrs_and_comments(enum_body: str) -> str:
+    """Strip Rust comments everywhere and outer/inner `#[...]` attributes at brace depth 0.
+
+    Attributes inside inline struct variants (brace depth >= 1) are preserved so
+    `_extract_flags_from_block` can still extract `#[arg(...)]` flags from them.
+    """
+    out: List[str] = []
+    n = len(enum_body)
+    i = 0
+    brace_depth = 0
+
+    def skip_line_comment(pos: int) -> int:
+        nl = enum_body.find("\n", pos)
+        return n if nl == -1 else nl
+
+    def skip_block_comment(pos: int) -> int:
+        depth = 1
+        pos += 2
+        while pos < n and depth > 0:
+            if enum_body.startswith("/*", pos):
+                depth += 1
+                pos += 2
+            elif enum_body.startswith("*/", pos):
+                depth -= 1
+                pos += 2
+            else:
+                if enum_body[pos] == "\n":
+                    out.append("\n")
+                pos += 1
+        return pos
+
+    def skip_string(pos: int, copy: bool) -> int:
+        if copy:
+            out.append(enum_body[pos])
+        pos += 1
+        while pos < n:
+            ch = enum_body[pos]
+            if copy:
+                out.append(ch)
+            if ch == "\\" and pos + 1 < n:
+                if copy:
+                    out.append(enum_body[pos + 1])
+                pos += 2
+                continue
+            pos += 1
+            if ch == '"':
+                break
+        return pos
+
+    def match_raw_string_start(pos: int) -> Tuple[int, int] | None:
+        if enum_body[pos] != "r":
+            return None
+        if pos > 0 and (enum_body[pos - 1].isalnum() or enum_body[pos - 1] == "_"):
+            return None
+        j = pos + 1
+        hashes = 0
+        while j < n and enum_body[j] == "#":
+            hashes += 1
+            j += 1
+        if j < n and enum_body[j] == '"':
+            return j + 1, hashes
+        return None
+
+    def skip_raw_string(pos: int, copy: bool) -> int | None:
+        matched = match_raw_string_start(pos)
+        if matched is None:
+            return None
+        body_start, hashes = matched
+        end_delim = '"' + ("#" * hashes)
+        end_pos = enum_body.find(end_delim, body_start)
+        next_pos = n if end_pos == -1 else end_pos + len(end_delim)
+        if copy:
+            out.append(enum_body[pos:next_pos])
+        elif end_pos != -1:
+            out.extend("\n" for _ in range(enum_body[pos:next_pos].count("\n")))
+        return next_pos
+
+    while i < n:
+        if enum_body.startswith("//", i):
+            i = skip_line_comment(i)
+            continue
+        if enum_body.startswith("/*", i):
+            i = skip_block_comment(i)
+            continue
+
+        if brace_depth == 0 and (enum_body.startswith("#[", i) or enum_body.startswith("#![", i)):
+            i += 2 if enum_body[i + 1] == "[" else 3
+            bracket_depth = 1
+            while i < n and bracket_depth > 0:
+                if enum_body.startswith("//", i):
+                    i = skip_line_comment(i)
+                    if i < n and enum_body[i] == "\n":
+                        out.append("\n")
+                        i += 1
+                elif enum_body.startswith("/*", i):
+                    i = skip_block_comment(i)
+                elif enum_body[i] == '"':
+                    i = skip_string(i, copy=False)
+                else:
+                    raw_end = skip_raw_string(i, copy=False)
+                    if raw_end is not None:
+                        i = raw_end
+                        continue
+                    ch = enum_body[i]
+                    if ch == "[":
+                        bracket_depth += 1
+                    elif ch == "]":
+                        bracket_depth -= 1
+                    elif ch == "\n":
+                        out.append("\n")
+                    i += 1
+            continue
+
+        if enum_body[i] == '"':
+            i = skip_string(i, copy=True)
+            continue
+        raw_end = skip_raw_string(i, copy=True)
+        if raw_end is not None:
+            i = raw_end
+            continue
+
+        ch = enum_body[i]
+        if ch == "{":
+            brace_depth += 1
+        elif ch == "}" and brace_depth > 0:
+            brace_depth -= 1
+        out.append(ch)
+        i += 1
+
+    return "".join(out)
+
+
+def _parse_command_enum_variants(
+    enum_body: str,
+    struct_blocks: Dict[str, str],
+    enum_blocks: Dict[str, str],
+) -> Tuple[List[str], Dict[str, List[str]]]:
+    cleaned_body = _strip_enum_top_attrs_and_comments(enum_body)
+    subcommands: List[str] = []
+    subcommand_flags: Dict[str, List[str]] = {}
+    # Match variants: Variant(StructName), Variant { ... }, or unit Variant
+    for vm in re.finditer(
+        r"^\s*([A-Z][a-zA-Z0-9_]*)\s*(?:\(\s*([A-Z][a-zA-Z0-9_]*)\s*\)|\{(.*?)\})?\s*,?",
+        cleaned_body,
+        re.MULTILINE | re.DOTALL,
+    ):
+        vname = vm.group(1).lower()
+        subcommands.append(vname)
+        if vm.group(2) and vm.group(2) in struct_blocks:
+            subcommand_flags[vname] = _extract_flags_from_block(
+                struct_blocks[vm.group(2)], struct_blocks, enum_blocks
+            )
+        elif vm.group(3):
+            subcommand_flags[vname] = _extract_flags_from_block(
+                vm.group(3), struct_blocks, enum_blocks
+            )
+        else:
+            subcommand_flags[vname] = []
+    return subcommands, subcommand_flags
+
+
 def extract_cli_contracts() -> Dict[str, Any]:
     cli_crates = [
         "vesta-cli",
@@ -280,21 +441,9 @@ def extract_cli_contracts() -> Dict[str, Any]:
             subcommands = []
             cmd_enum = re.search(r"enum\s+Command\s*\{(.*?)\n\}", content, re.DOTALL)
             if cmd_enum:
-                enum_body = cmd_enum.group(1)
-                # Match variants: Variant(StructName), Variant { ... }, or unit Variant
-                for vm in re.finditer(
-                    r"^\s*([A-Z][a-zA-Z0-9_]*)\s*(?:\(\s*([A-Z][a-zA-Z0-9_]*)\s*\)|\{(.*?)\})?\s*,?",
-                    enum_body,
-                    re.MULTILINE | re.DOTALL,
-                ):
-                    vname = vm.group(1).lower()
-                    subcommands.append(vname)
-                    if vm.group(2) and vm.group(2) in struct_blocks:
-                        subcommand_flags[vname] = _extract_flags_from_block(struct_blocks[vm.group(2)], struct_blocks, enum_blocks)
-                    elif vm.group(3):
-                        subcommand_flags[vname] = _extract_flags_from_block(vm.group(3), struct_blocks, enum_blocks)
-                    else:
-                        subcommand_flags[vname] = []
+                subcommands, subcommand_flags = _parse_command_enum_variants(
+                    cmd_enum.group(1), struct_blocks, enum_blocks
+                )
 
             flags = _extract_flags_from_block(content, struct_blocks, enum_blocks)
 
@@ -389,29 +538,6 @@ def extract_plugin_contracts() -> Dict[str, Any]:
             re.findall(r"pub\s+([a-zA-Z0-9_]+)\s*:", manifest_match.group(1))
         )
 
-    first_party_plugins: Dict[str, Any] = {}
-    plugins_dir = ROOT / "plugins"
-    if plugins_dir.exists():
-        for pmanifest_path in sorted(plugins_dir.glob("*/vesta-plugin.json")):
-            pdir = pmanifest_path.parent
-            pdata = json.loads(pmanifest_path.read_text(encoding="utf-8"))
-            screens = [
-                s.get("id")
-                for s in pdata.get("contributes", {}).get("screens", [])
-                if isinstance(s, dict) and s.get("id")
-            ]
-            settings = [
-                s.get("key")
-                for s in pdata.get("contributes", {}).get("settings", [])
-                if isinstance(s, dict) and s.get("key")
-            ]
-            first_party_plugins[pdir.name] = {
-                "id": pdata.get("id"),
-                "screens": screens,
-                "settings": settings,
-                "hash": sha256_json(pdata),
-            }
-
     return {
         "widget_types": widget_types,
         "py_valid_widget_types": py_valid_widget_types,
@@ -419,7 +545,6 @@ def extract_plugin_contracts() -> Dict[str, Any]:
         "python_builder_types": py_builder_types,
         "python_plugin_methods": sorted(py_plugin_methods),
         "manifest_fields": manifest_fields,
-        "first_party_plugins": first_party_plugins,
         "hash": sha256_json(
             {
                 "widget_types": widget_types,
@@ -428,7 +553,6 @@ def extract_plugin_contracts() -> Dict[str, Any]:
                 "python_builder_types": py_builder_types,
                 "python_plugin_methods": sorted(py_plugin_methods),
                 "manifest_fields": manifest_fields,
-                "first_party_plugins": first_party_plugins,
             }
         ),
         "docs": ["docs/PLUGINS.md", "docs/plugin-sdk/vesta_plugin.py"],
@@ -621,15 +745,13 @@ def verify_cross_contracts(
             f"[Plugin Python SDK] `VALID_WIDGET_TYPES` in vesta_plugin.py contains unknown type `{extra_wtype}` not in pluginClient.ts"
         )
 
-    # 6d. Verify CLI flags referenced in docs/CLI.md and docs/modules/*.md actually exist (per-subcommand aware)
+    # 6d. Verify CLI flags referenced in docs/CLI.md, docs/PLUGINS.md, and docs/modules/*.md actually exist (per-subcommand aware)
+    extra_cli_docs = [ROOT / "docs" / "CLI.md", ROOT / "docs" / "PLUGINS.md"]
     for crate, info in cli["crates"].items():
         op_name = crate.removesuffix("-cli")
         if not op_name.startswith("vesta-") or crate == "vesta-cli":
             continue
         short_op = op_name.removeprefix("vesta-")
-        mod_doc = ROOT / "docs" / "modules" / f"{op_name}.md"
-        if not mod_doc.exists():
-            continue
         all_flags = set(f for f in info["flags"] if f.startswith("--")) | {
             "--help",
             "--version",
@@ -638,35 +760,79 @@ def verify_cross_contracts(
             sub: set(f for f in flist if f.startswith("--")) | {"--help", "--version"}
             for sub, flist in info.get("subcommand_flags", {}).items()
         }
-        mod_text = mod_doc.read_text(encoding="utf-8")
-        for line in mod_text.splitlines():
-            bin_name = f"vesta-{short_op}"
-            if (
-                bin_name in line
-                or op_name in line
-                or f"vesta-cli {short_op}" in line
-                or f"vesta {short_op}" in line
-            ):
-                check_part = (
-                    line.split(" -- ", 1)[1]
-                    if ("cargo " in line and " -- " in line)
-                    else ("" if "cargo " in line else line)
+        doc_candidates = [ROOT / "docs" / "modules" / f"{op_name}.md", *extra_cli_docs]
+        for doc_path in doc_candidates:
+            if not doc_path.exists():
+                continue
+            errors.extend(
+                _verify_cli_flags_in_text(
+                    doc_path.relative_to(ROOT).as_posix(),
+                    doc_path.read_text(encoding="utf-8"),
+                    op_name,
+                    short_op,
+                    all_flags,
+                    sub_flags,
                 )
-                if not check_part:
-                    continue
-                # Determine if a specific subcommand is invoked on this line
-                active_flag_set = all_flags
-                for sub_name, sflags in sub_flags.items():
-                    if re.search(rf"\b(?:{re.escape(bin_name)}|{re.escape(op_name)}|{re.escape(short_op)})\s+{re.escape(sub_name)}\b", check_part):
-                        active_flag_set = sflags
-                        break
-                for flag_match in re.finditer(r"(--[a-z0-9-]+)", check_part):
-                    used_flag = flag_match.group(1)
-                    if used_flag not in active_flag_set:
-                        errors.append(
-                            f"[Module CLI Example] {mod_doc.relative_to(ROOT)} uses unknown flag `{used_flag}` for `{op_name}` (valid: {sorted(active_flag_set)})"
-                        )
+            )
 
+    return errors
+
+
+def _join_shell_continuations(text: str) -> List[str]:
+    """Join lines ending with a shell `\\` continuation marker into single logical lines."""
+    joined: List[str] = []
+    buf = ""
+    for line in text.splitlines():
+        buf = f"{buf} {line.lstrip()}" if buf else line
+        if buf.rstrip().endswith("\\"):
+            buf = buf.rstrip()[:-1].rstrip()
+        else:
+            joined.append(buf)
+            buf = ""
+    if buf:
+        joined.append(buf)
+    return joined
+
+
+def _verify_cli_flags_in_text(
+    doc_rel: str,
+    text: str,
+    op_name: str,
+    short_op: str,
+    all_flags: Set[str],
+    sub_flags: Dict[str, Set[str]],
+) -> List[str]:
+    errors: List[str] = []
+    bin_name = f"vesta-{short_op}"
+    for line in _join_shell_continuations(text):
+        if (
+            bin_name in line
+            or op_name in line
+            or f"vesta-cli {short_op}" in line
+            or f"vesta {short_op}" in line
+        ):
+            check_part = (
+                line.split(" -- ", 1)[1]
+                if ("cargo " in line and " -- " in line)
+                else ("" if "cargo " in line else line)
+            )
+            if not check_part:
+                continue
+            # Determine if a specific subcommand is invoked on this line
+            active_flag_set = all_flags
+            for sub_name, sflags in sub_flags.items():
+                if re.search(
+                    rf"\b(?:{re.escape(bin_name)}|{re.escape(op_name)}|{re.escape(short_op)})\s+{re.escape(sub_name)}\b",
+                    check_part,
+                ):
+                    active_flag_set = sflags
+                    break
+            for flag_match in re.finditer(r"(?<![a-zA-Z0-9-])(--[a-z0-9-]+)", check_part):
+                used_flag = flag_match.group(1)
+                if used_flag not in active_flag_set:
+                    errors.append(
+                        f"[Module CLI Example] {doc_rel} uses unknown flag `{used_flag}` for `{op_name}` (valid: {sorted(active_flag_set)})"
+                    )
     return errors
 
 
@@ -833,7 +999,6 @@ def build_current_manifest() -> Tuple[Dict[str, Any], Dict[str, Any]]:
                 "python_builder_types": plugins["python_builder_types"],
                 "python_plugin_methods": plugins["python_plugin_methods"],
                 "manifest_fields": plugins["manifest_fields"],
-                "first_party_plugins": plugins["first_party_plugins"],
                 "docs": plugins["docs"],
             },
             "rust_libraries": {

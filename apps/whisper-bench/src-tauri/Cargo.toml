@@ -41,3 +41,6 @@ default = []
 # the same CI matrix that used to produce whole separate app bundles) that
 # get downloaded on demand when matching hardware is detected.
 vulkan = ["vesta-transcribe/vulkan"]
+
+[lints]
+workspace = true

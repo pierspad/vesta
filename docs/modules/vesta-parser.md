@@ -47,6 +47,7 @@ Vesta crate dependencies.
 ## Who uses it
 
 Direct consumers are `vesta-extract`, `vesta-translate`, `vesta-sync`,
-`vesta-flashcards`, and the GUI adapter. Other feature crates may consume
-subtitle data through those libraries without depending on `vesta-parser`
-directly.
+`vesta-transcribe`, `vesta-ocr`, `vesta-flashcards`, the CLI/MCP crates
+(`vesta-extract-cli`, `vesta-sync-cli`, `vesta-translate-cli`, `vesta-ocr-cli`,
+`vesta-mcp`), and the GUI adapter. Other feature crates may consume subtitle
+data through those libraries without depending on `vesta-parser` directly.

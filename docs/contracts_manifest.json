@@ -100,7 +100,7 @@
       ]
     },
     "cli_adapters": {
-      "hash": "c559de6f2709951b",
+      "hash": "c16899575e94787c",
       "crates": {
         "vesta-autosync-cli": {
           "hash": "54f011496e43a927",
@@ -457,16 +457,12 @@
           ]
         },
         "vesta-refine-cli": {
-          "hash": "1b623a44aa24abc4",
+          "hash": "e1b0cee0bd0f9468",
           "subcommands": [
             "ankiconnect",
-            "each",
             "edit",
             "enrich",
-            "for",
-            "inspect",
-            "supported",
-            "the"
+            "inspect"
           ],
           "subcommand_flags": {
             "inspect": [
@@ -481,10 +477,6 @@
               "--notes",
               "--output"
             ],
-            "the": [],
-            "each": [],
-            "for": [],
-            "supported": [],
             "enrich": [
               "--allow-partial",
               "--config",
@@ -604,7 +596,7 @@
       }
     },
     "plugin_sdk": {
-      "hash": "1a3952e97caca09a",
+      "hash": "394da17a42d45b16",
       "widget_types": [
         "button",
         "card",
@@ -758,7 +750,6 @@
         "tab",
         "version"
       ],
-      "first_party_plugins": {},
       "docs": [
         "docs/PLUGINS.md",
         "docs/plugin-sdk/vesta_plugin.py"

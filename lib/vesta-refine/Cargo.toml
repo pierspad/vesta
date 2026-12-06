@@ -3,10 +3,11 @@ name = "vesta-refine"
 version = "1.3.0"
 edition.workspace = true
 rust-version.workspace = true
-authors = ["Pierpaolo Spadafora <pierpaolospadafora@proton.me>"]
+authors.workspace = true
 description = "Headless engine to load Anki decks (TSV / APKG), enrich card notes via LLM prompts and save them back — the refinement step of the Vesta pipeline."
-license = "GPL-3.0-only"
-repository = "https://github.com/pierspad/vesta"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 keywords = ["anki", "flashcards", "apkg", "llm", "srt"]
 categories = ["multimedia"]
 
@@ -20,6 +21,9 @@ vesta-translate = { workspace = true }
 serde = { workspace = true }
 serde_json.workspace = true
 tokio = { workspace = true }
-tokio-util = "0.7"
-rusqlite = { version = "0.41", features = ["bundled"] }
+tokio-util.workspace = true
+rusqlite.workspace = true
 tempfile.workspace = true
+
+[lints]
+workspace = true

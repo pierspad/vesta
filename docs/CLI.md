@@ -74,7 +74,7 @@ vesta-cli ocr models
 vesta-cli ocr download paddleocr-v4-mobile-multi
 vesta-cli ocr run --input episode.mkv --track 2 --output episode.en.srt --provider local --model llava
 vesta-cli ocr run --input episode.mp4 --roi 0.08,0.74,0.84,0.20 --fps 2.5 --output episode.hardcoded.srt --provider paddle
-vesta-cli ocr run --input episode.mkv --track 2 --output episode.en.srt --provider google --model gemini-2.5-flash --api-key "$GEMINI_API_KEY" --json
+vesta-cli ocr run --input episode.mkv --track 2 --output episode.en.srt --provider google --model gemini-3.8-flash --api-key "$GEMINI_API_KEY" --json
 ```
 
 - `run` extracts either an embedded bitmap subtitle track (`hdmv_pgs_subtitle`, `dvd_subtitle`, `dvb_subtitle`, `xsub`) by its `--track` stream index from `extract --list-tracks`, or burned-in subtitles from a normalized video region via `--roi X,Y,W,H` (`0.0..=1.0`, sampled at `--fps`, default `2.5`). `--track` and `--roi` are mutually exclusive.

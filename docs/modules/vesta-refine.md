@@ -1,6 +1,6 @@
 # vesta-refine — LLM enrichment of Anki decks
 
-`lib/vesta-refine` is the engine behind Vesta's Revision/Refine tab: load an
+`lib/vesta-refine` is the engine behind Vesta's Annotate tab: load an
 Anki deck (TSV or `.apkg`), send each card through an LLM prompt to enrich its
 *Notes* field (word explanations, etymology, grammar hints…), and save the
 deck back without losing media or scheduling data.

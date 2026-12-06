@@ -27,7 +27,7 @@ cargo build --release -p vesta-ocr-cli
 ./target/release/vesta-ocr download paddleocr-v4-mobile-multi
 ./target/release/vesta-ocr run --input movie.mkv --track 2 --output movie.en.srt --provider local --model llava
 ./target/release/vesta-ocr run --input movie.mp4 --roi 0.08,0.74,0.84,0.20 --fps 2.5 --output movie.hardcoded.srt --provider paddle
-./target/release/vesta-ocr run --input movie.mkv --track 2 --output movie.en.srt --provider google --model gemini-2.5-flash --api-key "$GEMINI_API_KEY"
+./target/release/vesta-ocr run --input movie.mkv --track 2 --output movie.en.srt --provider google --model gemini-3.8-flash --api-key "$GEMINI_API_KEY"
 ```
 
 See the [CLI guide](../../cli/vesta-ocr-cli/README.md) and

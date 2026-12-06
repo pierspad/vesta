@@ -16,7 +16,7 @@ as a standalone binary or as a Rust dependency — without dragging in the GUI.
 | [vesta-download](vesta-download.md) | Cancellable atomic font/model downloads | `core/vesta-download` | — | HTTP endpoint |
 | [vesta-apkg](vesta-apkg.md) | Anki package (`.apkg`) archive generator & reader | `core/vesta-apkg` | — | — |
 | [vesta-extract](vesta-extract.md) | Convert parsed subtitle data; discover/extract embedded text tracks | `lib/vesta-extract` | `vesta-extract` | FFmpeg/ffprobe for embedded tracks |
-| [vesta-ocr](vesta-ocr.md) | Extract and OCR bitmap subtitle tracks (PGS, VobSub, DVB, XSUB) | `lib/vesta-ocr` | `vesta-ocr` | FFmpeg/ffprobe + Vision LLM / model endpoint |
+| [vesta-ocr](vesta-ocr.md) | Extract and OCR bitmap tracks (PGS, VobSub, DVB, XSUB) or hardcoded video ROIs | `lib/vesta-ocr` | `vesta-ocr` | FFmpeg/ffprobe + PaddleOCR v4 ONNX or Vision LLM |
 | [vesta-translate](vesta-translate.md) | LLM subtitle translation with tiered failover | `lib/vesta-translate` | `vesta-translate` | HTTP APIs or local endpoint |
 | [vesta-sync](vesta-sync.md) | Anchor-based subtitle re-timing engine | `lib/vesta-sync` | `vesta-sync` | — |
 | [vesta-autosync](vesta-autosync.md) | Automatic alignment via Whisper/VAD anchors | `lib/vesta-autosync` | `vesta-autosync` | FFmpeg + Whisper model |
@@ -30,7 +30,7 @@ for process boundaries, data flow, and acceleration policy.
 
 ## Unified command
 
-Run `vesta --help` with the desktop installation, or build `cargo build --release -p vesta-cli` for a terminal-only executable without Tauri. Both dispatch the eight operations to the same CLI implementations; for example, `vesta-cli flashcards generate --help`. Run `vesta` without arguments to open the desktop interface. On Windows, use the standalone `vesta-cli.exe` for terminal output.
+Run `vesta --help` with the desktop installation, or build `cargo build --release -p vesta-cli` for a terminal-only executable without Tauri. Both dispatch the nine operations (eight processing workflows plus `mcp`) to the same CLI implementations; for example, `vesta-cli flashcards generate --help`. Run `vesta` without arguments to open the desktop interface. On Windows, use the standalone `vesta-cli.exe` for terminal output.
 
 See the [command-line guide](../CLI.md) for the unified and standalone command interfaces.
 

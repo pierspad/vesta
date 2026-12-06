@@ -1,3 +1,9 @@
+//! # vesta-sync CLI
+//!
+//! Headless command-line front-end for [`vesta_sync::SyncEngine`]: retimes SRT
+//! subtitle files using manual `SUBTITLE_ID:CORRECTED_MS` anchor points and
+//! piecewise-linear interpolation.
+
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use std::{collections::HashSet, path::PathBuf};

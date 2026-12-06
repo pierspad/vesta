@@ -41,7 +41,7 @@ model file. The policy does not affect cloud providers.
   sometimes more accurate on difficult audio.
 - `vad` — native whisper.cpp Silero VAD: transcribes only detected speech,
   skipping silence/music and reducing hallucinations. Requires the VAD model
-  (`vesta-transcribe download vad`, or Settings → Whisper in the GUI).
+  (`vesta-transcribe download vad`, or **Settings → STT** in the GUI).
 - `use_gpu` — offload inference to the backend compiled into the binary.
   `vesta_transcribe::gpu_supported()` and `gpu_backend_name()` report build
   capability; whisper.cpp falls back to CPU when no usable device exists.
@@ -133,7 +133,7 @@ runtime flag defaults to GPU enabled; CPU is the safe fallback.
 
 ## Cloud timing and verification
 
-The GUI selects a single cloud engine (no translation-tier failover). OpenAI
+The GUI supports tiered failover across local Whisper and cloud speech-to-text endpoints (`TranscribeTier`), whereas the `vesta-transcribe` CLI and `pipeline::transcribe_to_srt` run a single selected provider/model per call. OpenAI
 Whisper supports segment timestamps; GPT-4o transcription is JSON-only here and
 uses whole-WAV-chunk timing. Use a timestamp-capable engine for precise subtitles.
 Loopback provider tests run with `cargo test -p vesta-transcribe`; account-dependent

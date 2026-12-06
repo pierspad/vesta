@@ -1,3 +1,10 @@
+//! # vesta CLI
+//!
+//! Unified headless command-line entry point for Vesta workflows. Dispatches
+//! subcommands (`flashcards`, `translate`, `transcribe`, `sync`, `autosync`,
+//! `refine`, `extract`, `ocr`, and `mcp`) to the same implementations used by
+//! the standalone `vesta-*` binaries.
+
 use std::ffi::OsString;
 use std::process::ExitCode;
 
@@ -24,7 +31,7 @@ fn command() -> Command {
 
 /// Dispatch arguments to the existing command implementations without requiring
 /// their standalone executables to be installed. `args` follows `args_os()` and
-/// therefore includes argv[0].
+/// therefore includes `argv[0]`.
 pub fn run_from(args: Vec<OsString>) -> ExitCode {
     let mut args = args.into_iter();
     let _program = args.next().unwrap_or_else(|| OsString::from("vesta"));

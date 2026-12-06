@@ -25,10 +25,12 @@ From the repository root:
 
 ```sh
 cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --workspace --exclude vesta --exclude whisper-bench
+python3 build-scripts/quality_check.py
 ```
 
-See [docs/QUALITY.md](docs/QUALITY.md) for desktop checks and release validation.
+Install the local Git hooks once with `bash build-scripts/install-hooks.sh`. See [docs/QUALITY.md](docs/QUALITY.md) for desktop checks and release validation.
 
 ## Media and performance changes
 
@@ -41,6 +43,7 @@ must describe differences in encoding and media counts. See
 
 ## Translations
 
-Update the English catalog and all supported locales when changing interface
+Update the English catalog and all 15 supported locales when changing interface
 copy. Preserve interpolation tokens and run `npm run check:i18n` in
-`apps/vesta-gui/`. Product names and formats can remain untranslated.
+`apps/vesta-gui/` (or `bash build-scripts/check-i18n.sh` from the repository
+root). Product names and formats can remain untranslated.

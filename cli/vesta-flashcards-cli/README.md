@@ -59,7 +59,7 @@ vesta-flashcards merge Ep01.apkg Ep02.apkg --output Detour.series.apkg
 | `--pad-audio-start` / `--pad-audio-end` | Pad audio clip start/end in ms (negative values trim). |
 | `--pad-video-start` / `--pad-video-end` | Pad video clip start/end in ms (negative values trim). |
 | `--video-hw-accel` | Hardware acceleration mode for H.264 clips (`auto` or `off`). |
-| `--audio-gain` | Audio gain adjustment in dB (`-20` to `+20`). |
+| `--audio-gain` | Audio gain adjustment in dB (signed integer, default `0`; applies FFmpeg `volume` + `alimiter`; GUI clamps to `-12`..`+12` dB). |
 | `--normalize-audio` | Normalize audio loudness via EBU R128 (`loudnorm`). |
 | `--no-optimize` | Disable automatic clip preparation and nearby snapshot batching. |
 | `--no-audio` / `--no-snapshots` / `--no-video` | Skip a media type. |

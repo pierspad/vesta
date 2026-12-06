@@ -3,10 +3,11 @@ name = "vesta-autosync"
 version = "1.3.0"
 edition.workspace = true
 rust-version.workspace = true
-authors = ["Pierpaolo Spadafora <pierpaolospadafora@proton.me>"]
-description = "Automatic subtitle-to-audio alignment: samples audio segments, transcribes them with Whisper and suggests anchor points by fuzzy-matching against subtitle text."
-license = "GPL-3.0-only"
-repository = "https://github.com/pierspad/vesta"
+authors.workspace = true
+description = "Automatic subtitle-to-audio alignment: samples audio segments, transcribes them with Whisper or a cloud endpoint, and extracts consensus anchor points."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 keywords = ["srt", "subtitles", "synchronization", "whisper", "alignment"]
 categories = ["multimedia"]
 
@@ -27,5 +28,8 @@ whisper-rs = { workspace = true }
 anyhow.workspace = true
 serde = { workspace = true }
 tokio = { workspace = true }
-tokio-util = "0.7"
+tokio-util.workspace = true
 tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -57,7 +57,7 @@ filename_pattern = "{input_name}.{language}.srt"
 [[tiers]]
 [[tiers.entries]]
 provider = "google"
-model = "gemini-2.5-flash"
+model = "gemini-3.8-flash"
 api_key = "${GOOGLE_API_KEY}"
 rpm = 15
 

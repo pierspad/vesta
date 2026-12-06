@@ -289,7 +289,7 @@ impl SrtParser {
 
     /// Normalizes subtitle numbering by filling missing ID gaps with `"[...]"` placeholders.
     ///
-    /// If the gap between the actual cue count and `max_id` exceeds [`Self::MAX_NORMALIZE_GAP`]
+    /// If the gap between the actual cue count and `max_id` exceeds `Self::MAX_NORMALIZE_GAP`
     /// or if ID `0` is present (since normalized IDs are 1-based), the map is left unchanged.
     pub fn normalize_subtitles(subtitles: &mut HashMap<u32, Subtitle>) {
         let mut existing_ids: Vec<u32> = subtitles.keys().copied().collect();

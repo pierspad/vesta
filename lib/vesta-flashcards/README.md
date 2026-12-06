@@ -27,7 +27,8 @@ semaphore (no batch barriers), so the slowest clip never stalls the rest.
 | `generate(config, tools, cancel, &progress)` | Full run: pipeline + media + export. |
 | `preview(&config)` | Parse/match/filter only; returns every line (no media). |
 | `build_matched_lines(&config)` | The shared deterministic pipeline (used by both of the above). |
-| `load_sub_file_info(path)` | Summarise a subtitle file (count, format, actors, duration). |
+| `export_dueling_subtitles(config, options)` / `format_dueling_subtitles(lines, title, options)` | Export matched bilingual subtitles as `.ass` or `.srt`. |
+| `load_sub_file_info(path)` / `parse_subtitle_file(path)` | Parse SRT/ASS/VTT files or summarise count, format, actors, and duration. |
 | `list_audio_tracks(path, ffprobe)` | Probe a media file's audio streams. |
 | `check_ffmpeg(cmd)` | Verify an ffmpeg executable is runnable. |
 | `merge_apkg(paths, output)` | Combine multiple fresh Vesta `.apkg` exports into one deck. |

@@ -92,7 +92,7 @@ async fn main() -> Result<(), String> {
 
 (Check `lib/vesta-flashcards/src/types.rs` for the authoritative
 `FlashcardConfig` fields — it implements `Default` — and
-`cli/vesta-flashcards-cli/src/main.rs` for a complete mapping.)
+`cli/vesta-flashcards-cli/src/lib.rs` for a complete mapping.)
 
 ## Vendoring & Standalone Integration
 

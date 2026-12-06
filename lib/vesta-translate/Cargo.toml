@@ -3,10 +3,11 @@ name = "vesta-translate"
 version = "1.3.0"
 edition.workspace = true
 rust-version.workspace = true
-authors = ["Pierpaolo Spadafora <pierpaolospadafora@proton.me>"]
-description = "Library for translating SRT subtitle files using LLM APIs (Gemini, OpenAI, local)"
-license = "GPL-3.0-only"
-repository = "https://github.com/pierspad/vesta"
+authors.workspace = true
+description = "Parallel, rate-limited SRT subtitle translation and repair engine supporting tiered LLM provider pools, checkpoint resumption, and cooperative cancellation."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 keywords = ["srt", "subtitles", "translation", "llm", "ai"]
 categories = ["multimedia", "localization"]
 
@@ -20,7 +21,7 @@ serde_json.workspace = true
 futures.workspace = true
 httpdate = "1"
 governor = "0.10"
-tokio-util = "0.7"
+tokio-util.workspace = true
 
 [lib]
 name = "vesta_translate"
@@ -28,3 +29,6 @@ path = "src/lib.rs"
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 # Using Vesta Rust libraries downstream
 
-Vesta's parser, extraction, translation, synchronization, transcription, autosync, flashcard, AnkiConnect, and APKG crates can be consumed independently of the desktop application. The integration smoke project under `build-scripts/library-smoke` is deliberately outside Cargo's workspace when the check runs: it creates a temporary Cargo project and points its dependencies at the library directories by absolute path.
+Vesta's parser, download, APKG, extraction, OCR, translation, synchronization, autosync, flashcard, refinement, transcription, and AnkiConnect crates can be consumed independently of the desktop application. The integration smoke project under `build-scripts/library-smoke` is deliberately outside Cargo's workspace when the check runs: it creates a temporary Cargo project and points its dependencies at the library directories by absolute path.
 
 Run the downstream compile and API smoke check from any working directory:
 

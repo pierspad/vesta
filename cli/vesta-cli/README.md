@@ -4,7 +4,7 @@ One headless entry point for Vesta's eight processing workflows plus the local s
 It calls their Rust implementations directly, does not depend on Tauri, and is bundled inside official desktop installers alongside `vesta`.
 
 ```sh
-cargo install --path cli/vesta-cli
+cargo install --locked --path cli/vesta-cli
 vesta-cli --help
 vesta-cli flashcards generate --help
 vesta-cli mcp --help

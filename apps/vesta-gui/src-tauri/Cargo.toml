@@ -5,37 +5,39 @@ edition.workspace = true
 rust-version.workspace = true
 default-run = "vesta"
 description = "Video Extraction, Sync & Translation for Anki"
-authors = ["Pierpaolo Spadafora <pierpaolospadafora@proton.me>"]
+authors.workspace = true
 license = "GPL-3.0-only"
+repository.workspace = true
+homepage.workspace = true
 
 [lib]
 name = "vesta_lib"
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.7", features = [] }
+tauri-build.workspace = true
 
 [dependencies]
 vesta-cli.workspace = true
-tauri = { version = "2.12", features = [] }
+tauri.workspace = true
 tauri-plugin-fs = "=2.7.1"
 tauri-plugin-clipboard-manager = "=2.5.0"
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 tokio = { workspace = true }
-tokio-util = "0.7"
+tokio-util.workspace = true
 urlencoding = "2"
-tempfile = "3"
-dirs = "6"
-ffmpeg-sidecar = { version = "2.7.0", features = ["download_ffmpeg"] }
+tempfile.workspace = true
+dirs.workspace = true
+ffmpeg-sidecar.workspace = true
 sysinfo = "0.39"
 reqwest = { workspace = true }
-sha2 = "0.11"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+sha2.workspace = true
+chrono.workspace = true
 flate2 = "1.1"
 tar = "0.4"
-zip = "9"
+zip.workspace = true
 
 # Dipendenze dal workspace
 vesta-parser = { workspace = true }
@@ -67,10 +69,13 @@ tauri-plugin-dialog = "=2.8.3"
 vesta-transcribe = { workspace = true }
 
 [dev-dependencies]
-tokio = { version = "1.52", features = ["full"] }
+tokio.workspace = true
 
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 # GPU offload (Vulkan) for local Whisper transcription.
 vulkan = ["vesta-transcribe/vulkan", "vesta-autosync/vulkan"]
+
+[lints]
+workspace = true

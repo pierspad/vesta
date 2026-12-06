@@ -30,7 +30,7 @@ Deck generation, subtitle editing, local Whisper transcription, and PaddleOCR ru
 2. Open **Flashcards**, load your video or audio, and add your study-language subtitles (plus native subtitles if available).
 3. Filter and preview the cards, then export an `.apkg` to import into Anki.
 
-Anki card word lookup (clicking a target word opens English Wiktionary) is enabled by default under **Settings → Anki**; custom note template rules are documented in the [setup guide](docs/SETUP_TESTING.md#check-anki-word-lookup-in-custom-templates).
+Anki card word lookup (clicking a target word opens English Wiktionary) is enabled by default under **Settings → Anki Templates**; custom note template rules are documented in the [setup guide](docs/SETUP_TESTING.md#check-anki-word-lookup-in-custom-templates).
 
 ## The workflow
 
@@ -86,7 +86,7 @@ Individual standalone commands (`cargo install --path cli/<crate>`) expose the s
 
 CLI subcommands use their own flags and config files rather than desktop Settings; see the [CLI guide](docs/CLI.md) and [`vesta-cli`](cli/vesta-cli/README.md).
 
-For MCP clients, run `vesta-cli mcp` (or standalone `vesta-mcp`) as a local stdio server with 24 tools for subtitle inspection, embedded track listing/extraction, video frame previews, dueling subtitles, card/batch previews & exports, APKG merging, deck inspection/editing, manual/automatic sync, AnkiConnect integration, local Whisper/VAD/OCR model management, cancellable flashcard/refine/translation/transcription/OCR jobs, and installed plugins, or copy the ready-to-paste client snippet from **Settings → Overview**; see [MCP setup and schemas](docs/MCP.md).
+For MCP clients, run `vesta-cli mcp` (or standalone `vesta-mcp`) as a local stdio server with 24 tools for subtitle inspection, embedded track listing/extraction, video frame previews, dueling subtitles, card/batch previews & exports, APKG merging, deck inspection/editing, manual/automatic sync, AnkiConnect integration, local Whisper/VAD/OCR model management, cancellable flashcard/refine/translation/transcription/OCR jobs, and installed plugins, or copy the ready-to-paste client snippet from **Settings → General**; see [MCP setup and schemas](docs/MCP.md).
 
 ## Building from Source
 

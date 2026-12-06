@@ -17,7 +17,7 @@
    - Code/doc contracts → [`docs/contracts_manifest.json`](docs/contracts_manifest.json) checked by `build-scripts/check_doc_contracts.py`.
    - Feature & audit tracking → `scorecard/*.toml` + [`scorecard/scorecard.db`](scorecard/scorecard.db) managed via `build-scripts/scorecard_db.py`.
 4. **Keep engines decoupled from Tauri and GUI.** `core/*` and `lib/*` must remain headless, callback/cancellation-driven, and directly consumable by `cli/*`, `vesta-mcp`, and `apps/vesta-gui/src-tauri`.
-5. **English code & commits.** Write all commit messages, Rust errors, logs, and code comments in **English** using Conventional Commits (§12).
+5. **English code & commits.** Write all commit messages, Rust errors, logs, and code comments in **English** using Conventional Commits (§8).
 6. **Accessibility & RTL.** Keyboard handlers on all custom controls, visible focus states, logical CSS properties (`ps-*`, `pe-*`, `ms-*`, `me-*`, `border-e`, `inset-inline-*`), and `dir="rtl"` support for Arabic (`ar`).
 
 ---

@@ -1,3 +1,9 @@
+//! # vesta-refine CLI
+//!
+//! Headless command-line front-end for [`vesta_refine`] and
+//! [`vesta_ankiconnect`]: inspects and edits TSV/APKG flashcard decks,
+//! enriches card notes via tiered LLM prompts, and interacts with AnkiConnect.
+
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
 use serde::Deserialize;
