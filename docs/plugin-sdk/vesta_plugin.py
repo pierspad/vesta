@@ -757,10 +757,16 @@ class VestaPlugin:
             params["footer"] = footer
         self._send_notification("ui.update", params)
 
-    def open_in_flashcards(self, video_path: str, subtitle_path: str):
+    def open_in_flashcards(self, video_path: str, subtitle_path: str, subtitle_language: str = ""):
         self._send_notification(
             "vesta.openInFlashcards",
-            {"videoPath": video_path, "subtitlePath": subtitle_path},
+            {"videoPath": video_path, "subtitlePath": subtitle_path, "subtitleLanguage": subtitle_language},
+        )
+
+    def open_in_synchronize(self, subtitle_path: str, video_path: str = ""):
+        self._send_notification(
+            "vesta.openInSynchronize",
+            {"subtitlePath": subtitle_path, "videoPath": video_path},
         )
 
     def get_values(self, screen: str = "main") -> Dict[str, Any]:

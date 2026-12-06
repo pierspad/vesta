@@ -1,4 +1,4 @@
-import { getLanguageSearchTerms, languages } from "$lib/config/languages";
+import { getLanguageSearchTerms, languages, normalizeLanguageCode } from "$lib/config/languages";
 import type { CardFilterSettings } from "$lib/types/flashcardFilterTypes";
 import type { NoteTypeDef } from "$lib/types/noteTypes";
 import { getFileName } from "$lib/utils/models";
@@ -117,7 +117,7 @@ export function computeBottomContextMenuPos(event: MouseEvent, section: "overvie
 
 export function mergePluginHandoffEpisode(
   episodes: EpisodeEntry[],
-  handoff: { videoPath: string; subtitlePath: string },
+  handoff: { videoPath: string; subtitlePath: string; subtitleLanguage?: string },
 ): {
   nextEpisodes: EpisodeEntry[];
   mediaOrTargetChanged: boolean;
@@ -147,15 +147,18 @@ export function mergePluginHandoffEpisode(
       : "none";
 
   const mediaChanged = nextMediaPath !== (existing?.mediaPath ?? "");
+  const nextSubtitleLanguage =
+    normalizeLanguageCode(handoff.subtitleLanguage) || (targetSubsChanged ? undefined : existing?.subtitleLanguage);
   const updatedEpisode: EpisodeEntry = {
     id: existing?.id ?? 1,
     targetSubsPath: nextTargetSubsPath,
-    nativeSubsPath: mediaChanged ? "" : (existing?.nativeSubsPath ?? ""),
+    nativeSubsPath: mediaChanged || targetSubsChanged ? "" : (existing?.nativeSubsPath ?? ""),
     mediaPath: nextMediaPath,
     mediaType: nextMediaType,
     mediaOverrides: mediaChanged ? undefined : existing?.mediaOverrides,
-    noteTypeId: existing?.noteTypeId,
+    noteTypeId: targetSubsChanged && nextSubtitleLanguage ? undefined : existing?.noteTypeId,
     detectedLanguage: targetSubsChanged ? undefined : existing?.detectedLanguage,
+    subtitleLanguage: nextSubtitleLanguage,
     matching: mediaChanged ? undefined : existing?.matching,
   };
 

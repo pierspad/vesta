@@ -116,7 +116,7 @@ Tests, linters, Playwright checks, and release gates live in [CONTRIBUTING.md](C
 
 ## Plugins
 
-Plugins run out-of-process over JSON-RPC 2.0 stdio and render native UI through Vesta's declarative widgets without touching frontend code. Install from **Plugins → Local Folder / Repository URL**, start from the [Hello Counter example](docs/examples/plugin-hello), install the first-party [Subtitles plugin](https://github.com/pierspad/subtitles-veplugin), or read the [Plugin SDK spec](docs/PLUGINS.md).
+Plugins run out-of-process over JSON-RPC 2.0 stdio and render native UI through Vesta's declarative widgets without touching frontend code. Install from **Plugins → Local Folder / Repository URL**, use the first-party [Subtitles plugin](https://github.com/pierspad/subtitles-veplugin), or read the [Plugin SDK spec](docs/PLUGINS.md).
 
 ## Contributing
 

@@ -703,6 +703,8 @@ mockIPC((command, args) => {
 window.browserFixture = {
   calls,
   setPluginView: (view) => { pluginViewOverride = view; },
+  emitPluginSynchronize: (payload) => emit("plugin:openInSynchronize", payload),
+  emitPluginFlashcards: (payload) => emit("plugin:openInFlashcards", payload),
   selectFile: (path) => { nextFile = path; },
   setSubtitleTracks: (tracks) => { subtitleTracks = tracks; },
   setAutoCompleteExport: (enabled) => { autoCompleteExport = Boolean(enabled); },

@@ -36,6 +36,8 @@ export interface EpisodeEntry {
   noteTypeId?: string;
   /** Subtitle-content language inference, populated by the caller when available. */
   detectedLanguage?: string;
+  /** Language supplied by the subtitle provider, independent of filename tags. */
+  subtitleLanguage?: string;
   matching?: EpisodeMatchEvidence;
 }
 
@@ -52,6 +54,8 @@ export interface SeriesDraftEntry {
   noteTypeId?: string;
   /** Subtitle-content language inference, populated by the caller when available. */
   detectedLanguage?: string;
+  /** Language supplied by the subtitle provider, independent of filename tags. */
+  subtitleLanguage?: string;
   matching?: EpisodeMatchEvidence;
 }
 
@@ -304,6 +308,7 @@ export function buildSeriesDraftMap(
       mediaOverrides: episode.mediaOverrides,
       noteTypeId: episode.noteTypeId,
       detectedLanguage: episode.detectedLanguage,
+      subtitleLanguage: episode.subtitleLanguage,
       matching: episode.matching,
       episodeNumber: episode.targetSubsPath
         ? parseSeriesSubtitle(episode.targetSubsPath, rules).episodeNumber
@@ -336,6 +341,7 @@ export function seriesDraftEntriesToEpisodes(draftMap: Map<string, SeriesDraftEn
     mediaOverrides: entry.mediaOverrides,
     noteTypeId: entry.noteTypeId,
     detectedLanguage: entry.detectedLanguage,
+    subtitleLanguage: entry.subtitleLanguage,
     matching: entry.matching,
   }));
 }
@@ -442,14 +448,26 @@ export function mergeSeriesSubtitleFiles(
       if (isNativeSubtitle && !isStudiedSubtitle) {
         entry.nativeSubsPath = paths[0];
       } else if (isStudiedSubtitle) {
+        if (entry.targetSubsPath !== paths[0]) {
+          entry.subtitleLanguage = undefined;
+          entry.detectedLanguage = undefined;
+        }
         entry.targetSubsPath = paths[0];
       } else if (!entry.targetSubsPath) {
+        entry.subtitleLanguage = undefined;
+        entry.detectedLanguage = undefined;
         entry.targetSubsPath = paths[0];
       } else {
         entry.nativeSubsPath = paths[0];
       }
     } else {
-      if (classified.target) entry.targetSubsPath = classified.target;
+      if (classified.target) {
+        if (entry.targetSubsPath !== classified.target) {
+          entry.subtitleLanguage = undefined;
+          entry.detectedLanguage = undefined;
+        }
+        entry.targetSubsPath = classified.target;
+      }
       if (classified.native) entry.nativeSubsPath = classified.native;
     }
 

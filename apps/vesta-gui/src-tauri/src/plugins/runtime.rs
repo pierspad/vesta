@@ -1225,8 +1225,28 @@ impl PluginRuntimeManager {
                     let _ = app.emit(
                         "plugin:openInFlashcards",
                         serde_json::json!({
+                            "pluginId": plugin_id,
                             "videoPath": video_path,
-                            "subtitlePath": subtitle_path
+                            "subtitlePath": subtitle_path,
+                            "subtitleLanguage": params.get("subtitleLanguage").and_then(|v| v.as_str())
+                        }),
+                    );
+                }
+                "vesta.openInSynchronize" => {
+                    let video_path = params
+                        .get("videoPath")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let subtitle_path = params
+                        .get("subtitlePath")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let _ = app.emit(
+                        "plugin:openInSynchronize",
+                        serde_json::json!({
+                            "pluginId": plugin_id,
+                            "videoPath": video_path,
+                            "subtitlePath": subtitle_path,
                         }),
                     );
                 }

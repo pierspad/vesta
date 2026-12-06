@@ -1734,7 +1734,7 @@ mod request_tests {
             .unwrap()
             .parent()
             .unwrap()
-            .join("docs/examples/plugin-hello/vesta_plugin.py");
+            .join("docs/plugin-sdk/vesta_plugin.py");
         std::fs::copy(&sdk_src, installed_dir.join("vesta_plugin.py")).unwrap();
 
         let main_py = r#"from vesta_plugin import VestaPlugin, Column, Text
@@ -1827,7 +1827,7 @@ if __name__ == "__main__":
             .unwrap()
             .parent()
             .unwrap()
-            .join("docs/examples/plugin-hello/vesta_plugin.py");
+            .join("docs/plugin-sdk/vesta_plugin.py");
         std::fs::copy(&sdk_src, dir.path().join("vesta_plugin.py")).unwrap();
 
         let script = r#"import io, json, sys

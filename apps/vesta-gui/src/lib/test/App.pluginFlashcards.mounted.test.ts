@@ -98,7 +98,8 @@ it("switches to Flashcards and prefills videoPath & subtitlePath on vesta-plugin
     new CustomEvent("vesta-plugin-open-flashcards", {
       detail: {
         videoPath: "/media/Inception.mkv",
-        subtitlePath: "/media/Inception.ja.srt",
+        subtitlePath: "/media/Inception-NTG-HI.srt",
+        subtitleLanguage: "en",
       },
     })
   );
@@ -111,7 +112,9 @@ it("switches to Flashcards and prefills videoPath & subtitlePath on vesta-plugin
   );
   expect(flashcardsWrapper).toBeDefined();
   expect(flashcardsWrapper?.classList.contains("hidden")).toBe(false);
-  expect(flashcardsWrapper?.textContent).toContain("Inception.ja.srt");
+  expect(flashcardsWrapper?.textContent).toContain("Inception-NTG-HI.srt");
+  expect(flashcardsWrapper?.textContent).toContain("English_Vesta");
+  expect(flashcardsWrapper?.textContent).not.toContain("Hindi_Vesta");
   expect(invokeMock).toHaveBeenCalledWith("flashcard_list_audio_tracks", {
     path: "/media/Inception.mkv",
   });

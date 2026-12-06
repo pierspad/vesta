@@ -111,8 +111,10 @@
   let requestedSettingsSection = $state<"overview" | "llm" | "whisper" | "itt" | "language" | "anki" | "diagnostics" | "shortcuts">(openWhisperAfterSetup ? "whisper" : "overview");
   let highlightItemId = $state<string | null>(null);
   let lastActiveMainTab = $state<Exclude<AppTab, "settings">>(initialTab === "settings" ? "flashcards" : initialTab);
+  let synchronizeHandoffNonce = 0;
+  let synchronizeHandoff = $state<{ nonce: number; videoPath: string; subtitlePath: string } | null>(null);
   let flashcardsHandoffNonce = 0;
-  let flashcardsHandoff = $state<{ nonce: number; videoPath: string; subtitlePath: string } | null>(null);
+  let flashcardsHandoff = $state<{ nonce: number; videoPath: string; subtitlePath: string; subtitleLanguage?: string } | null>(null);
 
   let shortcutsList = $state(getShortcuts());
 
@@ -400,16 +402,24 @@
     window.addEventListener("shortcuts-updated", reloadShortcuts);
 
     const handlePluginFlashcards = (event: Event) => {
-      const detail = (event as CustomEvent<{ videoPath?: unknown; subtitlePath?: unknown } | undefined>).detail;
+      const detail = (event as CustomEvent<{ videoPath?: unknown; subtitlePath?: unknown; subtitleLanguage?: unknown } | undefined>).detail;
       const videoPath = typeof detail?.videoPath === "string" ? detail.videoPath.trim() : "";
       const subtitlePath = typeof detail?.subtitlePath === "string" ? detail.subtitlePath.trim() : "";
       if (videoPath || subtitlePath) {
         flashcardsHandoffNonce += 1;
-        flashcardsHandoff = { nonce: flashcardsHandoffNonce, videoPath, subtitlePath };
+        flashcardsHandoff = { nonce: flashcardsHandoffNonce, videoPath, subtitlePath, subtitleLanguage: typeof detail?.subtitleLanguage === "string" ? detail.subtitleLanguage : undefined };
       }
       changeTab("flashcards");
     };
     window.addEventListener("vesta-plugin-open-flashcards", handlePluginFlashcards);
+    const handlePluginSynchronize = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      const subtitlePath = typeof detail?.subtitlePath === "string" ? detail.subtitlePath.trim() : "";
+      if (!subtitlePath) return;
+      synchronizeHandoff = { nonce: ++synchronizeHandoffNonce, subtitlePath, videoPath: typeof detail?.videoPath === "string" ? detail.videoPath.trim() : "" };
+      changeTab("sync");
+    };
+    window.addEventListener("vesta-plugin-open-synchronize", handlePluginSynchronize);
 
     const handleWindowResize = () => {
       if (window.innerWidth < MIN_WIDTH) return;
@@ -425,6 +435,7 @@
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("shortcuts-updated", reloadShortcuts);
       window.removeEventListener("vesta-plugin-open-flashcards", handlePluginFlashcards);
+      window.removeEventListener("vesta-plugin-open-synchronize", handlePluginSynchronize);
       window.removeEventListener("resize", handleWindowResize);
     };
   });
@@ -484,7 +495,7 @@
     {/if}
     {#if loadedTabs.sync}
       {@const SyncTab = loadedTabs.sync}
-      <div class="absolute inset-0" class:hidden={activeTab !== "sync"}><SyncTab active={activeTab === "sync"} /></div>
+      <div class="absolute inset-0" class:hidden={activeTab !== "sync"}><SyncTab active={activeTab === "sync"} pluginHandoff={synchronizeHandoff} /></div>
     {/if}
     {#if loadedTabs.transcribe}
       {@const TranscribeTab = loadedTabs.transcribe}

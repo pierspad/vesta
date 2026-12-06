@@ -25,14 +25,17 @@ export function inferLanguageFromPath(filePath: string): string | null {
   const base = getFileName(filePath).toLowerCase().replace(/\.[^/.]+$/, "");
   const tokens = base.split(/[.\-_\s()[\]]+/).filter(Boolean);
   for (let i = tokens.length - 1; i >= 0; i--) {
-    // Longest suffix first: zh-Hant-TW must never fall back to simplified zh.
+    // Read only a language suffix, never arbitrary words in a release title.
     for (let length = Math.min(3, i + 1); length >= 1; length--) {
       const candidate = tokens.slice(i - length + 1, i + 1).join("-");
-      // Only combine actual locale subtags; avoid treating a movie title as a locale.
       if (length > 1 && !/^(zh-(hant|hans)(-(tw|hk|cn|sg))?|zh-(tw|hk|cn|sg)|pt-br|en-(us|gb)|ar-sa|de-de|es-es|fr-fr|it-it|ja-jp|ko-kr|ru-ru|hi-in|nl-nl|pl-pl|tr-tr)$/.test(candidate)) continue;
+      // HI conventionally marks hearing-impaired subtitles. Hindi requires
+      // unambiguous hin/hi-IN suffixes, content evidence, or provider metadata.
+      if (candidate === "hi") continue;
       const code = normalizeLanguageCode(candidate);
       if (code) return code;
     }
+    if (!/^(hi|sdh|cc|forced|default)$/.test(tokens[i])) break;
   }
   return null;
 }

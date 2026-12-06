@@ -121,7 +121,7 @@ class TestDocContracts(unittest.TestCase):
         import subprocess
         import tempfile
 
-        sdk_path = cdc.ROOT / "docs/examples/plugin-hello/vesta_plugin.py"
+        sdk_path = cdc.ROOT / "docs/plugin-sdk/vesta_plugin.py"
         with tempfile.TemporaryDirectory() as tmp:
             res_init = subprocess.run(
                 [sys.executable, str(sdk_path), "init", tmp, "--id", "demo-plugin", "--name", "Demo"],
@@ -151,7 +151,7 @@ class TestDocContracts(unittest.TestCase):
         import json
         from unittest import mock
 
-        sdk_path = cdc.ROOT / "docs/examples/plugin-hello/vesta_plugin.py"
+        sdk_path = cdc.ROOT / "docs/plugin-sdk/vesta_plugin.py"
         spec = importlib.util.spec_from_file_location("vesta_plugin", sdk_path)
         assert spec and spec.loader
         mod = importlib.util.module_from_spec(spec)
@@ -200,7 +200,7 @@ class TestDocContracts(unittest.TestCase):
     def _load_plugin_sdk(self):
         import importlib.util
 
-        sdk_path = cdc.ROOT / "docs/examples/plugin-hello/vesta_plugin.py"
+        sdk_path = cdc.ROOT / "docs/plugin-sdk/vesta_plugin.py"
         spec = importlib.util.spec_from_file_location("vesta_plugin", sdk_path)
         assert spec and spec.loader
         mod = importlib.util.module_from_spec(spec)

@@ -47,8 +47,8 @@ A plugin repository must contain a `vesta-plugin.json` manifest at its root:
 
 ```json
 {
-  "id": "hello-counter",
-  "name": "Hello Counter",
+  "id": "study-helper",
+  "name": "Study Helper",
   "version": "1.0.0",
   "apiVersion": 1,
   "description": "A demonstration plugin showing declarative UI, counters, and events",
@@ -135,9 +135,9 @@ plugin ID or newly requested permission scopes. Review expanded permissions
 through the installation inspection flow.
 
 ### Storage & Safety Limits
-- Plugins are stored in `<app_data>/plugins/installed/<plugin_id>/`. The Vesta data root is `${XDG_DATA_HOME:-$HOME/.local/share}/vesta` on Linux, `~/Library/Application Support/vesta` on macOS, and `%APPDATA%\vesta` on Windows.
-- Plugin data directory: `<app_data>/plugins/installed/<plugin_id>/data/`.
-- Registry file: `<app_data>/plugins/plugins.json`.
+- Plugins are stored in `<data_dir>/vesta/plugins/installed/<plugin_id>/`. Here `<data_dir>` is `${XDG_DATA_HOME:-$HOME/.local/share}` on Linux, `~/Library/Application Support` on macOS, and `%APPDATA%` on Windows.
+- Plugin data directory: `<data_dir>/vesta/plugins/installed/<plugin_id>/data/`.
+- Registry file: `<data_dir>/vesta/plugins/plugins.json`.
 - Maximum unpacked archive size: 100 MB.
 - Symlinks, hardlinks, and relative path traversal (`..`, `/`) inside archives are strictly rejected.
 
@@ -173,7 +173,7 @@ Called immediately after spawning the plugin process. Vesta also exposes `VESTA_
       "downloadsDir": "/home/user/Downloads"
     },
     "host": {
-      "vestaVersion": "0.1.0",
+      "vestaVersion": "1.3.0",
       "platform": "linux",
       "capabilities": [
         "footer",
@@ -296,10 +296,20 @@ Queries the latest interactive values snapshot recorded by the host for a screen
   {"jsonrpc": "2.0", "id": 10, "result": {"values": {"counter_name": "Sample", "step": 5}}}
   ```
 
+File output widgets provide actions to copy the path, open the file, and open its containing folder.
+
 ### `vesta.openInFlashcards` (Notification)
 Instructs Vesta to switch to the **Flashcards** tab prefilled with media and subtitle paths:
 ```json
-{"jsonrpc": "2.0", "method": "vesta.openInFlashcards", "params": {"videoPath": "/path/to/media.mp4", "subtitlePath": "/path/to/media.srt"}}
+{"jsonrpc": "2.0", "method": "vesta.openInFlashcards", "params": {"videoPath": "/path/to/media.mp4", "subtitlePath": "/path/to/media.srt", "subtitleLanguage": "en"}}
+```
+
+`subtitleLanguage` is optional provider metadata (ISO language code). An explicit per-episode note type takes precedence; otherwise provider metadata takes precedence over content inference, conservative filename suffixes, and the study-language default. Bare `HI` filename tags indicate hearing-impaired subtitles and never select Hindi; use metadata, content, `hin`, or `hi-IN` for Hindi.
+
+### `vesta.openInSynchronize` (Notification)
+Opens **Synchronize** with the downloaded subtitle and optional matching video. Vesta queues handoffs while synchronization is busy and asks before replacing a loaded session.
+```json
+{"jsonrpc": "2.0", "method": "vesta.openInSynchronize", "params": {"subtitlePath": "/path/to/media.srt", "videoPath": "/path/to/media.mp4"}}
 ```
 
 ### `vesta.cli` (Request from Plugin → Vesta)
@@ -319,7 +329,7 @@ Executes one of Vesta's headless CLI workflow commands (`flashcards`, `translate
     "method": "vesta.cli",
     "params": {
       "command": "flashcards",
-      "args": ["preview", "--srt", "/path/to/media.srt", "--json"],
+      "args": ["preview", "--target", "/path/to/media.srt", "--json"],
       "timeoutSecs": 60
     }
   }
@@ -380,7 +390,7 @@ All widgets accept the following optional properties:
 | `mediaPlayer` | Inline video or audio player | `src?: string`, `kind?: "video" \| "audio"`, `poster?: string`, `title?: string`, `caption?: string`, `loop?: boolean`, `muted?: boolean`, `height?: number \| string` |
 | `pagination` | Page navigation bar | `id: string`, `page?: number`, `totalPages?: number`, `totalItems?: number`, `pageSize?: number`, `disabled?: boolean` (emits `"change"` event) |
 | `progress` | Progress bar | `value: number`, `max?: number`, `label?: string` |
-| `fileOutput` | File path card with copy/open | `path: string`, `label?: string` |
+| `fileOutput` | File path card with copy/open/open-folder | `path: string`, `label?: string` |
 | `divider` | Horizontal separator | `expertOnly?: boolean` |
 | `settings` | Embedded configuration card | `fields: PluginSettingField[]` |
 
@@ -465,7 +475,7 @@ Use `variant: "accent"` for a cyan action, `variant: "success"` for an emerald c
 Widgets supporting `icon` accept standard monochrome vector icon names (plus `"tmdb"` and `"imdb"` vector logos):
 - Navigation & Files: `"search"`, `"folder"`, `"file"`, `"globe"`, `"external"`
 - Media & Badges: `"film"`, `"subtitles"`, `"download"`, `"sparkles"` / `"cards"`, `"tmdb"`, `"imdb"`
-- Controls & Actions: `"settings"`, `"key"`, `"info"`, `"check"`, `"refresh"`, `"trash"`
+- Controls & Actions: `"settings"`, `"key"`, `"info"`, `"check"`, `"refresh"`, `"trash"`, `"clear"`, `"save"`
 
 ---
 
@@ -520,7 +530,7 @@ Instead of retransmitting the entire UI hierarchy on every small update, a plugi
 
 ## 9. MCP Server Integration (`vesta-mcp`)
 
-Vesta's Model Context Protocol server (`cli/vesta-mcp`) can inspect and interact with installed plugins over the same v1 JSON-RPC contract (using the default platform `<app_data>/vesta/plugins` directory or `--plugins-dir <PATH>`):
+Vesta's Model Context Protocol server (`cli/vesta-mcp`) can inspect and interact with installed plugins over the same v1 JSON-RPC contract (using the default platform `<data_dir>/vesta/plugins` directory or `--plugins-dir <PATH>`):
 - **`list_plugins`**: Reads `plugins.json` and returns public metadata (`id`, `name`, `version`, `description`, `enabled`, `permissions`) for all installed plugins. Plugin settings and credentials are never exposed to MCP clients.
 - **`call_plugin`**: Spawns an enabled plugin (resolving OS-specific `entry.os` command overrides when present), initializes it with its configured data directory, and dispatches either a `render` request (when `widget_id` is omitted) or an `event` request (when `widget_id` is provided), returning the declarative JSON response.
 
@@ -530,7 +540,7 @@ Vesta's Model Context Protocol server (`cli/vesta-mcp`) can inspect and interact
 
 External plugins execute untrusted code on the user's host machine. Vesta enforces security boundaries:
 - **Explicit confirmation**: Every plugin inspects its manifest and prompts the user with the list of permissions prior to installation.
-- **Directory containment**: Plugin installation and archive extraction occur within `<app_data>/plugins/installed/<id>`; path traversal (`../`) and symlinks are blocked.
+- **Directory containment**: Plugin installation and archive extraction occur within `<data_dir>/vesta/plugins/installed/<id>`; path traversal (`../`) and symlinks are blocked.
 - **Permission Declarations**:
   - `network`: Allows outbound HTTP/API requests.
   - `filesystem:downloads`: Allows reading/writing to the user's Downloads folder.
@@ -545,7 +555,7 @@ External plugins execute untrusted code on the user's host machine. Vesta enforc
 of a plugin maintained in its own repository. It demonstrates settings,
 credential guidance, native widgets, and integration with Vesta Flashcards.
 
-Vesta includes a zero-dependency Python SDK helper (`vesta_plugin.py`) located under `docs/examples/plugin-hello/`.
+Vesta includes a zero-dependency Python SDK helper (`vesta_plugin.py`) located under `docs/plugin-sdk/`.
 
 ### Available Builders and Runtime Methods
 
@@ -557,7 +567,7 @@ Vesta includes a zero-dependency Python SDK helper (`vesta_plugin.py`) located u
   - `@plugin.on_initialize`, `@plugin.on_render(screen="main")`, `@plugin.on_event(widget_id=None, *, prefix=None)` (supports exact widget IDs, prefix matching via `prefix="select_"`, and `"*"` fallback)
   - `plugin.load_state(filename="state.json", default=None)` and `plugin.save_state(data, filename="state.json")` (atomic JSON state persistence under `plugin.data_dir`)
   - `plugin.notify(msg, level="info")`, `plugin.log(msg, level="info")`, `plugin.progress(id, value, label="")`, `plugin.update_ui(screen="main", root=None, patch=None, footer=None)`
-  - `plugin.open_in_flashcards(video_path, subtitle_path)`
+  - `plugin.open_in_flashcards(video_path, subtitle_path, subtitle_language="")` and `plugin.open_in_synchronize(subtitle_path, video_path="")`
   - `plugin.get_values(screen="main") -> dict`
   - `plugin.run_cli(command, args=None, timeout_secs=None, parse_json=False) -> dict` (requires `"vesta:cli"` permission scope; when `parse_json=True` and `ok` is true, parses JSON `stdout` into `result["json"]`)
   - Runtime properties updated automatically across RPC calls: `plugin.locale`, `plugin.expert_mode`, `plugin.data_dir`, `plugin.downloads_dir` (from `permissions.downloadsDir` or `VESTA_DOWNLOADS_DIR`), `plugin.scopes` (from `permissions.scopes` or `VESTA_PLUGIN_SCOPES`), `plugin.host` (`vestaVersion`, `platform`, `capabilities`), and `plugin.settings`.
@@ -599,13 +609,13 @@ if __name__ == "__main__":
 
 ```bash
 # Scaffold a new ready-to-run plugin directory
-python3 docs/examples/plugin-hello/vesta_plugin.py init ./my-plugin --id my-plugin --name "My Plugin"
+python3 docs/plugin-sdk/vesta_plugin.py init ./my-plugin --id my-plugin --name "My Plugin"
 
 # Validate vesta-plugin.json against the v1 manifest contract
-python3 docs/examples/plugin-hello/vesta_plugin.py validate ./my-plugin
+python3 docs/plugin-sdk/vesta_plugin.py validate ./my-plugin
 
 # Run a headless stdio JSON-RPC smoke test and validate the returned widget tree
-python3 docs/examples/plugin-hello/vesta_plugin.py test ./my-plugin
+python3 docs/plugin-sdk/vesta_plugin.py test ./my-plugin
 ```
 
 ### Interactive GUI Verification
@@ -615,6 +625,6 @@ python3 docs/examples/plugin-hello/vesta_plugin.py test ./my-plugin
    cd apps/vesta-gui && npx tauri dev
    ```
 2. Open the **Plugins** tab in the sidebar.
-3. Switch the install bar to **Local Folder** and select `docs/examples/plugin-hello` (or paste a GitHub/GitLab repository URL under **Repository URL**).
+3. Switch the install bar to **Local Folder** and select a plugin generated with the SDK, or choose **Repository URL** and paste `https://github.com/pierspad/subtitles-veplugin` for the first-party Subtitles example.
 4. Click **Install Plugin**, review the manifest and requested permissions, and click **Confirm & Install**.
 5. Click **Open** on the installed plugin card (or use the 2x2 action icons to update, view details, open settings, or uninstall).

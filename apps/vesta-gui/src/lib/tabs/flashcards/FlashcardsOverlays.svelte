@@ -31,7 +31,7 @@
     generateAudio: boolean;
     mediaNoteTypeId: string;
     initialMediaNoteTypeId: string;
-    getEpisodeNoteType: (ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage">) => NoteTypeDef;
+    getEpisodeNoteType: (ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">) => NoteTypeDef;
     mediaOverrideClass: (key: EpisodeMediaOverrideKey) => string;
     onCloseEpisodeContextMenu: () => void;
     onInspectMatch: (episode: EpisodeEntry, path: string) => void;

@@ -30,3 +30,12 @@ it("localizes language names and keeps searchable aliases, with an invalid-local
   expect(getLanguageSearchTerms("ja")).toContain("jpn");
   expect(localizedLanguageName("ja", "invalid_locale")).toBe("Japanese");
 });
+
+it("does not infer Hindi from hearing-impaired tags or languages from title words", () => {
+  for (const path of ["El.Camino.2019.NTG-HI.srt", "Hi.Fidelity.2000.srt", "It.Follows.2014.srt", "Film.DE.WEB-DL.srt"]) {
+    expect(inferLanguageFromPath(path)).toBeNull();
+  }
+  expect(inferLanguageFromPath("Film.en.HI.srt")).toBe("en");
+  expect(inferLanguageFromPath("Film.hi-IN.srt")).toBe("hi");
+  expect(inferLanguageFromPath("Film.hin.srt")).toBe("hi");
+});

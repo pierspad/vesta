@@ -145,6 +145,8 @@ it("resolves automatic note types and fonts independently for each target subtit
     noteType: predefinedNoteTypeForLanguage("en"), automaticNoteType: true,
     targetLanguage: "en", media: defaultMediaSettings, cardFilters: { enabled: false },
   } as FlashcardConfigInputs;
+  expect(buildFlashcardConfig({ ...common, targetSubsPath: "El.Camino.2019-NTG-HI.srt" }))
+    .toMatchObject({ note_type_name: "English_Vesta", target_language: "en" });
   expect(buildFlashcardConfig(common)).toMatchObject({ note_type_name: "Japanese_Vesta", target_language: "ja" });
   expect(buildFlashcardConfig({ ...common, targetSubsPath: "episode.zh_Hant_TW.srt" }))
     .toMatchObject({ note_type_name: "ChineseTraditional_Vesta", target_language: "zh-tw" });

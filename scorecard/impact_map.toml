@@ -173,7 +173,7 @@ paths = [
   "apps/vesta-gui/src/lib/tabs/PluginsTab.svelte",
   "apps/vesta-gui/src/lib/tabs/plugins/**",
   "apps/vesta-gui/src/lib/components/PluginRenderer.svelte",
-  "docs/examples/plugin-hello/**",
+  "docs/plugin-sdk/**",
   "docs/PLUGINS.md",
 ]
 rust_crates = ["vesta"]

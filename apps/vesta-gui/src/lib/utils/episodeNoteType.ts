@@ -121,12 +121,12 @@ function noteTypeForLanguage(
   );
 }
 
-/** Resolve a per-episode note type: explicit choice, filename language, detected
- * subtitle language, then the last manual/default selection if it still exists. */
+/** Resolve a per-episode note type: explicit choice, provider metadata, detected
+ * subtitle language, filename suffix, then the last manual/default selection if it still exists. */
 export function resolveEpisodeNoteType(
   episode: Pick<
     EpisodeEntry,
-    "targetSubsPath" | "noteTypeId" | "detectedLanguage"
+    "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage"
   >,
   noteTypes: NoteTypeDef[],
   fallbackId: string,
@@ -136,17 +136,10 @@ export function resolveEpisodeNoteType(
     noteTypes.find((noteType) => noteType.id === episode.noteTypeId);
   if (explicit) return explicit;
 
-  const fromPath = noteTypeForLanguage(
-    inferLanguageFromPath(episode.targetSubsPath),
-    noteTypes,
-  );
-  if (fromPath) return fromPath;
-
-  const detected = noteTypeForLanguage(
-    episode.detectedLanguage ?? null,
-    noteTypes,
-  );
-  if (detected) return detected;
+  for (const language of [episode.subtitleLanguage, episode.detectedLanguage, inferLanguageFromPath(episode.targetSubsPath)]) {
+    const resolved = noteTypeForLanguage(language ?? null, noteTypes);
+    if (resolved) return resolved;
+  }
 
   return (
     noteTypes.find((noteType) => noteType.id === fallbackId) ??

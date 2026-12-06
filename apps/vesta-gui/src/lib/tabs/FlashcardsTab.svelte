@@ -100,7 +100,7 @@
   interface Props {
     active?: boolean;
     onGoToSettings?: (section?: "overview" | "llm" | "whisper" | "language" | "anki" | "shortcuts", highlightItemId?: string) => void;
-    pluginHandoff?: { nonce: number; videoPath: string; subtitlePath: string } | null;
+    pluginHandoff?: { nonce: number; videoPath: string; subtitlePath: string; subtitleLanguage?: string } | null;
   }
 
   let { active = true, onGoToSettings, pluginHandoff = null }: Props = $props();
@@ -204,7 +204,7 @@
       : "";
   }
 
-  function getPreferredAudioLanguageCodeForEpisode(ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage">): string {
+  function getPreferredAudioLanguageCodeForEpisode(ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">): string {
     return getEpisodeNoteType(ep).language || noteTypeLanguage;
   }
 
@@ -416,6 +416,14 @@
     editingEpisode = {
       ...editingEpisode,
       [field]: replacement,
+      subtitleLanguage:
+        field === "targetSubsPath" && replacement !== editingEpisode.targetSubsPath
+          ? undefined
+          : editingEpisode.subtitleLanguage,
+      detectedLanguage:
+        field === "targetSubsPath" && replacement !== editingEpisode.targetSubsPath
+          ? undefined
+          : editingEpisode.detectedLanguage,
       mediaType: field === "mediaPath" ? detectMediaType(getFileName(replacement)) : editingEpisode.mediaType,
     };
     syncEpisodeEditor();
@@ -431,6 +439,8 @@
     editingEpisode = {
       ...editingEpisode,
       [field]: "",
+      subtitleLanguage: field === "targetSubsPath" ? undefined : editingEpisode.subtitleLanguage,
+      detectedLanguage: field === "targetSubsPath" ? undefined : editingEpisode.detectedLanguage,
       mediaType: field === "mediaPath" ? "none" : editingEpisode.mediaType,
     };
     syncEpisodeEditor();
@@ -589,7 +599,7 @@
   let subtitleLanguages = $state<Record<string, string | null>>({});
   const languageRequests = new Map<string, Promise<string | null>>();
 
-  function getEpisodeNoteType(ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage">): NoteTypeDef {
+  function getEpisodeNoteType(ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">): NoteTypeDef {
     return resolveEpisodeNoteType({ ...ep, detectedLanguage: subtitleLanguages[ep.targetSubsPath] || ep.detectedLanguage }, noteTypeList, fallbackNoteTypeId);
   }
 
@@ -781,7 +791,7 @@
 
   let lastAppliedHandoffNonce = 0;
 
-  function applyPluginHandoff(handoff: { videoPath: string; subtitlePath: string }) {
+  function applyPluginHandoff(handoff: { videoPath: string; subtitlePath: string; subtitleLanguage?: string }) {
     if (generationStore.isBusy) return;
     const merged = mergePluginHandoffEpisode(episodes, handoff);
     if (!merged) return;

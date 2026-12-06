@@ -3,7 +3,7 @@ import { invokeCommand as invoke } from "$lib/services/tauriClient";
 import type { AudioTrackInfo, EpisodeMediaOverrideKey, EpisodeMediaOverrides } from "$lib/types/flashcardMediaTypes";
 import { episodeMediaDiff, mediaSettingChanged } from "$lib/utils/episodeMediaSettings";
 import { detectSubtitleLanguage } from "$lib/utils/episodeNoteType";
-import { getFileName, inferLanguageFromPath } from "$lib/utils/models";
+import { getFileName } from "$lib/utils/models";
 import { detectMediaType, pickBestAudioTrackIndex, type EpisodeEntry } from "$lib/utils/seriesFileMatching";
 
 export function loadDefaultLanguagePref(key: string, fallback = ""): string {
@@ -39,7 +39,7 @@ export function detectEpisodeLanguageCached(
   cache: Map<string, Promise<string | null>>,
   onDetected: (path: string, language: string | null) => void,
 ): Promise<string | null> {
-  if (!path || inferLanguageFromPath(path)) return Promise.resolve(null);
+  if (!path) return Promise.resolve(null);
   const pending = cache.get(path);
   if (pending) return pending;
   const request = invoke<Array<{ text: string }>>("flashcard_parse_subtitles", { path })
@@ -63,6 +63,7 @@ export function swapEpisodeSubsInList(episodes: EpisodeEntry[], idx: number): Ep
           targetSubsPath: item.nativeSubsPath,
           nativeSubsPath: item.targetSubsPath,
           detectedLanguage: undefined,
+          subtitleLanguage: undefined,
         }
       : item,
   );
@@ -74,6 +75,7 @@ export function swapAllEpisodesSubsInList(episodes: EpisodeEntry[]): EpisodeEntr
     targetSubsPath: ep.nativeSubsPath,
     nativeSubsPath: ep.targetSubsPath,
     detectedLanguage: undefined,
+    subtitleLanguage: undefined,
   }));
 }
 
@@ -95,6 +97,7 @@ export function mergeEditedEpisodeIntoList(
     mediaOverrides: edited.mediaPath ? edited.mediaOverrides : undefined,
     matching: edited.matching,
     noteTypeId: edited.noteTypeId,
+    subtitleLanguage: episodes[index]?.targetSubsPath === edited.targetSubsPath ? edited.subtitleLanguage : undefined,
     detectedLanguage:
       episodes[index]?.targetSubsPath === edited.targetSubsPath ? edited.detectedLanguage : undefined,
   };

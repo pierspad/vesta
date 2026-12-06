@@ -9,7 +9,7 @@
   import PathPreviewModal from "$lib/modals/PathPreviewModal.svelte";
   import ConfirmDialog from "$lib/modals/ConfirmDialog.svelte";
   import { createSnackbarNotifier } from "$lib/stores/snackbarStore.svelte";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { locale } from "$lib/i18n";
   import { getFileName } from "$lib/utils/models";
   import { aiStore } from "$lib/stores/aiStore.svelte";
@@ -45,9 +45,10 @@
 
   interface Props {
     active?: boolean;
+    pluginHandoff?: { nonce: number; videoPath: string; subtitlePath: string } | null;
   }
 
-  let { active = true }: Props = $props();
+  let { active = true, pluginHandoff = null }: Props = $props();
 
   let t = $derived($locale);
   let selectedEngine = $state<TranscribeTierEntry | null | undefined>(undefined);
@@ -356,6 +357,58 @@
     void safePlayAudio("replayCurrentSubtitle");
   }
 
+  async function openSubtitleFile(path: string, videoPath = "") {
+    status = await invoke<SyncStatus>("sync_load_srt", { path });
+    audioElement?.pause();
+    isPlaying = false;
+    cleanupAudioSrc();
+    audioError = null;
+    audioDuration = 0;
+    currentVideoTime = 0;
+    currentPage = 1;
+    wizardSubtitle = null;
+    resetOffset();
+    await loadSubtitles();
+    await loadAnchors();
+    wizardHistory = [];
+    showSaveSuggestion = false;
+    const nextId = computeNextCheckpoint();
+    if (nextId !== null) await goToCheckpoint(nextId, { updateList: false, scrollList: false, autoplay: false });
+    if (videoPath) {
+      try {
+        await attachMediaFile(videoPath);
+      } catch (error) {
+        showSnackbar(`${t("sync.errorLoadingAudio")} ${errorMessage(error)}`, "error");
+      }
+    } else {
+      await tryAutoSelectMediaForSrt(path);
+    }
+  }
+
+  let lastPluginHandoff = 0;
+  let loadingPluginHandoff = $state(false);
+  let pendingPluginHandoff = $state<Props["pluginHandoff"]>(null);
+  async function applyPluginHandoff(handoff: NonNullable<Props["pluginHandoff"]>) {
+    pendingPluginHandoff = null;
+    loadingPluginHandoff = true;
+    try {
+      await openSubtitleFile(handoff.subtitlePath, handoff.videoPath);
+    } catch (error) {
+      showSnackbar(`${t("sync.errorLoadingSrt")} ${errorMessage(error)}`, "error");
+    } finally {
+      loadingPluginHandoff = false;
+    }
+  }
+  $effect(() => {
+    const handoff = pluginHandoff;
+    if (!active || !handoff || handoff.nonce === lastPluginHandoff || loadingPluginHandoff || isPreparingMedia || syncEditBusy) return;
+    lastPluginHandoff = handoff.nonce;
+    untrack(() => {
+      if (status?.is_loaded) pendingPluginHandoff = handoff;
+      else void applyPluginHandoff(handoff);
+    });
+  });
+
   async function selectSrtFile() {
     if (isPreparingMedia) return;
     try {
@@ -365,22 +418,7 @@
       });
       if (selected) {
         const selectedPath = selected as string;
-        status = await invoke<SyncStatus>("sync_load_srt", {
-          path: selectedPath,
-        });
-        await loadSubtitles();
-        await loadAnchors();
-        wizardHistory = [];
-        showSaveSuggestion = false;
-        const nextId = computeNextCheckpoint();
-        if (nextId !== null) {
-          await goToCheckpoint(nextId, {
-            updateList: false,
-            scrollList: false,
-            autoplay: false,
-          });
-        }
-        await tryAutoSelectMediaForSrt(selectedPath);
+        await openSubtitleFile(selectedPath);
       }
     } catch (e) {
       showSnackbar(`${t("sync.errorLoadingSrt")} ${errorMessage(e)}`, "error");
@@ -710,7 +748,7 @@
     if (!active) return;
     handleSyncKeydown(e, {
       active,
-      showResetModal,
+      showResetModal: showResetModal || !!pendingPluginHandoff,
       expandedPathField,
       subtitleContextMenu,
       canStartAutoSync:
@@ -1058,9 +1096,19 @@
       onGoTo={(sub) => { void goToSubtitleManual(sub); }}
     />
   {/if}
-
-
-
+  <ConfirmDialog
+    show={!!pendingPluginHandoff}
+    title={t("common.replaceFilesTitle")}
+    message={t("common.replaceFilesMessage")}
+    confirmText={t("common.confirm")}
+    cancelText={t("common.cancel")}
+    on:cancel={() => (pendingPluginHandoff = null)}
+    on:confirm={() => {
+      if (pendingPluginHandoff && !syncEditBusy && !isPreparingMedia) {
+        void applyPluginHandoff(pendingPluginHandoff);
+      }
+    }}
+  />
 
   <ConfirmDialog
     show={showResetModal}

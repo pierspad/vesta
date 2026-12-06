@@ -41,10 +41,10 @@ All 15 locale catalogs in `apps/vesta-gui/src/lib/i18n/locales/` (`ar`, `de`, `e
 
 ## Plugin SDK & Headless Testing
 
-[`docs/examples/plugin-hello/vesta_plugin.py`](docs/examples/plugin-hello/vesta_plugin.py) provides the zero-dependency Python SDK and headless validator:
-- `python3 docs/examples/plugin-hello/vesta_plugin.py init <dir> --id <id> --name "<Name>"` — Scaffold a plugin.
-- `python3 docs/examples/plugin-hello/vesta_plugin.py validate <dir>` — Validate `vesta-plugin.json`.
-- `python3 docs/examples/plugin-hello/vesta_plugin.py test <dir>` — Headless stdio JSON-RPC smoke test (`initialize` → `render` → widget tree validation → `shutdown`).
+[`docs/plugin-sdk/vesta_plugin.py`](docs/plugin-sdk/vesta_plugin.py) provides the zero-dependency Python SDK and headless validator:
+- `python3 docs/plugin-sdk/vesta_plugin.py init <dir> --id <id> --name "<Name>"` — Scaffold a plugin.
+- `python3 docs/plugin-sdk/vesta_plugin.py validate <dir>` — Validate `vesta-plugin.json`.
+- `python3 docs/plugin-sdk/vesta_plugin.py test <dir>` — Headless stdio JSON-RPC smoke test (`initialize` → `render` → widget tree validation → `shutdown`).
 
 ## Feature Scorecard & Continuous Audit
 

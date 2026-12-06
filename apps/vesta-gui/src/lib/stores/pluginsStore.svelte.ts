@@ -90,7 +90,7 @@ class PluginsStore {
         }
       );
 
-      await listen<{ videoPath: string; subtitlePath: string }>(
+      await listen<{ videoPath: string; subtitlePath: string; subtitleLanguage?: string }>(
         "plugin:openInFlashcards",
         (event) => {
           window.dispatchEvent(
@@ -100,6 +100,9 @@ class PluginsStore {
           );
         }
       );
+      await listen<{ videoPath: string; subtitlePath: string }>("plugin:openInSynchronize", (event) => {
+        window.dispatchEvent(new CustomEvent("vesta-plugin-open-synchronize", { detail: event.payload }));
+      });
     } catch {
       // In non-Tauri or test environments, listener registration is safely skipped.
     }

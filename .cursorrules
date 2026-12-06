@@ -98,7 +98,7 @@ vesta/
 - **Whisper (`lib/vesta-transcribe` + `vendor/whisper-rs-sys-0.15.0`)**: Pinned via `[patch.crates-io]` to link split GGML static archives (`whisper`, `ggml`, `ggml-base`, `ggml-cpu`), guarded by `bindgen-drift-check.yml`. Optional GPU features (`vulkan`, `cuda`, `rocm`, `sycl`) are mutually exclusive build targets (Linux desktop enables `vulkan`) and always fall back cleanly to CPU at runtime.
 - **Offline & Vision OCR (`lib/vesta-ocr`)**: Pure-Rust PaddleOCR v4 ONNX (`LocalOcrBackend`, unaffected by AI Kill Switch) + Vision LLM failover (`CompositeOcrBackend`) for bitmap tracks (PGS/VobSub/DVB/XSUB) and burned-in video ROIs.
 - **MCP Server (`cli/vesta-mcp`)**: `rmcp` over stdio exposing 24 tools (documented in [`docs/MCP.md`](docs/MCP.md)) with canonicalized `--read-root` / `--output-root` isolation and server-side provider profiles. Also embedded in `vesta-cli mcp` / `vesta mcp`.
-- **Plugin SDK (`docs/PLUGINS.md`)**: Out-of-process JSON-RPC 2.0 stdio plugins rendered through Vesta's 26-widget schema (`PluginRenderer.svelte`) and validated with `docs/examples/plugin-hello/vesta_plugin.py`.
+- **Plugin SDK (`docs/PLUGINS.md`)**: Out-of-process JSON-RPC 2.0 stdio plugins rendered through Vesta's 26-widget schema (`PluginRenderer.svelte`) and validated with `docs/plugin-sdk/vesta_plugin.py`.
 
 ---
 

@@ -79,19 +79,26 @@ describe("resolveEpisodeNoteType", () => {
     expect(result.id).toBe("custom:movie");
   });
 
-  it("uses detected content language after filename inference and before the fallback", () => {
+  it("prefers subtitle content over filename inference and the fallback", () => {
     const detected = resolveEpisodeNoteType(
       { targetSubsPath: "/Show/E01.srt", detectedLanguage: "ja-JP" },
       types,
       "predef:it",
     );
-    const pathWins = resolveEpisodeNoteType(
+    const contentWins = resolveEpisodeNoteType(
       { targetSubsPath: "/Show/E01.en.srt", detectedLanguage: "ja" },
       types,
       "predef:it",
     );
     expect(detected.id).toBe("predef:ja");
-    expect(pathWins.id).toBe("predef:en");
+    expect(contentWins.id).toBe("predef:ja");
+  });
+
+  it("uses provider metadata before ambiguous names and content guesses, preserving manual choices", () => {
+    const episode = { targetSubsPath: "/films/El.Camino.2019-NTG-HI.srt", subtitleLanguage: "en", detectedLanguage: "ja" };
+    expect(resolveEpisodeNoteType(episode, types, "predef:it").id).toBe("predef:en");
+    expect(resolveEpisodeNoteType({ ...episode, noteTypeId: "predef:it" }, types, "default").id).toBe("predef:it");
+    expect(resolveEpisodeNoteType({ targetSubsPath: episode.targetSubsPath }, types, "predef:en").id).toBe("predef:en");
   });
 
   it("does not map a language to a custom note type and recovers from deleted IDs", () => {

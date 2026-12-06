@@ -14,7 +14,7 @@ vesta-mcp --read-root /absolute/path/to/media --output-root /absolute/path/to/ex
 
 Both directories must already exist. Repeat `--read-root` to allow additional
 input directories. Pass `--plugins-dir /path/to/plugins` to override the default
-platform plugin directory (`<app_data>/vesta/plugins`). Once started, the process
+platform plugin directory (`<data_dir>/vesta/plugins`). Once started, the process
 speaks MCP on stdin/stdout; it does not provide an interactive terminal prompt.
 See [the integration guide](../../docs/MCP.md) for client configuration, all 24
 tool schemas, and lifecycle behavior.

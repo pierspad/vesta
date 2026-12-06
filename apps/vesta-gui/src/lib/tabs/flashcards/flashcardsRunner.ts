@@ -139,7 +139,7 @@ export function buildFirstEpisodeFlashcardConfig({
   mediaSettings: MediaSettings;
   videoHwAccel: string;
   activeNoteType: NoteTypeDef;
-  getEpisodeNoteType: (ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage">) => NoteTypeDef;
+  getEpisodeNoteType: (ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">) => NoteTypeDef;
   targetLanguage: string;
 }) {
   return buildFlashcardConfig({

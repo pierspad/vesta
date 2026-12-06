@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mount, tick, unmount } from "svelte";
 import SyncTab from "./SyncTab.svelte";
 import SyncTabActiveHarness from "$lib/test/fixtures/SyncTabActiveHarness.svelte";
+import { HandoffBox } from "./flashcardsHandoffState.svelte";
 import { whisperModelsStore } from "$lib/stores/whisperModelsStore.svelte";
 import { aiStore } from "$lib/stores/aiStore.svelte";
 import { invokeCommand } from "$lib/services/tauriClient";
@@ -545,5 +546,126 @@ it("resets loaded subtitles, audio, and status after confirming New Sync", async
     expect(target.querySelector("video")?.getAttribute("src")).toBeNull();
   } finally {
     await unmount(component);
+  }
+});
+
+
+it("loads a plugin subtitle and its explicitly associated video into Synchronize", async () => {
+  setupSyncInvokeMock();
+  vi.spyOn(whisperModelsStore, "refreshModels").mockResolvedValue();
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = mount(SyncTab, { target, props: { active: true, pluginHandoff: {
+    nonce: 1, subtitlePath: "/downloads/Film-HI.srt", videoPath: "/media/Film.mp4",
+  } } });
+  try {
+    await vi.waitFor(() => expect(invokeCommand).toHaveBeenCalledWith("sync_set_video", { path: "/media/Film.mp4" }));
+    expect(invokeCommand).toHaveBeenCalledWith("sync_load_srt", { path: "/downloads/Film-HI.srt" });
+    expect(invokeCommand).not.toHaveBeenCalledWith("sync_suggest_media_for_srt", expect.anything());
+  } finally {
+    await unmount(component);
+    target.remove();
+  }
+});
+
+it("prompts before replacing a loaded sync session on plugin handoff and supports cancel/confirm", async () => {
+  setupSyncInvokeMock();
+  vi.spyOn(whisperModelsStore, "refreshModels").mockResolvedValue();
+  const handoff = new HandoffBox();
+  handoff.current = { nonce: 1, subtitlePath: "/downloads/First.srt", videoPath: "/media/First.mp4" };
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = mount(SyncTab, {
+    target,
+    props: {
+      active: true,
+      get pluginHandoff() {
+        return handoff.current;
+      },
+    },
+  });
+  try {
+    await vi.waitFor(() => expect(invokeCommand).toHaveBeenCalledWith("sync_set_video", { path: "/media/First.mp4" }));
+    vi.mocked(invokeCommand).mockClear();
+
+    handoff.current = { nonce: 2, subtitlePath: "/downloads/Second.srt", videoPath: "/media/Second.mp4" };
+    await tick();
+
+    const dialog = await vi.waitFor(() => {
+      const el = target.querySelector('[role="dialog"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const [cancelBtn] = Array.from(dialog.querySelectorAll("button"));
+    cancelBtn.click();
+    await tick();
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
+    expect(invokeCommand).not.toHaveBeenCalledWith("sync_load_srt", expect.anything());
+
+    handoff.current = { nonce: 3, subtitlePath: "/downloads/Third.srt", videoPath: "/media/Third.mp4" };
+    await tick();
+    const confirmDialog = await vi.waitFor(() => {
+      const el = target.querySelector('[role="dialog"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const confirmBtn = Array.from(confirmDialog.querySelectorAll("button")).at(-1)!;
+    confirmBtn.click();
+
+    await vi.waitFor(() => expect(invokeCommand).toHaveBeenCalledWith("sync_load_srt", { path: "/downloads/Third.srt" }));
+    await vi.waitFor(() => expect(invokeCommand).toHaveBeenCalledWith("sync_set_video", { path: "/media/Third.mp4" }));
+  } finally {
+    await unmount(component);
+    target.remove();
+  }
+});
+
+it("reports audio loading error and allows subtitle-only auto media suggestion on plugin handoff", async () => {
+  const snackSpy = vi.spyOn(snackbar, "show").mockImplementation(() => {});
+  setupSyncInvokeMock({
+    sync_set_video: () => {
+      throw new Error("corrupt media");
+    },
+  });
+  vi.spyOn(whisperModelsStore, "refreshModels").mockResolvedValue();
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = mount(SyncTab, {
+    target,
+    props: {
+      active: true,
+      pluginHandoff: { nonce: 1, subtitlePath: "/downloads/OnlySub.srt", videoPath: "/media/Broken.mp4" },
+    },
+  });
+  try {
+    await vi.waitFor(() =>
+      expect(
+        snackSpy.mock.calls.some(
+          ([msg, kind]) => typeof msg === "string" && msg.includes("corrupt media") && kind === "error",
+        ),
+      ).toBe(true),
+    );
+    expect(snackSpy.mock.calls.some(([msg]) => msg.toLowerCase().includes("audio") || msg.toLowerCase().includes("media"))).toBe(true);
+  } finally {
+    await unmount(component);
+    target.remove();
+  }
+
+  vi.mocked(invokeCommand).mockClear();
+  setupSyncInvokeMock();
+  const target2 = document.createElement("div");
+  document.body.append(target2);
+  const component2 = mount(SyncTab, {
+    target: target2,
+    props: {
+      active: true,
+      pluginHandoff: { nonce: 2, subtitlePath: "/downloads/SubOnly.srt", videoPath: "" },
+    },
+  });
+  try {
+    await vi.waitFor(() => expect(invokeCommand).toHaveBeenCalledWith("sync_suggest_media_for_srt", { srtPath: "/downloads/SubOnly.srt" }));
+  } finally {
+    await unmount(component2);
+    target2.remove();
   }
 });

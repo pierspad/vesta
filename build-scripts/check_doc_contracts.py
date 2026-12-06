@@ -335,7 +335,7 @@ def extract_plugin_contracts() -> Dict[str, Any]:
     if wt_match:
         widget_types = sorted(re.findall(r'"([^"]+)"', wt_match.group(1)))
 
-    py_sdk_path = ROOT / "docs" / "examples" / "plugin-hello" / "vesta_plugin.py"
+    py_sdk_path = ROOT / "docs" / "plugin-sdk" / "vesta_plugin.py"
     py_source = py_sdk_path.read_text(encoding="utf-8")
     py_tree = ast.parse(py_source)
     py_builders: Dict[str, List[str]] = {}
@@ -431,7 +431,7 @@ def extract_plugin_contracts() -> Dict[str, Any]:
                 "first_party_plugins": first_party_plugins,
             }
         ),
-        "docs": ["docs/PLUGINS.md", "docs/examples/plugin-hello/vesta_plugin.py"],
+        "docs": ["docs/PLUGINS.md", "docs/plugin-sdk/vesta_plugin.py"],
     }
 
 

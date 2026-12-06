@@ -67,7 +67,7 @@ Use `vesta-cli.exe` (or `vesta-mcp.exe`) on Windows. Standalone `vesta-mcp` omit
 server requires existing roots and does not create them. Repeat
 `--read-root` for additional input directories. Pass `--provider-config <PATH>`
 to enable translation and transcription profiles, and `--plugins-dir <PATH>` to
-override the default platform plugins directory (`<app_data>/vesta/plugins`).
+override the default platform plugins directory (`<data_dir>/vesta/plugins`).
 The server exposes no application credentials or arbitrary shell execution. Subtitle paths are canonicalized and
 must remain inside a declared read root, including when symlinks are involved.
 Subtitle inputs are limited to 16 MiB and supported subtitle extensions.

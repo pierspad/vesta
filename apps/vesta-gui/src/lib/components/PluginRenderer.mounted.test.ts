@@ -1386,3 +1386,17 @@ it("toggles password visibility on passwordInput and settings password fields", 
   await tick();
   expect(settingInput.type).toBe("text");
 });
+
+it("opens the containing folder of a plugin output through the native host", async () => {
+  const target = document.createElement("div");
+  document.body.append(target);
+  components.push(mount(PluginRenderer, { target, props: { pluginId: "test-plugin", initialRoot: {
+    type: "fileOutput", path: "/downloads/Movie-HI.srt", label: "Saved subtitle",
+  } } }));
+  await tick();
+  const button = target.querySelector<HTMLButtonElement>('button[aria-label="Open output folder"]');
+  expect(button).not.toBeNull();
+  button!.click();
+  await tick();
+  expect(invokeCommand).toHaveBeenCalledWith("open_output_path", { path: "/downloads/Movie-HI.srt", folder: true });
+});

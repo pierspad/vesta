@@ -428,3 +428,31 @@ test("Settings ITT has fixed Local ITT server and non-removable default tier pri
     }]],
   }]);
 });
+
+
+test("Plugin outputs open their folder and Synchronize receives subtitle handoffs", async ({ page }) => {
+  await page.evaluate(async () => {
+    await window.browserFixture.emitPluginSynchronize({ subtitlePath: "/downloads/Film-HI.srt", videoPath: "" });
+  });
+  await expect.poll(() => callsFor(page, "sync_load_srt")).toEqual([{ path: "/downloads/Film-HI.srt" }]);
+  // Existing work requires an explicit replacement; cancellation preserves it.
+  await page.evaluate(() => window.browserFixture.emitPluginSynchronize({ subtitlePath: "/downloads/Other.srt", videoPath: "" }));
+  const confirm = page.getByRole("dialog").filter({ hasText: "Replace loaded files?" });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect.poll(() => callsFor(page, "sync_load_srt")).toHaveLength(1);
+
+  await page.evaluate(() => window.browserFixture.setPluginView({ root: { type: "column", children: [
+    { type: "button", id: "downloads", label: "Downloads", variant: "secondary", icon: "download", placement: "header" },
+    { type: "button", id: "settings", label: "Settings", variant: "settings", placement: "header" },
+    { type: "fileOutput", path: "/downloads/Film-HI.srt", label: "Saved subtitle" },
+  ] } }));
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  await page.getByPlaceholder("https://github.com/owner/repository").fill("https://github.com/vesta/demo-plugin");
+  await page.getByRole("button", { name: "Install Plugin", exact: true }).click();
+  await page.locator("dialog").getByRole("button", { name: "Confirm & Install", exact: true }).click();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Downloads", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Open output folder", exact: true }).click();
+  await expect.poll(() => callsFor(page, "open_output_path")).toEqual([{ path: "/downloads/Film-HI.srt", folder: true }]);
+});

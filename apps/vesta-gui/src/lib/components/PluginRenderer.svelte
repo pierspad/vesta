@@ -542,9 +542,9 @@
     await writeClipboard(path, t("common.copied"));
   }
 
-  async function openPath(path: string): Promise<void> {
+  async function openPath(path: string, folder = false): Promise<void> {
     try {
-      await invokeCommand("open_output_path", { path, folder: false });
+      await invokeCommand("open_output_path", { path, folder });
     } catch (e: any) {
       snackbar.show(e?.message || String(e), "error");
     }
@@ -730,7 +730,9 @@
     <svg class={cls} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
   {:else if name === "download"}
     <svg class={cls} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-  {:else if name === "sparkles" || name === "cards"}
+  {:else if name === "cards"}
+    <svg class={cls} aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3h10M5 7h14M4 11h16v9H4z"/></svg>
+  {:else if name === "sparkles"}
     <svg class={cls} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
   {:else if name === "info"}
     <svg class={cls} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -1557,6 +1559,11 @@
             onclick={() => openPath(node.path)}
           >
             {@render renderIcon("external", "w-4 h-4")}
+          </button>
+          <button type="button" class="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white transition-colors"
+            title={t("common.openOutputFolder")} aria-label={t("common.openOutputFolder")}
+            onclick={() => openPath(node.path, true)}>
+            {@render renderIcon("folder", "w-4 h-4")}
           </button>
         </div>
       </div>
