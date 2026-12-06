@@ -140,21 +140,14 @@ _No open bugs._
 | ID | Priority | Effort | Status | Area | Title | Milestone |
 |---|---|---|---|---|---|---|
 | `RM-001` | `P1` | `S` | `planned` | Quality Gates, Docs & CI | Add Playwright visual & RTL (ar) layout regression checks across plugin screens | - |
-| `RM-002` | `P2` | `M` | `planned` | CLI & MCP | Emit structured JSONL progress events across all standalone engine CLIs | - |
-| `RM-003` | `P2` | `M` | `proposed` | Transcribe & VAD | Surface whisper-bench hardware recommendation directly in WhisperSettingsPanel | - |
 
 ## Technical Debt Backlog
 
-- **Items (`tech_debt.toml`):** 3 open/deferred, 0 resolved (3 total)
-
-| ID | Kind | Priority | Effort | Status | Area | Target | Summary |
-|---|---|---|---|---|---|---|---|
-| `DEBT-001` | `refactor` | `P2` | `S` | `open` | CLI & MCP | `cli/*/Cargo.toml` | Eliminate cargo doc bin/lib filename collisions across 8 dual library+CLI pairs |
-| `DEBT-002` | `architecture` | `P2` | `L` | `open` | GUI, Settings & i18n | `apps/vesta-gui/src/lib` | Decompose >1000-line Svelte orchestrator components into focused subcomponents and stores |
-| `DEBT-003` | `dependency` | `P3` | `S` | `open` | Quality Gates, Docs & CI | `apps/whisper-bench/src-tauri/Cargo.toml` | Adopt workspace dependency inheritance in whisper-bench manifest |
+- **Items (`tech_debt.toml`):** 0 open/deferred, 3 resolved (3 total)
 
 ## Recent Audit Runs
 
 | Run ID | Timestamp | Scope | Outcome | Summary |
 |---|---|---|---|---|
 | `RUN-2026-12-06-01` | `2026-12-06T21:01:56Z` | `full-repo (core, lib, cli, vesta-gui, docs, ci, scorecard-v3)` | `pass` | Wave 4 complete: Rust security/concurrency/perf hardening, Svelte 5/Vite/a11y/i18n fixes, Cargo workspace & doc contracts, CI hardening, DB v3. |
+| `RUN-2026-12-06-02` | `2026-12-06T21:55:09Z` | `DEBT-001/002/003 + RM-002/003` | `pass` | Resolved DEBT-001..003 and shipped RM-002..003: zero cargo doc collisions, whisper-bench workspace inheritance & Settings recommendation UI, unified --json CLI JSONL framing, and modularized 4 Svelte files <= 640 lines. |
