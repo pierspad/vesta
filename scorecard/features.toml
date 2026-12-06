@@ -500,7 +500,7 @@ notes = "Stdio JSON-RPC plugin host runtime with env allowlist, scoped permissio
 [[item]]
 id = "PL-03"
 area = "plugins"
-feature = "Host widget tree SDK (23 PluginRenderer widgets & vesta_plugin.py)"
+feature = "Host widget tree SDK (26 PluginRenderer widgets & vesta_plugin.py)"
 gui = "yes"
 cli = "yes"
 mcp = "yes"
@@ -510,7 +510,7 @@ playwright = "yes"
 smoke = "yes"
 audit_status = "verified"
 last_audited = "2026-11-23"
-notes = "Host widget tree SDK (23 PluginRenderer widgets & vesta_plugin.py headless validator/smoke runner), exposed across GUI, CLI SDK, and MCP call_plugin."
+notes = "Host widget tree SDK (26 PluginRenderer widgets & vesta_plugin.py headless validator/smoke runner), exposed across GUI, CLI SDK, and MCP call_plugin."
 
 [[item]]
 id = "PL-04"
@@ -705,7 +705,7 @@ playwright = "na"
 smoke = "yes"
 audit_status = "verified"
 last_audited = "2026-11-23"
-notes = "Contract & manifest verification across 109 IPC commands, 24 MCP tools, 9 CLI crates, 23 plugin widgets, 12 library APIs, markdown links, and browser_ipc_contract.py."
+notes = "Contract & manifest verification across 109 IPC commands, 24 MCP tools, 9 CLI crates, 26 plugin widgets, 12 library APIs, markdown links, and browser_ipc_contract.py."
 
 [[item]]
 id = "QC-02"

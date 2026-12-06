@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Validate scorecard/*.toml, scan live codebase metrics, and render docs/SCORECARD.md."""
+"""Validate scorecard catalogs (`scorecard/*.toml`, `audit_log.jsonl`), scan live codebase metrics, and render `docs/SCORECARD.md`."""
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import pathlib
 import re
 import sys
@@ -32,6 +33,16 @@ RELIABILITY_STATUS_VALUES = {"pass", "partial", "fail"}
 SEVERITY_VALUES = {"critical", "high", "medium", "low"}
 WORK_STATUS_VALUES = {"open", "in_progress", "fixed", "deferred"}
 BUG_CATEGORY_VALUES = {"security", "panic", "bug", "doc_drift", "test_gap"}
+
+PRIORITY_VALUES = {"P0", "P1", "P2", "P3"}
+TRIAGE_STATE_VALUES = {"new", "triaged", "confirmed", "needs_info", "duplicate", "wontfix"}
+MILESTONE_KIND_VALUES = {"release", "audit_wave", "initiative"}
+MILESTONE_STATUS_VALUES = {"planned", "active", "completed", "cancelled"}
+ROADMAP_STATUS_VALUES = {"proposed", "planned", "in_progress", "blocked", "shipped", "dropped"}
+EFFORT_VALUES = {"XS", "S", "M", "L", "XL"}
+TECH_DEBT_KIND_VALUES = {"refactor", "architecture", "perf", "test_infra", "dependency", "docs", "dx"}
+TECH_DEBT_STATUS_VALUES = {"open", "in_progress", "fixed", "deferred", "wontfix"}
+AUDIT_OUTCOME_VALUES = {"pass", "partial", "fail"}
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
@@ -226,6 +237,26 @@ def _require_str(
     return val
 
 
+def _optional_str(item: dict[str, Any], field: str, ctx: str, errors: list[str], default: str = "") -> str:
+    if field not in item:
+        return default
+    val = item[field]
+    if not isinstance(val, str):
+        errors.append(f"{ctx}: field '{field}' must be a string")
+        return default
+    return val
+
+
+def _optional_str_list(item: dict[str, Any], field: str, ctx: str, errors: list[str]) -> list[str]:
+    if field not in item:
+        return []
+    val = item[field]
+    if not isinstance(val, list) or not all(isinstance(v, str) for v in val):
+        errors.append(f"{ctx}: field '{field}' must be a list of strings")
+        return []
+    return [v.strip() for v in val if v.strip()]
+
+
 def _require_enum(
     item: dict[str, Any], field: str, allowed: set[str], ctx: str, errors: list[str]
 ) -> str:
@@ -235,42 +266,141 @@ def _require_enum(
     return val
 
 
+def _optional_enum(
+    item: dict[str, Any], field: str, allowed: set[str], ctx: str, errors: list[str], default: str
+) -> str:
+    val = _optional_str(item, field, ctx, errors, default=default)
+    if val and val not in allowed:
+        errors.append(f"{ctx}: invalid {field}='{val}' (expected one of {sorted(allowed)})")
+    return val
+
+
+def _optional_date(item: dict[str, Any], field: str, ctx: str, errors: list[str]) -> str:
+    val = _optional_str(item, field, ctx, errors, default="")
+    if val and not DATE_RE.match(val):
+        errors.append(f"{ctx}: {field} must be YYYY-MM-DD")
+    return val
+
+
+def _check_dag_cycles(deps_by_id: dict[str, list[str]], errors: list[str]) -> None:
+    state: dict[str, int] = {}  # 0=unvisited, 1=visiting, 2=done
+
+    def dfs(node: str, stack: list[str]) -> None:
+        st = state.get(node, 0)
+        if st == 2:
+            return
+        if st == 1:
+            cycle = " -> ".join([*stack[stack.index(node) :], node])
+            errors.append(f"roadmap.toml: dependency cycle detected ({cycle})")
+            return
+        state[node] = 1
+        stack.append(node)
+        for dep in deps_by_id.get(node, []):
+            if dep in deps_by_id:
+                dfs(dep, stack)
+        stack.pop()
+        state[node] = 2
+
+    for nid in deps_by_id:
+        if state.get(nid, 0) == 0:
+            dfs(nid, [])
+
+
 def load_and_validate(repo_root: pathlib.Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """Load and validate all 4 scorecard/*.toml catalogs."""
+    """Load and validate all scorecard catalogs (`scorecard/*.toml` and optional `audit_log.jsonl`)."""
     scorecard_dir = repo_root / "scorecard"
-    files = {
+    required_files = {
         "features": scorecard_dir / "features.toml",
         "reliability": scorecard_dir / "reliability.toml",
         "performance": scorecard_dir / "performance.toml",
         "bugs": scorecard_dir / "bugs.toml",
     }
+    optional_files = {
+        "milestones": scorecard_dir / "milestones.toml",
+        "roadmap": scorecard_dir / "roadmap.toml",
+        "tech_debt": scorecard_dir / "tech_debt.toml",
+    }
     errors: list[str] = []
     parsed: dict[str, dict[str, Any]] = {}
 
-    for key, path in files.items():
+    def _load_toml_doc(key: str, path: pathlib.Path, *, required: bool) -> None:
         if not path.is_file():
-            errors.append(f"Missing scorecard file: {path.relative_to(repo_root)}")
-            continue
+            if required:
+                errors.append(f"Missing scorecard file: {path.relative_to(repo_root)}")
+            return
         try:
             doc = tomllib.loads(path.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as exc:
             errors.append(f"Invalid TOML in {path.name}: {exc}")
-            continue
-        if doc.get("schema_version") != 1:
+            return
+        if doc.get("schema_version") not in {1, 2}:
             errors.append(f"{path.name}: expected schema_version = 1")
         if not DATE_RE.match(str(doc.get("last_updated", ""))):
             errors.append(f"{path.name}: invalid or missing last_updated YYYY-MM-DD")
         items = doc.get("item")
         if not isinstance(items, list):
             errors.append(f"{path.name}: must define [[item]] entries or item = []")
-            continue
+            return
         if key in {"features", "reliability"} and not items:
             errors.append(f"{path.name}: must define non-empty [[item]] entries")
-            continue
+            return
         parsed[key] = doc
+
+    for key, path in required_files.items():
+        _load_toml_doc(key, path, required=True)
+    for key, path in optional_files.items():
+        _load_toml_doc(key, path, required=False)
 
     if errors:
         return parsed, errors
+
+    fallback_date = str(parsed["features"]["last_updated"])
+    for key in optional_files:
+        if key not in parsed:
+            parsed[key] = {"schema_version": 1, "last_updated": fallback_date, "item": [], "_present": False}
+        else:
+            parsed[key]["_present"] = True
+
+    audit_log_path = scorecard_dir / "audit_log.jsonl"
+    audit_runs: list[dict[str, Any]] = []
+    if audit_log_path.is_file():
+        seen_run_ids: set[str] = set()
+        for line_no, raw in enumerate(audit_log_path.read_text(encoding="utf-8").splitlines(), start=1):
+            stripped = raw.strip()
+            if not stripped:
+                continue
+            ctx = f"audit_log.jsonl:{line_no}"
+            try:
+                entry = json.loads(stripped)
+            except json.JSONDecodeError as exc:
+                errors.append(f"{ctx}: invalid JSON ({exc})")
+                continue
+            if not isinstance(entry, dict):
+                errors.append(f"{ctx}: entry must be a JSON object")
+                continue
+            rid = _require_str(entry, "id", ctx, errors)
+            if rid:
+                if rid in seen_run_ids:
+                    errors.append(f"{ctx}: duplicate audit run id '{rid}'")
+                seen_run_ids.add(rid)
+            _require_str(entry, "timestamp", ctx, errors)
+            _require_str(entry, "scope", ctx, errors)
+            _require_enum(entry, "outcome", AUDIT_OUTCOME_VALUES, ctx, errors)
+            _require_str(entry, "summary", ctx, errors)
+            _optional_str(entry, "milestone_id", ctx, errors, default="")
+            _optional_str(entry, "actor", ctx, errors, default="agent")
+            _optional_str(entry, "git_sha", ctx, errors, default="")
+            if "gates" in entry and not isinstance(entry["gates"], list):
+                errors.append(f"{ctx}: 'gates' must be a list")
+            if "metrics" in entry and not isinstance(entry["metrics"], dict):
+                errors.append(f"{ctx}: 'metrics' must be an object")
+            audit_runs.append(entry)
+    parsed["audit_runs"] = {
+        "schema_version": 1,
+        "last_updated": fallback_date,
+        "item": audit_runs,
+        "_present": audit_log_path.is_file(),
+    }
 
     audit_refs: dict[str, str] = {}
 
@@ -318,7 +448,7 @@ def load_and_validate(repo_root: pathlib.Path) -> tuple[dict[str, dict[str, Any]
             if pid in perf_ids:
                 errors.append(f"{ctx}: duplicate id '{pid}'")
             perf_ids.add(pid)
-        aref = _require_str(item, "audit_ref", ctx, errors)
+        aref = _optional_str(item, "audit_ref", ctx, errors, default="").strip()
         if aref:
             if aref in audit_refs:
                 errors.append(f"{ctx}: duplicate audit_ref '{aref}' (seen in {audit_refs[aref]})")
@@ -331,6 +461,16 @@ def load_and_validate(repo_root: pathlib.Path) -> tuple[dict[str, dict[str, Any]
         _require_str(item, "impact", ctx, errors)
         _require_str(item, "fix_plan", ctx, errors)
         _require_str(item, "verification", ctx, errors)
+        _optional_enum(item, "priority", PRIORITY_VALUES, ctx, errors, "P2")
+        fid = _optional_str(item, "feature_id", ctx, errors, default="")
+        if fid and fid not in feat_ids:
+            errors.append(f"{ctx}: unknown feature_id '{fid}'")
+        _optional_str(item, "baseline_metric", ctx, errors, default="")
+        _optional_str(item, "target_metric", ctx, errors, default="")
+        _optional_str(item, "achieved_metric", ctx, errors, default="")
+        _optional_str(item, "fixed_commit", ctx, errors, default="")
+        _optional_date(item, "opened_at", ctx, errors)
+        _optional_date(item, "closed_at", ctx, errors)
 
     # 4. bugs.toml
     bug_ids: set[str] = set()
@@ -341,7 +481,7 @@ def load_and_validate(repo_root: pathlib.Path) -> tuple[dict[str, dict[str, Any]
             if bid in bug_ids:
                 errors.append(f"{ctx}: duplicate id '{bid}'")
             bug_ids.add(bid)
-        aref = _require_str(item, "audit_ref", ctx, errors)
+        aref = _optional_str(item, "audit_ref", ctx, errors, default="").strip()
         if aref:
             if aref in audit_refs:
                 errors.append(f"{ctx}: duplicate audit_ref '{aref}' (seen in {audit_refs[aref]})")
@@ -355,6 +495,102 @@ def load_and_validate(repo_root: pathlib.Path) -> tuple[dict[str, dict[str, Any]
         res = _require_str(item, "resolution", ctx, errors, allow_empty=(status != "fixed"))
         if status == "fixed" and not res.strip():
             errors.append(f"{ctx}: fixed item '{bid}' requires non-empty 'resolution'")
+        _optional_enum(item, "priority", PRIORITY_VALUES, ctx, errors, "P2")
+        _optional_enum(item, "triage_state", TRIAGE_STATE_VALUES, ctx, errors, "new")
+        fid = _optional_str(item, "feature_id", ctx, errors, default="")
+        if fid and fid not in feat_ids:
+            errors.append(f"{ctx}: unknown feature_id '{fid}'")
+        _optional_str_list(item, "affected_files", ctx, errors)
+        _optional_str(item, "repro_steps", ctx, errors, default="")
+        _optional_str(item, "root_cause", ctx, errors, default="")
+        _optional_str(item, "regression_test", ctx, errors, default="")
+        _optional_str(item, "fixed_commit", ctx, errors, default="")
+        _optional_str(item, "source", ctx, errors, default="audit")
+        _optional_date(item, "opened_at", ctx, errors)
+        _optional_date(item, "updated_at", ctx, errors)
+        _optional_date(item, "closed_at", ctx, errors)
+
+    # 5. milestones.toml (optional)
+    milestone_ids: set[str] = set()
+    for idx, item in enumerate(parsed["milestones"]["item"], start=1):
+        ctx = f"milestones.toml[[{idx}]]"
+        mid = _require_str(item, "id", ctx, errors)
+        if mid:
+            if mid in milestone_ids:
+                errors.append(f"{ctx}: duplicate id '{mid}'")
+            milestone_ids.add(mid)
+        _require_str(item, "title", ctx, errors)
+        _require_enum(item, "kind", MILESTONE_KIND_VALUES, ctx, errors)
+        _require_enum(item, "status", MILESTONE_STATUS_VALUES, ctx, errors)
+        _optional_str(item, "target_release", ctx, errors, default="")
+        _optional_date(item, "started_at", ctx, errors)
+        _optional_date(item, "completed_at", ctx, errors)
+        _optional_str(item, "exit_criteria", ctx, errors, default="")
+        _optional_str(item, "summary", ctx, errors, default="")
+
+    # 6. roadmap.toml (optional)
+    roadmap_ids: set[str] = set()
+    deps_by_id: dict[str, list[str]] = {}
+    for idx, item in enumerate(parsed["roadmap"]["item"], start=1):
+        ctx = f"roadmap.toml[[{idx}]]"
+        rmid = _require_str(item, "id", ctx, errors)
+        if rmid:
+            if rmid in roadmap_ids:
+                errors.append(f"{ctx}: duplicate id '{rmid}'")
+            roadmap_ids.add(rmid)
+        _require_enum(item, "area", set(AREA_LABELS), ctx, errors)
+        _require_str(item, "title", ctx, errors)
+        _require_enum(item, "status", ROADMAP_STATUS_VALUES, ctx, errors)
+        _require_enum(item, "priority", PRIORITY_VALUES, ctx, errors)
+        _optional_enum(item, "effort", EFFORT_VALUES, ctx, errors, "M")
+        mid = _optional_str(item, "milestone_id", ctx, errors, default="")
+        if mid and milestone_ids and mid not in milestone_ids:
+            errors.append(f"{ctx}: unknown milestone_id '{mid}'")
+        deps = _optional_str_list(item, "depends_on", ctx, errors)
+        if rmid:
+            deps_by_id[rmid] = deps
+        pfid = _optional_str(item, "promoted_feature_id", ctx, errors, default="")
+        if pfid and pfid not in feat_ids:
+            errors.append(f"{ctx}: unknown promoted_feature_id '{pfid}'")
+        _optional_str(item, "design_notes", ctx, errors, default="")
+        _optional_str(item, "acceptance", ctx, errors, default="")
+        _optional_date(item, "created_at", ctx, errors)
+        _optional_date(item, "updated_at", ctx, errors)
+
+    for rmid, deps in deps_by_id.items():
+        for dep in deps:
+            if dep == rmid:
+                errors.append(f"roadmap.toml: '{rmid}' cannot depend on itself")
+            elif dep not in roadmap_ids:
+                errors.append(f"roadmap.toml: '{rmid}' references unknown dependency '{dep}'")
+    _check_dag_cycles(deps_by_id, errors)
+
+    # 7. tech_debt.toml (optional)
+    debt_ids: set[str] = set()
+    for idx, item in enumerate(parsed["tech_debt"]["item"], start=1):
+        ctx = f"tech_debt.toml[[{idx}]]"
+        did = _require_str(item, "id", ctx, errors)
+        if did:
+            if did in debt_ids:
+                errors.append(f"{ctx}: duplicate id '{did}'")
+            debt_ids.add(did)
+        _require_enum(item, "area", set(AREA_LABELS), ctx, errors)
+        _require_enum(item, "kind", TECH_DEBT_KIND_VALUES, ctx, errors)
+        _require_enum(item, "severity", SEVERITY_VALUES, ctx, errors)
+        _optional_enum(item, "priority", PRIORITY_VALUES, ctx, errors, "P2")
+        _optional_enum(item, "effort", EFFORT_VALUES, ctx, errors, "M")
+        _require_enum(item, "status", TECH_DEBT_STATUS_VALUES, ctx, errors)
+        fid = _optional_str(item, "feature_id", ctx, errors, default="")
+        if fid and fid not in feat_ids:
+            errors.append(f"{ctx}: unknown feature_id '{fid}'")
+        _require_str(item, "target", ctx, errors)
+        _require_str(item, "summary", ctx, errors)
+        _optional_str(item, "rationale", ctx, errors, default="")
+        _optional_str(item, "fix_plan", ctx, errors, default="")
+        _optional_str(item, "verification", ctx, errors, default="")
+        _optional_str(item, "fixed_commit", ctx, errors, default="")
+        _optional_date(item, "opened_at", ctx, errors)
+        _optional_date(item, "closed_at", ctx, errors)
 
     return parsed, errors
 
@@ -378,18 +614,26 @@ def _badge(val: str) -> str:
 
 
 def render_scorecard_md(parsed: dict[str, dict[str, Any]], m: CodebaseMetrics) -> str:
-    """Deterministically render docs/SCORECARD.md from validated TOML + live metrics."""
+    """Deterministically render docs/SCORECARD.md from validated catalogs + live metrics."""
     features = parsed["features"]["item"]
     reliability = parsed["reliability"]["item"]
     perf = parsed["performance"]["item"]
     bugs = parsed["bugs"]["item"]
+    milestones = parsed.get("milestones", {}).get("item", [])
+    roadmap = parsed.get("roadmap", {}).get("item", [])
+    tech_debt = parsed.get("tech_debt", {}).get("item", [])
+    audit_runs = parsed.get("audit_runs", {}).get("item", [])
 
-    last_updated = max(
+    date_candidates = [
         parsed["features"]["last_updated"],
         parsed["reliability"]["last_updated"],
         parsed["performance"]["last_updated"],
         parsed["bugs"]["last_updated"],
-    )
+    ]
+    for opt_key in ("milestones", "roadmap", "tech_debt"):
+        if parsed.get(opt_key, {}).get("_present"):
+            date_candidates.append(parsed[opt_key]["last_updated"])
+    last_updated = max(date_candidates)
     wave = parsed["features"].get("audit_wave", "wave-1")
 
     lines: list[str] = [
@@ -397,7 +641,7 @@ def render_scorecard_md(parsed: dict[str, dict[str, Any]], m: CodebaseMetrics) -
         "",
         f"> **Auto-generated** by [`build-scripts/generate_scorecard.py`](../build-scripts/generate_scorecard.py) "
         f"from [`scorecard/*.toml`](../scorecard/features.toml) · **Wave:** `{wave}` · **Last Updated:** `{last_updated}`  ",
-        "> Do not edit manually; update `scorecard/*.toml` and re-run `python3 build-scripts/generate_scorecard.py`.",
+        "> Do not edit manually; use `python3 build-scripts/scorecard_db.py ...` or update `scorecard/*.toml` and re-run `python3 build-scripts/generate_scorecard.py`.",
         "",
         "## Live Codebase & Test Metrics",
         "",
@@ -519,7 +763,7 @@ def render_scorecard_md(parsed: dict[str, dict[str, Any]], m: CodebaseMetrics) -
             f"| {_badge(r['status'])} | `{_md_escape(r['target'])}` | {_md_escape(r['notes'])} |"
         )
 
-    # Performance tracker
+    # Performance tracker (active/open items; fixed history stays in performance.toml & scorecard.db)
     lines.extend(
         [
             "",
@@ -527,16 +771,17 @@ def render_scorecard_md(parsed: dict[str, dict[str, Any]], m: CodebaseMetrics) -
             "",
         ]
     )
-    if perf:
+    if open_perf:
         lines.extend(
             [
                 "| ID | Ref | Severity | Status | Target | Summary | Verification |",
                 "|---|---|---|---|---|---|---|",
             ]
         )
-        for p in perf:
+        for p in open_perf:
+            ref = f"`{p['audit_ref']}`" if p.get("audit_ref") else "-"
             lines.append(
-                f"| `{p['id']}` | `{p['audit_ref']}` | {p['severity'].upper()} | `{p['status']}` "
+                f"| `{p['id']}` | {ref} | {p['severity'].upper()} | `{p['status']}` "
                 f"| `{_md_escape(p['target'])}` | {_md_escape(p['summary'])} | {_md_escape(p['verification'])} |"
             )
     else:
@@ -576,23 +821,95 @@ def render_scorecard_md(parsed: dict[str, dict[str, Any]], m: CodebaseMetrics) -
             ]
         )
         for b in open_bugs:
+            ref = f"`{b['audit_ref']}`" if b.get("audit_ref") else "-"
             lines.append(
-                f"| `{b['id']}` | `{b['audit_ref']}` | {b['severity'].upper()} | `{b['status']}` "
+                f"| `{b['id']}` | {ref} | {b['severity'].upper()} | `{b['status']}` "
                 f"| {AREA_LABELS[b['area']]} | `{_md_escape(b['target'])}` | {_md_escape(b['summary'])} |"
             )
     else:
         lines.append("_No open bugs._")
+
+    # Optional v3 sections (rendered only when populated so legacy fixtures stay identical)
+    if milestones or roadmap:
+        lines.extend(["", "## Milestones & Roadmap", ""])
+        if milestones:
+            lines.extend(["| Milestone | Kind | Status | Target | Summary |", "|---|---|---|---|---|"])
+            for ms in milestones:
+                target_rel = ms.get("target_release") or "-"
+                lines.append(
+                    f"| `{ms['id']}` | `{ms['kind']}` | `{ms['status']}` | `{_md_escape(target_rel)}` "
+                    f"| {_md_escape(ms.get('summary') or ms['title'])} |"
+                )
+            lines.append("")
+        active_rm = [r for r in roadmap if r["status"] not in {"shipped", "dropped"}]
+        shipped_rm = sum(1 for r in roadmap if r["status"] == "shipped")
+        if active_rm:
+            lines.extend(
+                [
+                    "| ID | Priority | Effort | Status | Area | Title | Milestone |",
+                    "|---|---|---|---|---|---|---|",
+                ]
+            )
+            for r in active_rm:
+                ms_ref = f"`{r['milestone_id']}`" if r.get("milestone_id") else "-"
+                lines.append(
+                    f"| `{r['id']}` | `{r['priority']}` | `{r.get('effort', 'M')}` | `{r['status']}` "
+                    f"| {AREA_LABELS[r['area']]} | {_md_escape(r['title'])} | {ms_ref} |"
+                )
+        elif roadmap:
+            lines.append(f"_All {shipped_rm} roadmap items shipped._")
+
+    if tech_debt:
+        open_debt = [d for d in tech_debt if d["status"] not in {"fixed", "wontfix"}]
+        closed_debt = len(tech_debt) - len(open_debt)
+        lines.extend(
+            [
+                "",
+                "## Technical Debt Backlog",
+                "",
+                f"- **Items (`tech_debt.toml`):** {len(open_debt)} open/deferred, {closed_debt} resolved ({len(tech_debt)} total)",
+            ]
+        )
+        if open_debt:
+            lines.extend(
+                [
+                    "",
+                    "| ID | Kind | Priority | Effort | Status | Area | Target | Summary |",
+                    "|---|---|---|---|---|---|---|---|",
+                ]
+            )
+            for d in open_debt:
+                lines.append(
+                    f"| `{d['id']}` | `{d['kind']}` | `{d.get('priority', 'P2')}` | `{d.get('effort', 'M')}` "
+                    f"| `{d['status']}` | {AREA_LABELS[d['area']]} | `{_md_escape(d['target'])}` | {_md_escape(d['summary'])} |"
+                )
+
+    if audit_runs:
+        lines.extend(
+            [
+                "",
+                "## Recent Audit Runs",
+                "",
+                "| Run ID | Timestamp | Scope | Outcome | Summary |",
+                "|---|---|---|---|---|",
+            ]
+        )
+        for run in audit_runs[-5:]:
+            lines.append(
+                f"| `{run['id']}` | `{_md_escape(run['timestamp'])}` | `{_md_escape(run['scope'])}` "
+                f"| `{run['outcome']}` | {_md_escape(run['summary'])} |"
+            )
 
     lines.append("")
     return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Validate scorecard TOML files and render docs/SCORECARD.md.")
+    parser = argparse.ArgumentParser(description="Validate scorecard catalogs and render docs/SCORECARD.md.")
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Verify scorecard/*.toml schema and fail if docs/SCORECARD.md is out of date.",
+        help="Verify scorecard catalogs and fail if docs/SCORECARD.md is out of date.",
     )
     parser.add_argument(
         "--repo-root",

@@ -21,40 +21,33 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def _write_sample_bugs(
     scorecard_dir: pathlib.Path,
-    entries: list[dict[str, str]],
+    entries: list[dict[str, Any]],
 ) -> None:
-    lines = [
-        "schema_version = 1",
-        'last_updated = "2026-11-23"',
-    ]
-    if not entries:
-        lines.append("item = []")
-    else:
-        for entry in entries:
-            lines.extend(["", "[[item]]"])
-            for field in sdb.BUG_FIELDS:
-                lines.append(f"{field} = {sdb._toml_str(entry[field])}")
-    lines.append("")
-    (scorecard_dir / "bugs.toml").write_text("\n".join(lines), encoding="utf-8")
+    content = sdb._serialize_toml(
+        "bugs",
+        {"schema_version": 1, "last_updated": "2026-11-23"},
+        entries,
+    )
+    (scorecard_dir / "bugs.toml").write_text(content, encoding="utf-8")
 
 
 def _write_sample_perf(
     scorecard_dir: pathlib.Path,
-    entries: list[dict[str, str]],
+    entries: list[dict[str, Any]],
 ) -> None:
-    lines = [
-        "schema_version = 1",
-        'last_updated = "2026-11-23"',
-    ]
-    if not entries:
-        lines.append("item = []")
-    else:
-        for entry in entries:
-            lines.extend(["", "[[item]]"])
-            for field in sdb.PERFORMANCE_FIELDS:
-                lines.append(f"{field} = {sdb._toml_str(entry[field])}")
-    lines.append("")
-    (scorecard_dir / "performance.toml").write_text("\n".join(lines), encoding="utf-8")
+    content = sdb._serialize_toml(
+        "performance",
+        {"schema_version": 1, "last_updated": "2026-11-23"},
+        entries,
+    )
+    (scorecard_dir / "performance.toml").write_text(content, encoding="utf-8")
+
+
+def _reset_optional_catalogs(scorecard_dir: pathlib.Path) -> None:
+    _write_sample_bugs(scorecard_dir, [])
+    _write_sample_perf(scorecard_dir, [])
+    for fname in ("milestones.toml", "roadmap.toml", "tech_debt.toml", "audit_log.jsonl"):
+        (scorecard_dir / fname).unlink(missing_ok=True)
 
 
 class ScorecardTests(unittest.TestCase):
@@ -63,8 +56,8 @@ class ScorecardTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(parsed["features"]["item"]), 50)
         self.assertGreaterEqual(len(parsed["reliability"]["item"]), 10)
-        self.assertEqual(len(parsed["performance"]["item"]), 0)
-        self.assertEqual(len(parsed["bugs"]["item"]), 0)
+        self.assertIsInstance(parsed["performance"]["item"], list)
+        self.assertIsInstance(parsed["bugs"]["item"], list)
 
     def test_empty_features_or_reliability_is_rejected(self) -> None:
         for fname in ("features.toml", "reliability.toml"):
@@ -153,8 +146,12 @@ class ScorecardTests(unittest.TestCase):
         self.assertNotIn("106 Verified Stage-1 Findings", md)
         self.assertNotIn("98-item", md)
         self.assertIn("excluding `N/A`", md)
-        self.assertIn("_No open bugs._", md)
-        self.assertIn("_No open performance optimizations queued._", md)
+        open_bugs = [b for b in parsed["bugs"]["item"] if b["status"] != "fixed"]
+        open_perf = [p for p in parsed["performance"]["item"] if p["status"] != "fixed"]
+        if not open_bugs:
+            self.assertIn("_No open bugs._", md)
+        if not open_perf:
+            self.assertIn("_No open performance optimizations queued._", md)
 
     def test_render_active_findings_fixture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -217,6 +214,7 @@ class ScorecardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             shutil.copytree(REPO_ROOT / "scorecard", root / "scorecard")
+            _reset_optional_catalogs(root / "scorecard")
             (root / "scorecard" / "scorecard.db").unlink(missing_ok=True)
             shutil.rmtree(root / "scorecard" / ".cache", ignore_errors=True)
 
@@ -300,6 +298,7 @@ class ScorecardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             shutil.copytree(REPO_ROOT / "scorecard", root / "scorecard")
+            _reset_optional_catalogs(root / "scorecard")
             (root / "scorecard" / "scorecard.db").unlink(missing_ok=True)
             shutil.rmtree(root / "scorecard" / ".cache", ignore_errors=True)
             (root / "docs").mkdir(parents=True)
@@ -484,6 +483,219 @@ class ScorecardTests(unittest.TestCase):
                 rc = sdb.main(["check", "--repo-root", str(root)])
             self.assertEqual(rc, 1)
             self.assertIn("NOPE-99", err_buf.getvalue())
+
+    def test_v3_triage_roadmap_debt_audit_and_search(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            shutil.copytree(REPO_ROOT / "scorecard", root / "scorecard")
+            _reset_optional_catalogs(root / "scorecard")
+            (root / "scorecard" / "scorecard.db").unlink(missing_ok=True)
+            (root / "docs").mkdir(parents=True)
+
+            def run_cli(*argv: str) -> tuple[int, str, str]:
+                out_buf, err_buf = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                    code = sdb.main([*argv, "--repo-root", str(root)])
+                return code, out_buf.getvalue(), err_buf.getvalue()
+
+            rc, _, err = run_cli(
+                "add-milestone",
+                "--id",
+                "WAVE-4",
+                "--title",
+                "Wave 4 Hardening",
+                "--kind",
+                "audit_wave",
+                "--status",
+                "active",
+                "--target-release",
+                "v1.4.0",
+            )
+            self.assertEqual(rc, 0, err)
+
+            # Bugs without audit_ref are allowed in v3 and appear in triage queue.
+            rc, out, err = run_cli(
+                "add-bug",
+                "--area",
+                "autosync",
+                "--severity",
+                "critical",
+                "--category",
+                "bug",
+                "--priority",
+                "P0",
+                "--feature-id",
+                "AS-01",
+                "--target",
+                "lib/vesta-autosync/src/normalization.rs:68",
+                "--summary",
+                "CJK lines tokenized as single token",
+                "--affected-file",
+                "lib/vesta-autosync/src/normalization.rs",
+                "--json",
+            )
+            self.assertEqual(rc, 0, err)
+            bug_obj = json.loads(out)
+            self.assertEqual(bug_obj["id"], "AUDIT-001")
+            self.assertEqual(bug_obj["triage_state"], "new")
+
+            rc, out, _ = run_cli("triage", "--json")
+            self.assertEqual(rc, 0)
+            triage_rows = json.loads(out)
+            self.assertEqual([r["id"] for r in triage_rows], ["AUDIT-001"])
+            self.assertIn("repro", triage_rows[0]["missing_triage_fields"])
+
+            rc, _, err = run_cli(
+                "update-bug",
+                "AUDIT-001",
+                "--triage-state",
+                "confirmed",
+                "--repro-steps",
+                "Run autosync on Japanese SRT",
+                "--root-cause",
+                "split_whitespace drops CJK",
+            )
+            self.assertEqual(rc, 0, err)
+            rc, out, _ = run_cli("triage", "--json")
+            self.assertEqual(json.loads(out), [])
+
+            rc, _, err = run_cli(
+                "add-perf",
+                "--area",
+                "extract",
+                "--severity",
+                "high",
+                "--priority",
+                "P1",
+                "--feature-id",
+                "EX-04",
+                "--target",
+                "lib/vesta-ocr/src/local.rs:950",
+                "--summary",
+                "Avoid cloning F32 tensors in eval_binary",
+                "--impact",
+                "Halves ONNX allocations",
+                "--fix-plan",
+                "Use Cow slices",
+                "--baseline-metric",
+                "2 clones/op",
+                "--target-metric",
+                "0 clones/op",
+            )
+            self.assertEqual(rc, 0, err)
+
+            rc, _, err = run_cli(
+                "add-roadmap",
+                "--area",
+                "plugins",
+                "--title",
+                "Plugin permission prompt UX",
+                "--priority",
+                "P1",
+                "--effort",
+                "M",
+                "--milestone-id",
+                "WAVE-4",
+            )
+            self.assertEqual(rc, 0, err)
+            rc, _, err = run_cli(
+                "add-roadmap",
+                "--area",
+                "plugins",
+                "--title",
+                "Plugin scoped capabilities v2",
+                "--priority",
+                "P2",
+                "--milestone-id",
+                "WAVE-4",
+                "--depends-on",
+                "RM-001",
+            )
+            self.assertEqual(rc, 0, err)
+            # Cycle in depends_on must be rejected cleanly.
+            rc, _, err = run_cli("update-roadmap", "RM-001", "--depends-on", "RM-002")
+            self.assertNotEqual(rc, 0)
+            self.assertIn("cycle", err)
+
+            rc, out, _ = run_cli("roadmap", "--blocked", "--json")
+            self.assertEqual(rc, 0)
+            self.assertEqual([r["id"] for r in json.loads(out)], ["RM-002"])
+
+            rc, _, err = run_cli(
+                "add-debt",
+                "--area",
+                "gui_settings_i18n",
+                "--kind",
+                "refactor",
+                "--severity",
+                "medium",
+                "--priority",
+                "P2",
+                "--effort",
+                "L",
+                "--target",
+                "apps/vesta-gui/src/lib/components/PluginRenderer.svelte",
+                "--summary",
+                "Decompose monolithic PluginRenderer component",
+            )
+            self.assertEqual(rc, 0, err)
+
+            rc, _, err = run_cli(
+                "add-audit",
+                "--milestone-id",
+                "WAVE-4",
+                "--scope",
+                "full-gate",
+                "--outcome",
+                "pass",
+                "--gate",
+                "cargo-clippy",
+                "--capture-metrics",
+                "--summary",
+                "Wave 4 baseline verification",
+            )
+            self.assertEqual(rc, 0, err)
+
+            rc, out, _ = run_cli("brief", "--json")
+            self.assertEqual(rc, 0)
+            brief = json.loads(out)
+            self.assertEqual(brief["open_work_counts"]["bug"], 1)
+            self.assertEqual(brief["open_work_counts"]["perf"], 1)
+            self.assertEqual(brief["open_work_counts"]["debt"], 1)
+            self.assertEqual(brief["open_work_counts"]["roadmap"], 1)  # RM-002 is blocked
+            self.assertEqual(brief["next_actions"][0]["id"], "AUDIT-001")
+
+            rc, out, _ = run_cli("next", "--limit", "3", "--json")
+            self.assertEqual(rc, 0)
+            self.assertEqual([r["id"] for r in json.loads(out)], ["AUDIT-001", "PERF-001", "RM-001"])
+
+            rc, out, _ = run_cli("search", "Japanese", "--json")
+            self.assertEqual(rc, 0)
+            self.assertTrue(any(r["id"] == "AUDIT-001" for r in json.loads(out)))
+
+            rc, out, _ = run_cli("show", "AS-01", "--json")
+            self.assertEqual(rc, 0)
+            shown = json.loads(out)
+            self.assertIn("IMP-AUTOSYNC", shown["linked"]["impact_rules"])
+            self.assertIn("AUDIT-001", shown["linked"]["open_bugs"])
+
+            rc, out, _ = run_cli("history", "--json")
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(json.loads(out)), 1)
+
+            rc, _, err = run_cli("promote-roadmap", "RM-001", "--feature-id", "PL-01")
+            self.assertEqual(rc, 0, err)
+
+            # Unsynced mutation to roadmap.toml must fail `check`.
+            rm_path = root / "scorecard" / "roadmap.toml"
+            rm_path.write_text(rm_path.read_text(encoding="utf-8").replace("Plugin scoped", "Plugin v2"), encoding="utf-8")
+            rc, _, _ = run_cli("check", "--json")
+            self.assertEqual(rc, 1)
+
+            rc, _, _ = run_cli("sync", "--json")
+            self.assertEqual(rc, 0)
+            rc, _, _ = run_cli("check", "--json")
+            self.assertEqual(rc, 0)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # Vesta Feature Scorecard & Audit Dashboard
 
 > **Auto-generated** by [`build-scripts/generate_scorecard.py`](../build-scripts/generate_scorecard.py) from [`scorecard/*.toml`](../scorecard/features.toml) · **Wave:** `wave-3-complete` · **Last Updated:** `2026-11-23`  
-> Do not edit manually; update `scorecard/*.toml` and re-run `python3 build-scripts/generate_scorecard.py`.
+> Do not edit manually; use `python3 build-scripts/scorecard_db.py ...` or update `scorecard/*.toml` and re-run `python3 build-scripts/generate_scorecard.py`.
 
 ## Live Codebase & Test Metrics
 
@@ -59,7 +59,7 @@
 | `REL-07` | Flashcards & APKG/TSV | FFmpeg subprocess timeouts, process reaping & cancellation responsiveness | Pass | `lib/vesta-flashcards/src/media.rs, lib/vesta-extract/src/embedded.rs` | Wave 2 fixed #10.5/#10.6 (120s timeout + tokio::select! cancel+kill+wait in run_ffmpeg and cancellable probe_video_stream / detect_h264_encoder) and #10.7 (tempdir_in staging + create_dir_all + symlink refusal in vesta-extract/src/embedded.rs) verified via cargo test -p vesta-flashcards -p vesta-extract. |
 | `REL-08` | Translate (LLM) | Checkpoint resume integrity, NaN-free numeric math & panic-free Rust production paths | Pass | `lib/vesta-translate/src/lib.rs, lib/vesta-autosync/src/lib.rs, cli/vesta-refine-cli/src/lib.rs` | Wave 1 fixed #12.1/#12.20 NaN sort; Wave 2 fixed #12.20 matching.rs (saturating_* + i128 interpolation + anchors_by_target), #8.23 vesta-refine-cli lock-poison recovery, and translate JSON/legacy/Gemini parsing verified via cargo test. |
 | `REL-09` | GUI, Settings & i18n | Frontend async race guards, modal keyboard safety & AI kill switch reachability | Pass | `apps/vesta-gui/src/lib/{tabs,stores,modals}/` | Wave 1 fixed #14.3/#14.4/#14.5/#14.7; Wave 2 fixed #14.1 (ShortcutsTab active prop + mounted test), #14.2 (AI Kill Switch + aiStore tests), and #14.8 (apiKeyEditorStore); Wave 3 added reusable focusTrap Svelte action (focusTrap.ts + focusTrap.test.ts) on SupportModal, EpisodeMediaSettingsModal, and PathPreviewModal plus ExperimentalTab active prop (AUDIT-068, AUDIT-091). |
-| `REL-10` | Quality Gates, Docs & CI | Backend/Frontend IPC, Mock schema, Docs, Integration & i18n automated verification | Pass | `build-scripts/, apps/vesta-gui/browser-tests/vesta-mock.mjs, .github/workflows/ci.yml` | Wave 1 fixed #15.1-#15.8/#15.10-#15.15; Wave 2 added --locked flags in pre-push (AUDIT-080); Wave 3 expanded Playwright IPC coverage to 108/108 commands (ipc-coverage.spec.mjs), enforced mock & frontend invoke parity via browser_ipc_contract.py --check + test_browser_ipc_contract.py (AUDIT-078), wired check_library_integration.py/fmt/clippy/scorecard checks into quality_check.py (AUDIT-079), added webkit2gtk-4.1 headless guard in pre-push + test_git_hooks.py (AUDIT-080), and added CI browser Playwright job & contract/scorecard gates (AUDIT-081). |
+| `REL-10` | Quality Gates, Docs & CI | Backend/Frontend IPC, Mock schema, Docs, Integration & i18n automated verification | Pass | `build-scripts/, apps/vesta-gui/browser-tests/vesta-mock.mjs, .github/workflows/ci.yml` | Wave 1 fixed #15.1-#15.8/#15.10-#15.15; Wave 2 added --locked flags in pre-push (AUDIT-080); Wave 3 expanded Playwright IPC coverage to 109/109 commands (ipc-coverage.spec.mjs), enforced mock & frontend invoke parity via browser_ipc_contract.py --check + test_browser_ipc_contract.py (AUDIT-078), wired check_library_integration.py/fmt/clippy/scorecard checks into quality_check.py (AUDIT-079), added webkit2gtk-4.1 headless guard in pre-push + test_git_hooks.py (AUDIT-080), and added CI browser Playwright job & contract/scorecard gates (AUDIT-081). |
 
 ## Performance Tracker
 
@@ -102,7 +102,7 @@ _No open performance optimizations queued._
 | `RF-04` | Refine & AnkiConnect | Refine run cancellation, lock safety & summary diagnostics | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Verified |
 | `PL-01` | Plugins & Experimental | Plugin registry, archive/git install, README inspect & uninstall | Yes | N/A | N/A | Yes | Yes | Yes | Yes | Verified |
 | `PL-02` | Plugins & Experimental | Stdio JSON-RPC plugin host runtime & child lifecycle | Yes | N/A | Yes | Yes | Yes | Yes | Yes | Verified |
-| `PL-03` | Plugins & Experimental | Host widget tree SDK (23 PluginRenderer widgets & vesta_plugin.py) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Verified |
+| `PL-03` | Plugins & Experimental | Host widget tree SDK (26 PluginRenderer widgets & vesta_plugin.py) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Verified |
 | `PL-04` | Plugins & Experimental | Experimental plugins workspace & Playwright smoke integration | Yes | N/A | N/A | Yes | Yes | Yes | N/A | Verified |
 | `GS-01` | GUI, Settings & i18n | Persistent vesta_config.json, backup recovery & installation reset | Yes | N/A | Yes | Yes | Yes | Yes | N/A | Verified |
 | `GS-02` | GUI, Settings & i18n | API keys, custom endpoints & LLM/ITT tier configuration | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Verified |

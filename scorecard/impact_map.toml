@@ -237,7 +237,7 @@ paths = [
 ]
 rust_crates = ["vesta"]
 vitest_filters = ["catalogs", "i18nScanner", "Settings", "ShortcutsTab", "vestaConfig", "aiStore"]
-playwright_specs = ["settings-and-modals.spec.mjs", "layout.spec.mjs", "workflows.spec.mjs", "ipc-coverage.spec.mjs"]
+playwright_specs = ["settings-and-modals.spec.mjs", "layout.spec.mjs", "workflows.spec.mjs", "ipc-coverage.spec.mjs", "notifications.spec.mjs"]
 
 [[rule]]
 id = "IMP-MEDIA-SECURITY"

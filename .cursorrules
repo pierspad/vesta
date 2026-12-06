@@ -109,4 +109,4 @@ vesta/
 - **Definition of Done**:
   1. **Frontend** (`apps/vesta-gui`): `npm run check`, `npm test`, `npm run test:dev-css`, and `bash ../../build-scripts/check-i18n.sh` when UI copy changes.
   2. **Rust & Contracts** (repo root): `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `python3 build-scripts/check_doc_contracts.py`, `python3 build-scripts/browser_ipc_contract.py --check`, `python3 build-scripts/check_library_integration.py`.
-  3. **Scorecard & Gate**: Keep `docs/SCORECARD.md` (`generate_scorecard.py`) and `scorecard/scorecard.db` (`scorecard_db.py sync`) current; run `python3 build-scripts/quality_check.py` (or `--desktop --smoke` before release).
+  3. **Scorecard & Gate**: Query project state via `scorecard_db.py brief|next|triage|roadmap|debt|history|search`; keep `docs/SCORECARD.md` (`generate_scorecard.py`) and `scorecard/scorecard.db` (`scorecard_db.py sync`) current; run `python3 build-scripts/quality_check.py` (or `--desktop --smoke` before release).

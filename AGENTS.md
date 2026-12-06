@@ -46,18 +46,20 @@ All 15 locale catalogs in `apps/vesta-gui/src/lib/i18n/locales/` (`ar`, `de`, `e
 - `python3 docs/plugin-sdk/vesta_plugin.py validate <dir>` — Validate `vesta-plugin.json`.
 - `python3 docs/plugin-sdk/vesta_plugin.py test <dir>` — Headless stdio JSON-RPC smoke test (`initialize` → `render` → widget tree validation → `shutdown`).
 
-## Feature Scorecard & Continuous Audit
+## Feature Scorecard & Continuous Audit (Relational DB v3)
 
-Vesta tracks feature coverage (GUI, CLI, MCP, Docs, Unit Tests, Playwright, Smoke), reliability controls, performance items, and open bugs across 12 areas in [`scorecard/*.toml`](scorecard/features.toml):
+Vesta tracks feature coverage (GUI, CLI, MCP, Docs, Unit Tests, Playwright, Smoke), reliability controls, bug triaging, performance items, milestones, roadmap backlog, technical debt, and audit runs across 12 areas in [`scorecard/*`](scorecard/features.toml):
 - [`docs/SCORECARD.md`](docs/SCORECARD.md) — Auto-generated dashboard (`python3 build-scripts/generate_scorecard.py`, validated in hooks and CI).
 - **Queryable SQLite database (`build-scripts/scorecard_db.py`)**: Query [`scorecard/scorecard.db`](scorecard/scorecard.db) instead of loading `scorecard/*.toml` into context (verified via `python3 build-scripts/scorecard_db.py check`):
-  - `python3 build-scripts/scorecard_db.py summary` — Compact status totals and per-area coverage counts.
-  - `python3 build-scripts/scorecard_db.py open` — Non-fixed bugs & performance items (`--area`, `--severity`, `--no-include-deferred`).
-  - `python3 build-scripts/scorecard_db.py gaps [--dim playwright]` — Missing/partial coverage (`gui`, `cli`, `mcp`, `docs`, `unit_tests`, `playwright`, `smoke`, `audit_status`).
-  - `python3 build-scripts/scorecard_db.py show <ID>` / `query "<SQL>"` — Inspect a single item or run read-only SQLite queries (`--json` supported).
+  - `python3 build-scripts/scorecard_db.py brief` — Single-shot LLM session bootstrap (active milestone, latest audit run, open queue counts, triage count, top 5 `next` actions, coverage gaps).
+  - `python3 build-scripts/scorecard_db.py next [--limit 5] [--kind bug|perf|debt|roadmap]` — Priority/severity-ranked unblocked work queue from `v_open_work`.
+  - `python3 build-scripts/scorecard_db.py triage [--area ...]` — Open bugs awaiting triage (`v_triage_queue`) with missing fields highlighted.
+  - `python3 build-scripts/scorecard_db.py roadmap` / `debt` / `history` — Inspect planned features, technical debt backlog, and recent `audit_runs` snapshots.
+  - `python3 build-scripts/scorecard_db.py search "<query>"` — FTS5 full-text search across all scorecard tables.
+  - `python3 build-scripts/scorecard_db.py summary` / `open` / `gaps` / `show <ID>` / `query "<SQL>"` — Summary metrics, open findings, coverage gaps, linked record inspection, and read-only SQL (`--json` supported on all commands).
   - `python3 build-scripts/scorecard_db.py impact [--since origin/dev] [--run] [--playwright]` — Map modified files via [`scorecard/impact_map.toml`](scorecard/impact_map.toml) to impacted features and targeted Cargo/Vitest/Playwright suites.
-  - `python3 build-scripts/scorecard_db.py sync` / `check` — Rebuild or verify `scorecard/scorecard.db` against `scorecard/*.toml` and `scorecard/impact_map.toml`.
-  - `python3 build-scripts/scorecard_db.py update-bug|update-perf|update-feature|update-reliability|add-bug ...` — Atomically update `scorecard/*.toml`, sync `scorecard.db`, and regenerate `docs/SCORECARD.md` (verify with `python3 build-scripts/test_scorecard.py`).
+  - `python3 build-scripts/scorecard_db.py sync` / `check` — Rebuild or verify `scorecard/scorecard.db` against `scorecard/*` catalogs.
+  - `python3 build-scripts/scorecard_db.py add-bug|update-bug|add-perf|update-perf|add-roadmap|update-roadmap|promote-roadmap|add-debt|update-debt|add-milestone|update-milestone|add-audit|update-feature|update-reliability ...` — Atomically update `scorecard/*`, sync `scorecard.db`, and regenerate `docs/SCORECARD.md` (verify with `python3 build-scripts/test_scorecard.py`).
 
 ## Build Artifacts & Disk Hygiene
 
