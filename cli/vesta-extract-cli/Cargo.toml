@@ -13,6 +13,7 @@ readme = "README.md"
 [[bin]]
 name = "vesta-extract"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 vesta-parser = { workspace = true }

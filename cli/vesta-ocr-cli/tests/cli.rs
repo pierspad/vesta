@@ -240,6 +240,7 @@ fn rejects_cloud_provider_without_api_key_in_text_and_json_modes() {
         let lines: Vec<_> = stdout.lines().collect();
         assert_eq!(lines.len(), 1, "unexpected JSON output: {stdout:?}");
         let terminal: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(terminal["event"], "result");
         assert_eq!(terminal["ok"], false);
         assert_eq!(terminal["cancelled"], false);
         assert!(
@@ -291,6 +292,7 @@ fn rejects_custom_provider_without_api_url_in_text_and_json_modes() {
     let lines: Vec<_> = stdout.lines().collect();
     assert_eq!(lines.len(), 1);
     let terminal: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(terminal["event"], "result");
     assert_eq!(terminal["ok"], false);
     assert_eq!(terminal["cancelled"], false);
     assert!(
@@ -342,6 +344,7 @@ fn rejects_identical_input_and_output_files() {
     let lines: Vec<_> = stdout.lines().collect();
     assert_eq!(lines.len(), 1);
     let terminal: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(terminal["event"], "result");
     assert_eq!(terminal["ok"], false);
     assert_eq!(terminal["cancelled"], false);
     assert!(terminal["error"].as_str().unwrap().contains("same file"));
@@ -434,6 +437,7 @@ fn assert_json_failure(args: &[&str], expected_error_substr: &str) {
     let lines: Vec<_> = stdout.lines().collect();
     assert_eq!(lines.len(), 1, "unexpected JSON output: {stdout:?}");
     let terminal: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(terminal["event"], "result");
     assert_eq!(terminal["ok"], false);
     assert_eq!(terminal["cancelled"], false);
     let err = terminal["error"].as_str().unwrap();
@@ -626,6 +630,7 @@ fn local_ocr_and_paddle_validate_models_without_requiring_keys() {
         let stdout = String::from_utf8(missing_default.stdout).unwrap();
         let terminal: serde_json::Value =
             serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+        assert_eq!(terminal["event"], "result");
         let err = terminal["error"].as_str().unwrap();
         assert!(err.contains("paddleocr-v4-mobile-multi"), "{err}");
         assert!(err.contains("not downloaded"), "{err}");
@@ -654,6 +659,7 @@ fn local_ocr_and_paddle_validate_models_without_requiring_keys() {
     assert_eq!(explicit.status.code(), Some(1));
     let stdout = String::from_utf8(explicit.stdout).unwrap();
     let terminal: serde_json::Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+    assert_eq!(terminal["event"], "result");
     let err = terminal["error"].as_str().unwrap();
     assert!(err.contains("paddleocr-v4-mobile-latin"), "{err}");
     assert!(err.contains("not downloaded"), "{err}");
@@ -704,7 +710,16 @@ fn end_to_end_json_ocr_against_loopback_vision_endpoint() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert!(records.len() >= 2, "expected progress + terminal: {stdout}");
+    for progress in &records[..records.len() - 1] {
+        assert_eq!(progress["event"], "progress");
+        assert!(progress["stage"].is_string());
+        assert!(progress["message"].is_string());
+        assert!(progress["percentage"].is_number());
+        assert!(progress["current"].is_u64());
+        assert!(progress["total"].is_u64());
+    }
     let terminal = records.last().unwrap();
+    assert_eq!(terminal["event"], "result");
     assert_eq!(terminal["ok"], true);
     assert_eq!(terminal["outcome"]["subtitle_count"], 1);
 
@@ -759,7 +774,16 @@ fn end_to_end_json_roi_ocr_against_loopback_vision_endpoint() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert!(records.len() >= 2, "expected progress + terminal: {stdout}");
+    for progress in &records[..records.len() - 1] {
+        assert_eq!(progress["event"], "progress");
+        assert!(progress["stage"].is_string());
+        assert!(progress["message"].is_string());
+        assert!(progress["percentage"].is_number());
+        assert!(progress["current"].is_u64());
+        assert!(progress["total"].is_u64());
+    }
     let terminal = records.last().unwrap();
+    assert_eq!(terminal["event"], "result");
     assert_eq!(terminal["ok"], true);
     assert_eq!(terminal["outcome"]["subtitle_count"], 1);
 
@@ -872,7 +896,11 @@ fn json_sigint_emits_cancelled_terminal_record_without_stderr_noise() {
         records.len() >= 2,
         "expected progress and terminal JSON: {stdout}"
     );
+    for progress in &records[..records.len() - 1] {
+        assert_eq!(progress["event"], "progress");
+    }
     let terminal = records.last().unwrap();
+    assert_eq!(terminal["event"], "result");
     assert_eq!(terminal["ok"], false);
     assert_eq!(terminal["cancelled"], true);
     assert!(terminal["error"].as_str().unwrap().contains("cancelled"));

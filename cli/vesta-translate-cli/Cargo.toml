@@ -13,6 +13,7 @@ readme = "README.md"
 [[bin]]
 name = "vesta-translate"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 vesta-parser = { workspace = true }
@@ -24,6 +25,7 @@ tokio-util.workspace = true
 dotenvy = "0.15"
 toml = "1.1"
 serde.workspace = true
+serde_json = { workspace = true }
 regex = "1"
 
 [dev-dependencies]

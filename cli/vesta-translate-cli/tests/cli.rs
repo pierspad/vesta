@@ -261,3 +261,158 @@ fn ctrl_c_cancels_translation_with_130_and_keeps_last_checkpoint() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("cancelled"));
     assert_eq!(std::fs::read_to_string(output).unwrap(), before);
 }
+
+#[test]
+fn json_mode_emits_jsonl_progress_and_results_with_empty_stderr() {
+    use std::{
+        io::{Read, Write},
+        thread,
+        time::{Duration, Instant},
+    };
+
+    // --language-list --json
+    let lang_out = Command::new(env!("CARGO_BIN_EXE_vesta-translate"))
+        .args(["--language-list", "--json"])
+        .output()
+        .unwrap();
+    assert!(lang_out.status.success());
+    assert!(lang_out.stderr.is_empty());
+    let lang_json: serde_json::Value = serde_json::from_slice(&lang_out.stdout).unwrap();
+    assert_eq!(lang_json["event"], "result");
+    assert_eq!(lang_json["ok"], true);
+    assert!(lang_json["outcome"]["languages"].as_array().unwrap().len() >= 10);
+
+    // --check-missing --json (incomplete + complete)
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("original.srt");
+    let translated = dir.path().join("translated.srt");
+    std::fs::write(
+        &input,
+        "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:03,000 --> 00:00:04,000\nTwo\n",
+    )
+    .unwrap();
+    std::fs::write(&translated, subtitle("Uno")).unwrap();
+
+    let incomplete = Command::new(env!("CARGO_BIN_EXE_vesta-translate"))
+        .args([
+            "--input",
+            input.to_str().unwrap(),
+            "--check-missing",
+            translated.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(incomplete.status.code(), Some(1));
+    assert!(incomplete.stderr.is_empty());
+    let inc_json: serde_json::Value = serde_json::from_slice(&incomplete.stdout).unwrap();
+    assert_eq!(inc_json["event"], "result");
+    assert_eq!(inc_json["ok"], false);
+    assert_eq!(inc_json["cancelled"], false);
+    assert_eq!(inc_json["outcome"]["missing_ids"], serde_json::json!([2]));
+
+    // Translation --json end-to-end against mock local provider.
+    let single_input = dir.path().join("single.srt");
+    let output_path = dir.path().join("single.it.srt");
+    let configuration = dir.path().join("config.toml");
+    std::fs::write(&single_input, subtitle("Hello")).unwrap();
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    config(&configuration, &url);
+    let body = serde_json::json!({
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": serde_json::json!([{"id": 1, "text": "Ciao"}]).to_string()
+            }
+        }]
+    })
+    .to_string();
+    let server = thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("Expected local translation request: {e}"),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut buf = [0; 8192];
+        assert!(stream.read(&mut buf).unwrap() > 0);
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+
+    let tx = Command::new(env!("CARGO_BIN_EXE_vesta-translate"))
+        .args([
+            "--input",
+            single_input.to_str().unwrap(),
+            "--language",
+            "it",
+            "--config",
+            configuration.to_str().unwrap(),
+            "--output",
+            output_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    server.join().unwrap();
+    assert!(
+        tx.status.success(),
+        "{}",
+        String::from_utf8_lossy(&tx.stderr)
+    );
+    assert!(tx.stderr.is_empty());
+    let lines: Vec<serde_json::Value> = String::from_utf8_lossy(&tx.stdout)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(lines.len() >= 2);
+    assert!(lines[..lines.len() - 1].iter().all(|v| {
+        v["event"] == "progress"
+            && v["stage"] == "translating"
+            && v["message"].is_string()
+            && v["percentage"].is_f64()
+            && v["current_batch"].is_u64()
+            && v["total_batches"].is_u64()
+    }));
+    let result = lines.last().unwrap();
+    assert_eq!(result["event"], "result");
+    assert_eq!(result["ok"], true);
+    assert_eq!(result["outcome"]["translated_subtitles"], 1);
+
+    // Missing config error in --json mode emits JSON result and empty stderr.
+    let bad = Command::new(env!("CARGO_BIN_EXE_vesta-translate"))
+        .args([
+            "--input",
+            single_input.to_str().unwrap(),
+            "--language",
+            "it",
+            "--config",
+            dir.path().join("missing.toml").to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(bad.stderr.is_empty());
+    let bad_json: serde_json::Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert_eq!(bad_json["event"], "result");
+    assert_eq!(bad_json["ok"], false);
+    assert_eq!(bad_json["cancelled"], false);
+    assert!(!bad_json["error"].as_str().unwrap().is_empty());
+}

@@ -694,3 +694,73 @@ fn ankiconnect_ping_decks_and_import_delegate_via_http() {
         canonical.to_string_lossy().as_ref()
     );
 }
+
+#[test]
+fn enrich_json_emits_jsonl_progress_and_result_with_empty_stderr() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = deck(dir.path());
+    let output = dir.path().join("annotated.tsv");
+    let (url, task) = server("JSONL Explanation");
+    let configuration = config(dir.path(), &url);
+
+    let result = run(&[
+        "enrich",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--config",
+        configuration.to_str().unwrap(),
+        "--json",
+    ]);
+    task.join().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(result.stderr.is_empty());
+
+    let lines: Vec<serde_json::Value> = String::from_utf8_lossy(&result.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(lines.len() >= 2);
+    assert!(lines.iter().any(|v| {
+        v["event"] == "progress"
+            && v["stage"] == "card_done"
+            && v["percentage"] == 100.0
+            && v["done"] == 1
+            && v["total"] == 1
+    }));
+    let terminal = lines.last().unwrap();
+    assert_eq!(terminal["event"], "result");
+    assert_eq!(terminal["ok"], true);
+    assert_eq!(terminal["outcome"]["summary"]["done"], 1);
+    assert_eq!(terminal["outcome"]["output"], output.to_str().unwrap());
+
+    // Early validation failure in enrich --json emits JSON error and empty stderr.
+    let bad_output = dir.path().join("bad.apkg");
+    let failed = run(&[
+        "enrich",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        bad_output.to_str().unwrap(),
+        "--config",
+        configuration.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(failed.stderr.is_empty());
+    let err_json: serde_json::Value = serde_json::from_slice(&failed.stdout).unwrap();
+    assert_eq!(err_json["event"], "result");
+    assert_eq!(err_json["ok"], false);
+    assert_eq!(err_json["cancelled"], false);
+    assert!(
+        err_json["error"]
+            .as_str()
+            .unwrap()
+            .contains("Supported conversions")
+    );
+}

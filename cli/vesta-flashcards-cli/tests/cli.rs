@@ -761,3 +761,124 @@ fn batch_rejects_invalid_manifests() {
         assert!(stderr.contains(expected), "case {name}: {stderr}");
     }
 }
+
+#[test]
+fn generate_and_batch_json_emit_jsonl_progress_and_terminal_results_with_empty_stderr() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("input.srt");
+    let out_dir = dir.path().join("gen_out");
+    subtitles(&input);
+
+    let generated = run(&[
+        "generate",
+        "--target",
+        input.to_str().unwrap(),
+        "--output",
+        out_dir.to_str().unwrap(),
+        "--no-audio",
+        "--no-snapshots",
+        "--no-video",
+        "--json",
+    ]);
+    assert!(
+        generated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    assert!(generated.stderr.is_empty());
+    let gen_lines: Vec<serde_json::Value> = String::from_utf8_lossy(&generated.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(gen_lines.len() >= 2);
+    assert!(gen_lines[..gen_lines.len() - 1].iter().all(|v| {
+        v["event"] == "progress"
+            && v["stage"].is_string()
+            && v["message"].is_string()
+            && v["percentage"].is_f64()
+            && v["current"].is_u64()
+            && v["total"].is_u64()
+            && v["params"].is_object()
+    }));
+    let gen_result = gen_lines.last().unwrap();
+    assert_eq!(gen_result["event"], "result");
+    assert_eq!(gen_result["ok"], true);
+    assert_eq!(gen_result["outcome"]["cards_generated"], 2);
+
+    // Generate --json error (missing --output) emits JSONL error and empty stderr.
+    let gen_missing_out = run(&["generate", "--target", input.to_str().unwrap(), "--json"]);
+    assert_eq!(gen_missing_out.status.code(), Some(1));
+    assert!(gen_missing_out.stderr.is_empty());
+    let err_json: serde_json::Value = serde_json::from_slice(&gen_missing_out.stdout).unwrap();
+    assert_eq!(err_json["event"], "result");
+    assert_eq!(err_json["ok"], false);
+    assert_eq!(err_json["cancelled"], false);
+    assert!(err_json["error"].as_str().unwrap().contains("--output"));
+
+    // Batch --json success.
+    let batch_out = dir.path().join("batch_out");
+    let manifest_path = dir.path().join("manifest.json");
+    std::fs::write(
+        &manifest_path,
+        serde_json::json!({
+            "output_dir": batch_out.to_str().unwrap(),
+            "defaults": {
+                "format": "tsv",
+                "no_audio": true,
+                "no_snapshots": true,
+                "no_video": true
+            },
+            "episodes": [
+                { "target": input.to_str().unwrap(), "deck": "Ep1" }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let batch = run(&[
+        "batch",
+        "--manifest",
+        manifest_path.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(
+        batch.status.success(),
+        "{}",
+        String::from_utf8_lossy(&batch.stderr)
+    );
+    assert!(batch.stderr.is_empty());
+    let batch_lines: Vec<serde_json::Value> = String::from_utf8_lossy(&batch.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(batch_lines.len() >= 2);
+    assert!(batch_lines.iter().any(|v| {
+        v["event"] == "progress" && v["stage"] == "batch_episode" && v["percentage"].is_f64()
+    }));
+    let batch_result = batch_lines.last().unwrap();
+    assert_eq!(batch_result["event"], "result");
+    assert_eq!(batch_result["ok"], true);
+    assert_eq!(
+        batch_result["outcome"]["episodes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Batch --json error emits JSONL error and empty stderr.
+    let missing_manifest = dir.path().join("nope.json");
+    let batch_err = run(&[
+        "batch",
+        "--manifest",
+        missing_manifest.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(batch_err.status.code(), Some(1));
+    assert!(batch_err.stderr.is_empty());
+    let batch_err_json: serde_json::Value = serde_json::from_slice(&batch_err.stdout).unwrap();
+    assert_eq!(batch_err_json["event"], "result");
+    assert_eq!(batch_err_json["ok"], false);
+    assert_eq!(batch_err_json["cancelled"], false);
+    assert!(!batch_err_json["error"].as_str().unwrap().is_empty());
+}

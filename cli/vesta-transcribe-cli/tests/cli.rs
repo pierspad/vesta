@@ -72,6 +72,7 @@ fn json_mode_keeps_validation_failures_on_stdout_as_terminal_records() {
             .collect();
         assert_eq!(lines.len(), 1);
         let terminal: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(terminal["event"], "result");
         assert_eq!(terminal["ok"], false);
         assert_eq!(terminal["cancelled"], false);
         assert!(terminal["error"].as_str().unwrap().contains(message));
@@ -102,6 +103,7 @@ fn json_failure_is_one_machine_readable_line_and_nonzero() {
     let lines: Vec<_> = stdout.lines().collect();
     assert_eq!(lines.len(), 1, "unexpected JSON output: {stdout:?}");
     let value: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(value["event"], "result");
     assert_eq!(value["ok"], false);
     assert_eq!(value["cancelled"], false);
     assert!(value["error"].as_str().unwrap().contains("missing.wav"));
@@ -210,7 +212,14 @@ fn json_sigint_emits_cancelled_terminal_record_without_stderr_noise() {
         records.len() >= 2,
         "expected progress and terminal JSON: {stdout}"
     );
+    for progress in &records[..records.len() - 1] {
+        assert_eq!(progress["event"], "progress");
+        assert!(progress["stage"].is_string());
+        assert!(progress["message"].is_string());
+        assert!(progress["percentage"].is_number());
+    }
     let terminal = records.last().unwrap();
+    assert_eq!(terminal["event"], "result");
     assert_eq!(terminal["ok"], false);
     assert_eq!(terminal["cancelled"], true);
     assert!(terminal["error"].as_str().unwrap().contains("cancelled"));

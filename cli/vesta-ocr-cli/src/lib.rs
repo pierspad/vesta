@@ -104,7 +104,7 @@ struct RunArgs {
     /// Suppress progress output on stderr.
     #[arg(short, long)]
     quiet: bool,
-    /// Emit JSON-Lines progress and completion events on stdout (`OcrProgress` lines followed by `{"ok":...}`). Implies `--quiet` on stderr.
+    /// Emit JSON-Lines progress and completion events on stdout (`{"event":"progress",...}` followed by `{"event":"result","ok":...}`). Implies `--quiet` on stderr.
     #[arg(long)]
     json: bool,
 }
@@ -249,6 +249,7 @@ async fn run_ocr(args: RunArgs) -> Result<ExitCode> {
                 println!(
                     "{}",
                     serde_json::json!({
+                        "event": "result",
                         "ok": false,
                         "cancelled": false,
                         "error": format!("{error:#}")
@@ -392,13 +393,21 @@ fn validate_run_args(args: &RunArgs) -> Result<Option<VideoRoi>> {
     Ok(parsed_roi)
 }
 
-/// `--json` mode: one `OcrProgress` JSON object per line on stdout while
-/// running, then a single terminal result line.
+/// `--json` mode: one `{"event":"progress",...}` JSON object per line on stdout
+/// while running, then a single `{"event":"result",...}` terminal result line.
 async fn run_json(job: OcrJobConfig, cancel_token: &CancellationToken) -> Result<ExitCode> {
     let callbacks = OcrCallbacks {
         on_progress: Some(Arc::new(|update| {
-            if let Ok(line) = serde_json::to_string(&update) {
-                println!("{line}");
+            if let Ok(mut value) = serde_json::to_value(&update) {
+                if let Some(obj) = value.as_object_mut() {
+                    obj.insert(
+                        "event".to_string(),
+                        serde_json::Value::String("progress".to_string()),
+                    );
+                }
+                if let Ok(line) = serde_json::to_string(&value) {
+                    println!("{line}");
+                }
             }
         })),
         on_segment: None,
@@ -406,7 +415,10 @@ async fn run_json(job: OcrJobConfig, cancel_token: &CancellationToken) -> Result
 
     match execute_ocr(&job, callbacks, cancel_token).await {
         Ok(outcome) => {
-            println!("{}", serde_json::json!({ "ok": true, "outcome": outcome }));
+            println!(
+                "{}",
+                serde_json::json!({ "event": "result", "ok": true, "outcome": outcome })
+            );
             Ok(ExitCode::SUCCESS)
         }
         Err(e) => {
@@ -414,6 +426,7 @@ async fn run_json(job: OcrJobConfig, cancel_token: &CancellationToken) -> Result
             println!(
                 "{}",
                 serde_json::json!({
+                    "event": "result",
                     "ok": false,
                     "cancelled": cancelled,
                     "error": format!("{e:#}")

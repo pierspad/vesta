@@ -112,7 +112,7 @@ struct RunArgs {
     /// Suppress progress output on stderr.
     #[arg(short, long)]
     quiet: bool,
-    /// Emit JSON-Lines progress and completion events on stdout (`ProgressUpdate` lines followed by `{"ok":...}`). Implies `--quiet` on stderr.
+    /// Emit JSON-Lines progress and completion events on stdout (`{"event":"progress",...}` followed by `{"event":"result","ok":...}`). Implies `--quiet` on stderr.
     #[arg(long)]
     json: bool,
 }
@@ -234,7 +234,12 @@ async fn run_transcription(args: RunArgs) -> Result<ExitCode> {
         if args.json {
             println!(
                 "{}",
-                serde_json::json!({ "ok": false, "cancelled": false, "error": format!("{error:#}") })
+                serde_json::json!({
+                    "event": "result",
+                    "ok": false,
+                    "cancelled": false,
+                    "error": format!("{error:#}")
+                })
             );
             return Ok(ExitCode::FAILURE);
         }
@@ -336,11 +341,11 @@ fn validate_run_args(args: &RunArgs) -> Result<()> {
     Ok(())
 }
 
-/// `--json` mode: one `ProgressUpdate` JSON object per line on stdout while
-/// running, then a single final result line. Never propagates a transcription
-/// error via `?` — it always reports it as a `{"ok":false,...}` line so a
-/// parent process reading line-by-line always gets a clean terminal message,
-/// then exits non-zero.
+/// `--json` mode: one `{"event":"progress",...}` JSON object per line on stdout
+/// while running, then a single `{"event":"result",...}` final result line.
+/// Never propagates a transcription error via `?` — it always reports it as a
+/// `{"event":"result","ok":false,...}` line so a parent process reading
+/// line-by-line always gets a clean terminal message, then exits non-zero.
 async fn run_json(
     config: TranscriptionConfig,
     ffmpeg: &str,
@@ -348,8 +353,16 @@ async fn run_json(
 ) -> Result<ExitCode> {
     let callbacks = PipelineCallbacks {
         on_progress: Some(Arc::new(|update| {
-            if let Ok(line) = serde_json::to_string(&update) {
-                println!("{line}");
+            if let Ok(mut value) = serde_json::to_value(&update) {
+                if let Some(obj) = value.as_object_mut() {
+                    obj.insert(
+                        "event".to_string(),
+                        serde_json::Value::String("progress".to_string()),
+                    );
+                }
+                if let Ok(line) = serde_json::to_string(&value) {
+                    println!("{line}");
+                }
             }
         })),
         on_segment: None,
@@ -357,7 +370,10 @@ async fn run_json(
 
     match transcribe_to_srt(&config, ffmpeg, callbacks, cancel_token).await {
         Ok(outcome) => {
-            println!("{}", serde_json::json!({ "ok": true, "outcome": outcome }));
+            println!(
+                "{}",
+                serde_json::json!({ "event": "result", "ok": true, "outcome": outcome })
+            );
             Ok(ExitCode::SUCCESS)
         }
         Err(e) => {
@@ -365,6 +381,7 @@ async fn run_json(
             println!(
                 "{}",
                 serde_json::json!({
+                    "event": "result",
                     "ok": false,
                     "cancelled": cancelled,
                     "error": format!("{e:#}")

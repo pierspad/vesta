@@ -46,6 +46,16 @@ struct Cli {
     /// Output file (optional, otherwise prints to stdout).
     #[arg(short, long)]
     output: Option<PathBuf>,
+
+    /// Emit JSON-Lines progress and completion events on stdout. Suppresses stderr status messages.
+    #[arg(long)]
+    pub json: bool,
+}
+
+enum ExtractOutcome {
+    Ok,
+    Err(anyhow::Error),
+    Cancelled,
 }
 
 pub fn run_from(args: Vec<std::ffi::OsString>) -> Result<()> {
@@ -53,21 +63,64 @@ pub fn run_from(args: Vec<std::ffi::OsString>) -> Result<()> {
         .enable_all()
         .build()
         .context("Failed to start Tokio runtime")?;
-    runtime.block_on(run_async(args))
-}
-
-async fn run_async(args: Vec<std::ffi::OsString>) -> Result<()> {
-    let cli = Cli::parse_from(args);
-    tokio::select! {
-        biased;
-        res = run_inner(cli) => res,
-        sig = tokio::signal::ctrl_c() => {
-            if sig.is_ok() {
-                eprintln!("\nvesta-extract cancelled.");
+    let (json, outcome) = runtime.block_on(run_async(args));
+    drop(runtime);
+    match outcome {
+        ExtractOutcome::Ok => Ok(()),
+        ExtractOutcome::Cancelled => {
+            if json {
+                use std::io::Write;
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "event": "result",
+                        "ok": false,
+                        "cancelled": true,
+                        "error": "Cancelled by user",
+                    })
+                );
+                let _ = std::io::stdout().flush();
+                std::process::exit(130);
             }
             anyhow::bail!("Cancelled by user")
         }
+        ExtractOutcome::Err(error) => {
+            if json {
+                use std::io::Write;
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "event": "result",
+                        "ok": false,
+                        "cancelled": false,
+                        "error": format!("{error:#}"),
+                    })
+                );
+                let _ = std::io::stdout().flush();
+                std::process::exit(1);
+            }
+            Err(error)
+        }
     }
+}
+
+async fn run_async(args: Vec<std::ffi::OsString>) -> (bool, ExtractOutcome) {
+    let cli = Cli::parse_from(args);
+    let json = cli.json;
+    let outcome = tokio::select! {
+        biased;
+        res = run_inner(cli) => match res {
+            Ok(()) => ExtractOutcome::Ok,
+            Err(error) => ExtractOutcome::Err(error),
+        },
+        sig = tokio::signal::ctrl_c() => {
+            if !json && sig.is_ok() {
+                eprintln!("\nvesta-extract cancelled.");
+            }
+            ExtractOutcome::Cancelled
+        }
+    };
+    (json, outcome)
 }
 
 async fn run_inner(cli: Cli) -> Result<()> {
@@ -76,14 +129,42 @@ async fn run_inner(cli: Cli) -> Result<()> {
     }
 
     if cli.list_tracks {
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "progress",
+                    "stage": "probing",
+                    "message": format!("Listing subtitle tracks in {}", cli.input.display()),
+                    "percentage": 0.0,
+                })
+            );
+        }
         let tracks =
             vesta_extract::embedded::list_embedded_subtitles(&cli.ffprobe, &cli.input).await?;
         let output = serde_json::to_string_pretty(&tracks)?;
+        let output_path_str = cli
+            .output
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned());
         if let Some(path) = cli.output {
             vesta_parser::persistence::atomic_write(&path, output.as_bytes())
                 .with_context(|| format!("Failed to write output {}", path.display()))?;
-        } else {
+        } else if !cli.json {
             println!("{output}");
+        }
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": true,
+                    "outcome": {
+                        "tracks": tracks,
+                        "output": output_path_str,
+                    }
+                })
+            );
         }
         return Ok(());
     }
@@ -91,6 +172,21 @@ async fn run_inner(cli: Cli) -> Result<()> {
         let Some(output) = cli.output.as_deref() else {
             anyhow::bail!("--track requires --output");
         };
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "progress",
+                    "stage": "extracting",
+                    "message": format!(
+                        "Extracting subtitle track {index} from {}",
+                        cli.input.display()
+                    ),
+                    "percentage": 0.0,
+                    "track": index,
+                })
+            );
+        }
         vesta_extract::embedded::extract_embedded_subtitle(
             &cli.ffmpeg,
             &cli.ffprobe,
@@ -99,20 +195,62 @@ async fn run_inner(cli: Cli) -> Result<()> {
             output,
         )
         .await?;
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": true,
+                    "outcome": {
+                        "track": index,
+                        "output": output.to_string_lossy(),
+                    }
+                })
+            );
+        }
         return Ok(());
     }
 
     // Parse the SRT file
-    eprintln!("Reading file: {}", cli.input.display());
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "event": "progress",
+                "stage": "parsing",
+                "message": format!("Reading {}", cli.input.display()),
+                "percentage": 0.0,
+            })
+        );
+    } else {
+        eprintln!("Reading file: {}", cli.input.display());
+    }
     let subtitles = SrtParser::parse_file(&cli.input)
         .with_context(|| format!("Failed to read subtitles {}", cli.input.display()))?;
-    eprintln!("Found {} subtitles", subtitles.len());
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "event": "progress",
+                "stage": "formatting",
+                "message": format!("Found {} subtitles", subtitles.len()),
+                "percentage": 50.0,
+                "subtitle_count": subtitles.len(),
+            })
+        );
+    } else {
+        eprintln!("Found {} subtitles", subtitles.len());
+    }
 
     // Generate output based on format
-    let output = if cli.format.eq_ignore_ascii_case("stats") {
+    let output_path_str = cli
+        .output
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned());
+    if cli.format.eq_ignore_ascii_case("stats") {
         // Special case: statistics
         let stats = calculate_stats(&subtitles);
-        format!(
+        let output = format!(
             "📊 Subtitle Statistics:\n\
             \n\
             Total subtitles: {}\n\
@@ -130,20 +268,75 @@ async fn run_inner(cli: Cli) -> Result<()> {
             stats.shortest_text_length,
             stats.longest_text_length,
             stats.average_text_length
-        )
+        );
+        if let Some(output_path) = cli.output {
+            vesta_parser::persistence::atomic_write(&output_path, output.as_bytes())
+                .with_context(|| format!("Failed to write output {}", output_path.display()))?;
+            if !cli.json {
+                eprintln!("Output saved to: {}", output_path.display());
+            }
+        } else if !cli.json {
+            println!("{output}");
+        }
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": true,
+                    "outcome": {
+                        "format": "stats",
+                        "subtitle_count": subtitles.len(),
+                        "output": output_path_str,
+                        "stats": {
+                            "total_count": stats.total_count,
+                            "total_duration_seconds": stats.total_duration_seconds,
+                            "average_duration_seconds": stats.average_duration_seconds,
+                            "shortest_text_length": stats.shortest_text_length,
+                            "longest_text_length": stats.longest_text_length,
+                            "average_text_length": stats.average_text_length,
+                        }
+                    }
+                })
+            );
+        }
     } else {
         // Use library for standard formats
         let format = OutputFormat::parse(&cli.format).context("Unsupported output format")?;
-        extract(&subtitles, format)?
-    };
-
-    // Save or print
-    if let Some(output_path) = cli.output {
-        vesta_parser::persistence::atomic_write(&output_path, output.as_bytes())
-            .with_context(|| format!("Failed to write output {}", output_path.display()))?;
-        eprintln!("Output saved to: {}", output_path.display());
-    } else {
-        println!("{output}");
+        let output = extract(&subtitles, format)?;
+        if let Some(output_path) = cli.output {
+            vesta_parser::persistence::atomic_write(&output_path, output.as_bytes())
+                .with_context(|| format!("Failed to write output {}", output_path.display()))?;
+            if !cli.json {
+                eprintln!("Output saved to: {}", output_path.display());
+            }
+        } else if !cli.json {
+            println!("{output}");
+        }
+        if cli.json {
+            let data = if output_path_str.is_none() {
+                if format == OutputFormat::Json {
+                    Some(serde_json::from_str::<serde_json::Value>(&output)?)
+                } else {
+                    Some(serde_json::Value::String(output))
+                }
+            } else {
+                None
+            };
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": true,
+                    "outcome": {
+                        "format": cli.format.to_ascii_lowercase(),
+                        "subtitle_count": subtitles.len(),
+                        "output": output_path_str,
+                        "data": data,
+                    }
+                })
+            );
+        }
     }
 
     Ok(())
@@ -199,6 +392,7 @@ mod tests {
             ffprobe: "ffprobe".to_string(),
             format: "debug".to_string(),
             output: None,
+            json: false,
         };
         let err = run_inner(cli).await.unwrap_err();
         assert!(err.to_string().contains("--track requires --output"));

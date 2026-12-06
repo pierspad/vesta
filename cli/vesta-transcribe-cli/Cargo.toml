@@ -12,6 +12,7 @@ homepage.workspace = true
 [[bin]]
 name = "vesta-transcribe"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 vesta-transcribe = { workspace = true }

@@ -10,7 +10,10 @@ use serde::Deserialize;
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 use tokio_util::sync::CancellationToken;
 use vesta_refine::{
@@ -90,6 +93,9 @@ Supported output conversions are TSV to TSV, APKG to TSV, and APKG to APKG."#)]
         /// Publish successful annotations even if some cards fail; still exits 1.
         #[arg(long)]
         allow_partial: bool,
+        /// Emit JSON-Lines progress and completion events on stdout. Suppresses stderr progress and diagnostics.
+        #[arg(long)]
+        json: bool,
     },
     /// Interact with a running Anki instance via the AnkiConnect HTTP API.
     #[command(
@@ -274,145 +280,23 @@ async fn run(args: Vec<std::ffi::OsString>) -> Result<u8> {
             output,
             config,
             allow_partial,
-        } => {
-            validate_output(&input, &output)?;
-            let input_text = path_text(&input)?;
-            let output_text = path_text(&output)?;
-            let cards = load_cards(input_text)
-                .map_err(anyhow::Error::msg)
-                .with_context(|| format!("Failed to load {}", input.display()))?;
-            ensure!(!cards.is_empty(), "The input contains no annotatable cards");
-            let bytes = std::fs::read(&config)
-                .with_context(|| format!("Failed to read configuration {}", config.display()))?;
-            let config: Config = serde_json::from_slice(&bytes).map_err(|error| {
-                anyhow::anyhow!(
-                    "Invalid refinement configuration at line {}, column {}",
-                    error.line(),
-                    error.column()
-                )
-            })?;
-            ensure!(
-                !config.prompt.trim().is_empty(),
-                "The annotation prompt must not be empty"
-            );
-            ensure!(config.batch_size > 0, "batch_size must be positive");
-            for entry in config.tiers.iter().flatten() {
-                ensure!(
-                    matches!(
-                        entry.provider.to_ascii_lowercase().as_str(),
-                        "local"
-                            | "custom"
-                            | "openai"
-                            | "google"
-                            | "gemini"
-                            | "groq"
-                            | "openrouter"
-                            | "mistral"
-                            | "nvidia"
-                            | "anthropic"
-                    ),
-                    "Unsupported provider in refinement configuration"
+            json,
+        } => match run_enrich(&input, &output, &config, allow_partial, json).await {
+            Ok(code) => Ok(code),
+            Err(error) if json => {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "event": "result",
+                        "ok": false,
+                        "cancelled": false,
+                        "error": format!("{error:#}"),
+                    })
                 );
-                ensure!(
-                    !entry.model.trim().is_empty(),
-                    "Every endpoint must specify a model"
-                );
-                ensure!(
-                    provider_allows_missing_key(&entry.provider)
-                        || entry
-                            .api_key
-                            .as_deref()
-                            .is_some_and(|key| !key.trim().is_empty()),
-                    "A hosted endpoint is missing its API key"
-                );
+                Ok(1)
             }
-            let mut pool = build_pool(&config.tiers).map_err(anyhow::Error::msg)?;
-            for tier in &mut pool {
-                for entry in tier {
-                    entry.translator = entry.translator.clone().with_diagnostics(|event| {
-                        eprintln!(
-                            "Provider HTTP {}: retry {}/{} in {} ms",
-                            event.status, event.attempt, event.max_retries, event.retry_in_ms
-                        );
-                    });
-                }
-            }
-            let updates = Arc::new(Mutex::new(Vec::<RefineUpdate>::new()));
-            let pending_updates = updates.clone();
-            let token = CancellationToken::new();
-            let refinement = refine_cards_tiered(
-                cards,
-                RefineRunConfig {
-                    prompt: config.prompt,
-                    batch_mode: config.batch_mode,
-                    batch_size: config.batch_size,
-                },
-                pool,
-                move |event| match event {
-                    RefineEvent::CardDone {
-                        id,
-                        notes,
-                        done,
-                        total,
-                    } => {
-                        pending_updates
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .push(RefineUpdate { id, notes });
-                        eprintln!("Annotated {done}/{total}");
-                    }
-                    RefineEvent::CardFailed { id, error } => {
-                        eprintln!("Annotation failed for card {id}: {error}")
-                    }
-                    RefineEvent::Info { .. } => {}
-                },
-                token.clone(),
-            );
-            tokio::pin!(refinement);
-            let result = tokio::select! {
-                biased;
-                signal = tokio::signal::ctrl_c() => {
-                    token.cancel();
-                    let result = refinement.await;
-                    signal.context("Cannot listen for Ctrl+C")?;
-                    eprintln!("Refinement cancelled");
-                    result
-                }
-                result = &mut refinement => result,
-            };
-            let summary = result.map_err(anyhow::Error::msg)?;
-            let complete = summary.failed == 0 && summary.remaining == 0 && !summary.pool_exhausted;
-            let cancelled = summary.cancelled || token.is_cancelled();
-            let publish = !cancelled && summary.done > 0 && (complete || allow_partial);
-            if publish {
-                let updates = std::mem::take(
-                    &mut *updates
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("Annotation update lock poisoned"))?,
-                );
-                save_cards(input_text, output_text, updates)
-                    .map_err(anyhow::Error::msg)
-                    .with_context(|| format!("Failed to save {}", output.display()))?;
-                eprintln!("Saved annotations to {}", output.display());
-            }
-            if !complete && !cancelled {
-                eprintln!(
-                    "Refinement incomplete: {} failed, {} remaining, pool exhausted: {}; output saved: {publish}",
-                    summary.failed, summary.remaining, summary.pool_exhausted
-                );
-            }
-            println!(
-                "{}",
-                serde_json::json!({"summary": summary, "output": publish.then_some(output_text)})
-            );
-            Ok(if cancelled {
-                130
-            } else if complete {
-                0
-            } else {
-                1
-            })
-        }
+            Err(error) => Err(error),
+        },
         Command::Ankiconnect(args) => {
             let url = args.url.trim();
             ensure!(!url.is_empty(), "AnkiConnect URL must not be empty");
@@ -446,6 +330,265 @@ async fn run(args: Vec<std::ffi::OsString>) -> Result<u8> {
             Ok(0)
         }
     }
+}
+
+async fn run_enrich(
+    input: &Path,
+    output: &Path,
+    config_path: &Path,
+    allow_partial: bool,
+    json: bool,
+) -> Result<u8> {
+    validate_output(input, output)?;
+    let input_text = path_text(input)?;
+    let output_text = path_text(output)?;
+    let cards = load_cards(input_text)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("Failed to load {}", input.display()))?;
+    ensure!(!cards.is_empty(), "The input contains no annotatable cards");
+    let total_cards = cards.len();
+    let bytes = std::fs::read(config_path)
+        .with_context(|| format!("Failed to read configuration {}", config_path.display()))?;
+    let config: Config = serde_json::from_slice(&bytes).map_err(|error| {
+        anyhow::anyhow!(
+            "Invalid refinement configuration at line {}, column {}",
+            error.line(),
+            error.column()
+        )
+    })?;
+    ensure!(
+        !config.prompt.trim().is_empty(),
+        "The annotation prompt must not be empty"
+    );
+    ensure!(config.batch_size > 0, "batch_size must be positive");
+    for entry in config.tiers.iter().flatten() {
+        ensure!(
+            matches!(
+                entry.provider.to_ascii_lowercase().as_str(),
+                "local"
+                    | "custom"
+                    | "openai"
+                    | "google"
+                    | "gemini"
+                    | "groq"
+                    | "openrouter"
+                    | "mistral"
+                    | "nvidia"
+                    | "anthropic"
+            ),
+            "Unsupported provider in refinement configuration"
+        );
+        ensure!(
+            !entry.model.trim().is_empty(),
+            "Every endpoint must specify a model"
+        );
+        ensure!(
+            provider_allows_missing_key(&entry.provider)
+                || entry
+                    .api_key
+                    .as_deref()
+                    .is_some_and(|key| !key.trim().is_empty()),
+            "A hosted endpoint is missing its API key"
+        );
+    }
+    let mut pool = build_pool(&config.tiers).map_err(anyhow::Error::msg)?;
+    for tier in &mut pool {
+        for entry in tier {
+            entry.translator = entry.translator.clone().with_diagnostics(move |event| {
+                if !json {
+                    eprintln!(
+                        "Provider HTTP {}: retry {}/{} in {} ms",
+                        event.status, event.attempt, event.max_retries, event.retry_in_ms
+                    );
+                }
+            });
+        }
+    }
+    let updates = Arc::new(Mutex::new(Vec::<RefineUpdate>::new()));
+    let pending_updates = updates.clone();
+    let last_done = Arc::new(AtomicUsize::new(0));
+    let done_counter = last_done.clone();
+    let token = CancellationToken::new();
+    let refinement = refine_cards_tiered(
+        cards,
+        RefineRunConfig {
+            prompt: config.prompt,
+            batch_mode: config.batch_mode,
+            batch_size: config.batch_size,
+        },
+        pool,
+        move |event| match event {
+            RefineEvent::CardDone {
+                id,
+                notes,
+                done,
+                total,
+            } => {
+                pending_updates
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(RefineUpdate {
+                        id: id.clone(),
+                        notes,
+                    });
+                if json {
+                    done_counter.store(done, Ordering::Relaxed);
+                    let pct = if total > 0 {
+                        ((done as f64 / total as f64) * 100.0).clamp(0.0, 100.0)
+                    } else {
+                        0.0
+                    };
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "event": "progress",
+                            "stage": "card_done",
+                            "message": format!("Annotated {done}/{total}"),
+                            "percentage": pct,
+                            "id": id,
+                            "done": done,
+                            "total": total,
+                        })
+                    );
+                } else {
+                    eprintln!("Annotated {done}/{total}");
+                }
+            }
+            RefineEvent::CardFailed { id, error } => {
+                if json {
+                    let done = done_counter.load(Ordering::Relaxed);
+                    let pct = if total_cards > 0 {
+                        ((done as f64 / total_cards as f64) * 100.0).clamp(0.0, 100.0)
+                    } else {
+                        0.0
+                    };
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "event": "progress",
+                            "stage": "card_failed",
+                            "message": format!("Annotation failed for card {id}: {error}"),
+                            "percentage": pct,
+                            "id": id,
+                            "error": error,
+                        })
+                    );
+                } else {
+                    eprintln!("Annotation failed for card {id}: {error}");
+                }
+            }
+            RefineEvent::Info { message } => {
+                if json {
+                    let done = done_counter.load(Ordering::Relaxed);
+                    let pct = if total_cards > 0 {
+                        ((done as f64 / total_cards as f64) * 100.0).clamp(0.0, 100.0)
+                    } else {
+                        0.0
+                    };
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "event": "progress",
+                            "stage": "info",
+                            "message": message,
+                            "percentage": pct,
+                        })
+                    );
+                }
+            }
+        },
+        token.clone(),
+    );
+    tokio::pin!(refinement);
+    let result = tokio::select! {
+        biased;
+        signal = tokio::signal::ctrl_c() => {
+            token.cancel();
+            let result = refinement.await;
+            signal.context("Cannot listen for Ctrl+C")?;
+            if !json {
+                eprintln!("Refinement cancelled");
+            }
+            result
+        }
+        result = &mut refinement => result,
+    };
+    let summary = result.map_err(anyhow::Error::msg)?;
+    let complete = summary.failed == 0 && summary.remaining == 0 && !summary.pool_exhausted;
+    let cancelled = summary.cancelled || token.is_cancelled();
+    let publish = !cancelled && summary.done > 0 && (complete || allow_partial);
+    if publish {
+        let updates = std::mem::take(
+            &mut *updates
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Annotation update lock poisoned"))?,
+        );
+        save_cards(input_text, output_text, updates)
+            .map_err(anyhow::Error::msg)
+            .with_context(|| format!("Failed to save {}", output.display()))?;
+        if !json {
+            eprintln!("Saved annotations to {}", output.display());
+        }
+    }
+    if !complete && !cancelled && !json {
+        eprintln!(
+            "Refinement incomplete: {} failed, {} remaining, pool exhausted: {}; output saved: {publish}",
+            summary.failed, summary.remaining, summary.pool_exhausted
+        );
+    }
+    if json {
+        let outcome = serde_json::json!({
+            "summary": summary,
+            "output": publish.then_some(output_text),
+        });
+        if cancelled {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": false,
+                    "cancelled": true,
+                    "error": "Refinement cancelled",
+                    "outcome": outcome,
+                })
+            );
+        } else if complete {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": true,
+                    "outcome": outcome,
+                })
+            );
+        } else {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": false,
+                    "cancelled": false,
+                    "error": format!(
+                        "Refinement incomplete: {} failed, {} remaining, pool exhausted: {}",
+                        summary.failed, summary.remaining, summary.pool_exhausted
+                    ),
+                    "outcome": outcome,
+                })
+            );
+        }
+    } else {
+        println!(
+            "{}",
+            serde_json::json!({"summary": summary, "output": publish.then_some(output_text)})
+        );
+    }
+    Ok(if cancelled {
+        130
+    } else if complete {
+        0
+    } else {
+        1
+    })
 }
 
 async fn run_async(args: Vec<std::ffi::OsString>) -> ExitCode {

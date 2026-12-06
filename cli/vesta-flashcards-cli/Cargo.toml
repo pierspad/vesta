@@ -12,6 +12,7 @@ homepage.workspace = true
 [[bin]]
 name = "vesta-flashcards"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 vesta-flashcards = { workspace = true }

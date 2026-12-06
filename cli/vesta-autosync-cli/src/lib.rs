@@ -81,6 +81,9 @@ struct Cli {
     /// Suppress progress output on stderr.
     #[arg(long)]
     quiet: bool,
+    /// Emit JSON-Lines progress and completion events on stdout (`{"event":"progress",...}` followed by `{"event":"result",...}`). Implies `--quiet` on stderr.
+    #[arg(long)]
+    pub json: bool,
 }
 
 fn is_local_provider(provider: &str) -> bool {
@@ -157,8 +160,55 @@ pub fn run_from(args: Vec<std::ffi::OsString>) -> ExitCode {
     }
 }
 
+fn emit_json_progress(progress: &vesta_autosync::AutoSyncProgress) {
+    if let Ok(mut value) = serde_json::to_value(progress) {
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert(
+                "event".to_string(),
+                serde_json::Value::String("progress".to_string()),
+            );
+        }
+        if let Ok(line) = serde_json::to_string(&value) {
+            println!("{line}");
+        }
+    }
+}
+
+fn emit_json_error(cancelled: bool, error: impl std::fmt::Display) {
+    println!(
+        "{}",
+        serde_json::json!({
+            "event": "result",
+            "ok": false,
+            "cancelled": cancelled,
+            "error": error.to_string(),
+        })
+    );
+}
+
+fn report_cancelled(is_json: bool, message: &str) -> ExitCode {
+    if is_json {
+        emit_json_error(true, message);
+    } else {
+        eprintln!("{message}");
+    }
+    ExitCode::from(130)
+}
+
 async fn run(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
     let cli = Cli::parse_from(args);
+    let is_json = cli.json;
+    match run_inner(cli).await {
+        Ok(code) => Ok(code),
+        Err(error) if is_json => {
+            emit_json_error(false, format_args!("{error:#}"));
+            Ok(ExitCode::FAILURE)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn run_inner(cli: Cli) -> Result<ExitCode> {
     validate_cli(&cli)?;
 
     // Ctrl-C cancels both the on-demand model download and the analysis.
@@ -192,18 +242,19 @@ async fn run(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
         PathBuf::new()
     } else {
         // Ensure the local Whisper model is available (download on demand).
-        match download_model(&cli.model, cli.quiet, &cancel_token).await? {
+        match download_model(&cli.model, cli.quiet || cli.json, &cancel_token).await? {
             ModelDownload::Ready(path) => path,
             ModelDownload::Cancelled => {
-                eprintln!("Auto-sync cancelled during model download.");
-                return Ok(ExitCode::from(130));
+                return Ok(report_cancelled(
+                    cli.json,
+                    "Auto-sync cancelled during model download.",
+                ));
             }
         }
     };
 
     if cancel_token.is_cancelled() {
-        eprintln!("Auto-sync cancelled.");
-        return Ok(ExitCode::from(130));
+        return Ok(report_cancelled(cli.json, "Auto-sync cancelled."));
     }
 
     let config = AutoSyncConfig {
@@ -218,32 +269,37 @@ async fn run(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
         existing_anchors: Vec::new(),
     };
 
-    let on_progress = (!cli.quiet).then(|| -> vesta_autosync::ProgressCallback {
-        Arc::new(|update| {
+    let on_progress: Option<vesta_autosync::ProgressCallback> = if cli.json {
+        Some(Arc::new(|update| emit_json_progress(&update)))
+    } else if !cli.quiet {
+        Some(Arc::new(|update| {
             eprintln!(
                 "[{:>3.0}%] {} — {}",
                 update.percentage, update.stage, update.message
             );
-        })
-    });
+        }))
+    } else {
+        None
+    };
 
     let outcome =
         match run_auto_sync_with_cloud(&config, subtitles, on_progress, &cancel_token, cloud).await
         {
             Ok(outcome) => outcome,
             Err(_) if cancel_token.is_cancelled() => {
-                eprintln!("Auto-sync cancelled.");
-                return Ok(ExitCode::from(130));
+                return Ok(report_cancelled(cli.json, "Auto-sync cancelled."));
             }
             Err(error) => return Err(error),
         };
 
     if outcome.cancelled {
-        eprintln!(
-            "Auto-sync cancelled after {} segments.",
-            outcome.segments_analyzed
-        );
-        return Ok(ExitCode::from(130));
+        return Ok(report_cancelled(
+            cli.json,
+            &format!(
+                "Auto-sync cancelled after {} segments.",
+                outcome.segments_analyzed
+            ),
+        ));
     }
 
     if outcome.suggestions.is_empty() {
@@ -259,14 +315,32 @@ async fn run(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
         &cancel_token,
     )?
     else {
-        eprintln!("Auto-sync cancelled before writing output.");
-        return Ok(ExitCode::from(130));
+        return Ok(report_cancelled(
+            cli.json,
+            "Auto-sync cancelled before writing output.",
+        ));
     };
 
-    println!(
-        "Created {} anchors from {} analyzed segments; synced SRT written to {}",
-        anchors_created, outcome.segments_analyzed, cli.output
-    );
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "event": "result",
+                "ok": true,
+                "outcome": {
+                    "output_path": cli.output,
+                    "anchors_created": anchors_created,
+                    "segments_analyzed": outcome.segments_analyzed,
+                    "suggestions": outcome.suggestions,
+                }
+            })
+        );
+    } else {
+        println!(
+            "Created {} anchors from {} analyzed segments; synced SRT written to {}",
+            anchors_created, outcome.segments_analyzed, cli.output
+        );
+    }
     Ok(ExitCode::SUCCESS)
 }
 

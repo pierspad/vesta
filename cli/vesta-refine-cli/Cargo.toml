@@ -13,6 +13,7 @@ readme = "README.md"
 [[bin]]
 name = "vesta-refine"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 anyhow.workspace = true

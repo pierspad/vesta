@@ -16,14 +16,14 @@ CLI configuration is isolated from desktop preferences: commands do not read the
 
 | Workflow | CLI Flags & Subcommands | GUI / Library Capabilities Not Exposed via CLI Flags |
 |---|---|---|
-| Flashcards | Subtitle info, count or paginated JSON preview (`preview --json --offset --limit`), single-episode TSV/APKG generation, manifest-driven multi-episode batch generation with optional merge (`batch --manifest`), APKG merging (`merge`), bilingual dueling export (`dueling`); filters, context lines, codecs, dimensions, audio padding/gain/normalization, audio track index, video padding/HW accel, note type, target language, dictionary lookup, font auto/embed toggles, and worker count | Interactive row selection/editing, media previews, and custom Anki note templates/field mapping |
-| Extract | SRT reports (`json`, `stats`, `summary`, `debug`); embedded stream discovery (`--list-tracks`) and text-to-SRT track extraction (`--track`) | Embedded-track preview and existing-output discovery; bitmap subtitle tracks use `ocr` |
+| Flashcards | Subtitle info, count or paginated JSON preview (`preview --json --offset --limit`), single-episode TSV/APKG generation (`generate --json`), manifest-driven multi-episode batch generation with optional merge (`batch --manifest --json`), APKG merging (`merge`), bilingual dueling export (`dueling`); filters, context lines, codecs, dimensions, audio padding/gain/normalization, audio track index, video padding/HW accel, note type, target language, dictionary lookup, font auto/embed toggles, and worker count | Interactive row selection/editing, media previews, and custom Anki note templates/field mapping |
+| Extract | SRT reports (`json`, `stats`, `summary`, `debug`); embedded stream discovery (`--list-tracks`), text-to-SRT track extraction (`--track`), and JSON-Lines progress/result output (`--json`) | Embedded-track preview and existing-output discovery; bitmap subtitle tracks use `ocr` |
 | OCR | Extract and OCR bitmap subtitle tracks or hardcoded video ROI regions (`run` with `--provider`, `--model`, `--track`, `--roi`, `--fps`, `--json`), local model catalog (`models`, `download`, `remove`) | Multi-tier provider failover and in-app bitmap/ROI subtitle preview |
 | Sync | Apply subtitle-ID/time anchor pairs (`--anchor ID:MS`) to an SRT file | Interactive playback, anchor sampling, session files, undo/redo stack, and side-by-side editing |
 | Auto-sync | Local Whisper or cloud STT (`--provider`, `--api-key`, `--api-url`) sample analysis, drift window (`--max-offset-secs`), and automatic application of all suggested anchors | Interactive review or selective acceptance of suggested anchors |
 | Transcribe | Single local or cloud endpoint per run; model list/download/removal; default Silero VAD, beam-search quality, segmentation, and JSON-Lines progress | Multi-tier provider failover, remote model discovery, and per-run custom VAD variant or model directory selection |
-| Translate | Tiered TOML provider pools, batch size, resume overlap, language list, and completeness check | Context preview/editing, interactive subtitle table editing, and remote model discovery |
-| Refine | Filtered/paginated JSON card inspection (`inspect --query --offset --limit`), direct single-card edits (`edit`), tiered LLM annotation (`enrich`) for TSV/APKG decks, and AnkiConnect (`ankiconnect ping\|decks\|import`) | Interactive card selection/editing, custom TSV column mapping, and GUI auto-run controls |
+| Translate | Tiered TOML provider pools, batch size, resume overlap, language list, completeness check, and JSON-Lines progress (`--json`) | Context preview/editing, interactive subtitle table editing, and remote model discovery |
+| Refine | Filtered/paginated JSON card inspection (`inspect --query --offset --limit`), direct single-card edits (`edit`), tiered LLM annotation (`enrich`, `enrich --json`) for TSV/APKG decks, and AnkiConnect (`ankiconnect ping\|decks\|import`) | Interactive card selection/editing, custom TSV column mapping, and GUI auto-run controls |
 | MCP | `vesta-cli mcp --read-root ... --output-root ...` stdio JSON-RPC server (24 tools; see [MCP.md](MCP.md)) | Settings card (`AI assistant integration (MCP)`) detects the bundled `vesta-cli` path and copies ready client JSON |
 | AnkiConnect & Desktop | Exposed via `vesta-refine ankiconnect` / `vesta-cli refine ankiconnect` (`ping`, `decks`, `import --apkg`) | Setup wizard, update installer, support logs, and local media playback server |
 
@@ -39,14 +39,17 @@ vesta-cli flashcards preview --target episode-ja.srt --native episode-en.srt
 vesta-cli flashcards preview --target episode-ja.srt --native episode-en.srt --json --offset 0 --limit 25
 vesta-cli flashcards generate --target episode-ja.srt --native episode-en.srt \
   --video episode.mkv --output out --format apkg --deck Episode --no-video
+vesta-cli flashcards generate --target episode-ja.srt --output out --no-audio --no-snapshots --no-video --json
 vesta-cli flashcards batch --manifest series.json
+vesta-cli flashcards batch --manifest series.json --json
 vesta-cli flashcards merge ep1.apkg ep2.apkg --output series.apkg
 # Text-only export:
 vesta-cli flashcards generate --target episode-ja.srt --output out --deck Text \
   --no-audio --no-snapshots --no-video
 ```
 
-- `preview` accepts the same filter and matching options as `generate`, does not require `--output`, writes no files, and prints card counts (or `{ "total", "active", "matched", "offset", "limit", "rows" }` JSON with `--json`, paginated by `--offset` and `--limit`).
+- `preview` accepts the same filter and matching options as `generate`, does not require `--output`, writes no files, and prints card counts (or a single `{ "total", "active", "matched", "offset", "limit", "rows" }` JSON object with `--json`, paginated by `--offset` and `--limit`).
+- `generate` and `batch` accept `--json` to emit unified JSON-Lines progress and terminal `result` events on `stdout` while suppressing `stderr` output.
 - `batch --manifest <PATH>` reads a JSON manifest (`output_dir`, optional `merge_output`, optional `defaults`, and non-empty `episodes`), generates each episode using merged defaults + per-episode overrides, and merges generated `.apkg` outputs into `merge_output` when `defaults.format` is `apkg` (copying directly for a single episode). See [`cli/vesta-flashcards-cli/README.md`](../cli/vesta-flashcards-cli/README.md#batch-manifest-schema-batch---manifest).
 - `generate` enables audio clips, snapshots, and video clips by default. Pass `--no-video`, `--no-snapshots`, or `--no-audio` to disable specific media types. If a media source (`--video` or `--audio`) is omitted, the corresponding media extraction is skipped.
 - `--audio-track N` selects the zero-based audio stream (`0:a:N`), not the absolute container stream index reported by `extract --list-tracks`.
@@ -60,11 +63,13 @@ vesta-cli flashcards generate --target episode-ja.srt --output out --deck Text \
 vesta-cli extract --input episode.srt --format stats
 vesta-cli extract --input episode.mkv --list-tracks
 vesta-cli extract --input episode.mkv --track 8 --output episode.en.srt
+vesta-cli extract --input episode.mkv --track 8 --output episode.en.srt --json
 ```
 
 - `--format` (`json`, `stats`, `summary`, `debug`) formats external `.srt` files.
 - `--list-tracks` (requires `ffprobe`) prints embedded subtitle tracks as JSON with absolute stream indices.
 - `--track <INDEX>` (requires `ffmpeg`, `ffprobe`, and `--output`) extracts the specified text subtitle stream to SRT. `--list-tracks` and `--track` are mutually exclusive.
+- `--json` emits unified JSON-Lines progress and terminal `result` records on `stdout` across SRT formatting, `--list-tracks`, and `--track` while keeping `stderr` empty on runtime/validation outcomes.
 - Output path must not resolve to the input file.
 
 ### `ocr` (`run`, `models`, `download`, `remove`)
@@ -134,11 +139,14 @@ vesta-cli transcribe remove vad
 vesta-cli translate --language-list
 vesta-cli translate --input episode.srt --language it --config translation.toml \
   --output episode.it.srt
+vesta-cli translate --input episode.srt --language it --config translation.toml \
+  --output episode.it.srt --json
 vesta-cli translate --input episode.srt --check-missing episode.it.srt
 ```
 
 - Translation requires `--input`, `--language`, and `--config` (defaults to `config.toml`; see [`cli/vesta-translate-cli/README.md`](../cli/vesta-translate-cli/README.md#configuration)).
 - `--language-list` and `--check-missing <TRANSLATED_FILE>` run locally without reading `config.toml` or contacting providers.
+- `--json` emits unified JSON-Lines progress (batch progress and ETA) and a terminal `result` record on `stdout` (also supported with `--language-list` and `--check-missing`) and suppresses `stderr` progress/retry diagnostics.
 - If the output file already exists, completed cues are preserved and translation resumes from the first missing cue (with `resume_overlap` context). Output must not resolve to the input path.
 
 ### `refine` (`inspect`, `edit`, `enrich`, `ankiconnect`)
@@ -148,6 +156,7 @@ vesta-cli refine inspect --input deck.apkg
 vesta-cli refine inspect --input deck.tsv --query verb --offset 0 --limit 25
 vesta-cli refine edit --input deck.apkg --output deck.edited.apkg --id 42 --notes "Manual note"
 vesta-cli refine enrich --input deck.apkg --output deck.annotated.apkg --config refine.json
+vesta-cli refine enrich --input deck.apkg --output deck.annotated.apkg --config refine.json --json
 vesta-cli refine ankiconnect ping
 vesta-cli refine ankiconnect decks
 vesta-cli refine ankiconnect import --apkg deck.apkg
@@ -155,7 +164,7 @@ vesta-cli refine ankiconnect import --apkg deck.apkg
 
 - `inspect` prints deck cards as JSON to stdout without network requests; optional `--query` filters case-insensitively across `id`, `expression`, `meaning`, and `notes`, while `--offset` and `--limit` paginate the matched array.
 - `edit` updates a single card's `notes` field by `--id` and saves the updated deck to a distinct `--output` path without contacting an LLM provider.
-- `enrich` annotates cards using a JSON configuration file (`prompt`, `tiers`, optional `batch_mode` and `batch_size`; see [`cli/vesta-refine-cli/README.md`](../cli/vesta-refine-cli/README.md)).
+- `enrich` annotates cards using a JSON configuration file (`prompt`, `tiers`, optional `batch_mode` and `batch_size`; see [`cli/vesta-refine-cli/README.md`](../cli/vesta-refine-cli/README.md)). Pass `--json` to emit unified JSON-Lines `card_done`/`card_failed`/`info` progress and a terminal `result` record on `stdout` while suppressing `stderr` progress and retry logs (without `--json`, `enrich` emits a single `{ "summary", "output" }` JSON line).
 - Supported input→output pairs for `edit` and `enrich`: `TSV → TSV`, `APKG → TSV`, and `APKG → APKG`. In-place updates (`--input` equal to `--output`) are written atomically by `enrich`, whereas `edit` requires `--output` to be distinct from `--input`.
 - By default for `enrich`, any failed or unannotated card aborts publication and exits `1`. `--allow-partial` writes completed card updates before exiting `1`.
 - `ankiconnect` (`--url`, defaulting to `http://127.0.0.1:8765`) delegates `ping`, `decks`, and `import --apkg <PATH>` to `vesta-ankiconnect` (checking file existence and canonicalizing `--apkg` before import).
@@ -164,15 +173,23 @@ vesta-cli refine ankiconnect import --apkg deck.apkg
 
 | Command | `stdout` | `stderr` |
 |---|---|---|
-| `flashcards` | Summary counts and output paths (or paginated JSON with `preview --json`) | Progress and errors (`-q, --quiet` hides progress) |
-| `extract` | Formatted SRT report or `--list-tracks` JSON (when `-o` is omitted) | Status messages and errors |
+| `flashcards` | Summary counts and output paths (single paginated JSON object with `preview --json`, or JSON-Lines stream with `generate --json` / `batch --json`) | Progress and errors (`-q, --quiet` or `--json` hides progress; `--json` keeps `stderr` empty on runtime errors) |
+| `extract` | Formatted SRT report, `--list-tracks` JSON, or JSON-Lines stream with `--json` | Status messages and errors (`--json` suppresses `stderr` status/errors) |
 | `ocr` | Final summary (or JSON-Lines stream with `--json`) | Progress and errors (`-q, --quiet` or `--json` hides progress) |
 | `sync` | Empty | Completion summary and errors |
 | `autosync` | Alignment summary | Progress and errors (`--quiet` hides progress) |
 | `transcribe` | Final output path, or JSON-Lines stream with `--json` | Progress and errors (`-q, --quiet` or `--json` hides progress) |
-| `translate` | Progress, summary, or `--check-missing` report | Errors and cancellation notice |
-| `refine` | `inspect` card JSON, `edit` confirmation JSON, `enrich` summary JSON, or `ankiconnect` JSON output | Progress and errors |
+| `translate` | Progress, summary, `--check-missing` report, or JSON-Lines stream with `--json` | Errors and cancellation notice (`--json` suppresses `stderr`) |
+| `refine` | `inspect` card JSON, `edit` confirmation JSON, `enrich` summary JSON (or JSON-Lines stream with `enrich --json`), or `ankiconnect` JSON output | Progress and errors (`enrich --json` suppresses `stderr`) |
 | `mcp` | JSON-RPC 2.0 MCP protocol stream (owned exclusively by `rmcp`) | Server startup/shutdown errors |
+
+### Unified JSON-Lines Schema (`--json`)
+
+Streaming `--json` commands (`flashcards generate`, `flashcards batch`, `extract`, `translate`, `refine enrich`) write one `\n`-terminated JSON object per line to `stdout` and keep `stderr` completely empty on runtime and cancellation outcomes:
+
+- **Progress event**: `{ "event": "progress", "stage": "<stage>", "message": "<text>", "percentage": <0.0..100.0>, ... }` (may include engine-specific fields such as `current`, `total`, `params`, `current_batch`, `total_batches`, `eta_seconds`, `id`, `done`, `track`, or `subtitle_count`).
+- **Success terminal event (exit `0`)**: `{ "event": "result", "ok": true, "outcome": { ... } }`.
+- **Error or cancelled terminal event (exit `1` or `130`)**: `{ "event": "result", "ok": false, "cancelled": <bool>, "error": "<message>" }`.
 
 - `0`: Completed without error.
 - `1`: Validation, I/O, or runtime processing error (including partial refinement with `--allow-partial`).

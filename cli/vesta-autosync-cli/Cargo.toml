@@ -12,6 +12,7 @@ homepage.workspace = true
 [[bin]]
 name = "vesta-autosync"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 vesta-autosync = { workspace = true }
@@ -21,6 +22,7 @@ clap = { workspace = true }
 tokio = { workspace = true }
 tokio-util.workspace = true
 anyhow = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile.workspace = true

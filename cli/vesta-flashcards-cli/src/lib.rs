@@ -75,9 +75,6 @@ enum Command {
 struct PreviewArgs {
     #[command(flatten)]
     common: GenerateArgs,
-    /// Emit a JSON object with summary counts and paginated preview rows.
-    #[arg(long)]
-    json: bool,
     /// Zero-based row offset when `--json` is enabled.
     #[arg(long, default_value_t = 0)]
     offset: usize,
@@ -94,6 +91,9 @@ struct BatchArgs {
     /// Suppress progress output on stderr.
     #[arg(short, long)]
     quiet: bool,
+    /// Emit JSON-Lines progress and completion events on stdout. Implies `--quiet` on stderr.
+    #[arg(long)]
+    pub json: bool,
     /// ffmpeg executable (path or command on PATH).
     #[arg(long, default_value = "ffmpeg")]
     ffmpeg: String,
@@ -349,6 +349,9 @@ struct GenerateArgs {
     /// Suppress progress output on stderr.
     #[arg(short, long)]
     quiet: bool,
+    /// Emit JSON output (a paginated JSON object for `preview`, or JSON-Lines progress and completion events for `generate`; implies `--quiet` on stderr).
+    #[arg(long)]
+    pub json: bool,
 }
 
 fn parse_snapshot_quality(value: &str) -> std::result::Result<u8, String> {
@@ -779,6 +782,7 @@ impl BatchManifest {
             ffmpeg: tools_ffmpeg.to_string(),
             ffprobe: tools_ffprobe.to_string(),
             quiet: true,
+            json: false,
         };
         let mut config = args.to_config();
         // Keep APKG field schemas uniform across episodes when merging.
@@ -789,12 +793,37 @@ impl BatchManifest {
     }
 }
 
-fn spawn_ctrl_c_token() -> CancellationToken {
+fn emit_json_result_ok<T: Serialize>(outcome: &T) {
+    println!(
+        "{}",
+        serde_json::json!({
+            "event": "result",
+            "ok": true,
+            "outcome": outcome,
+        })
+    );
+}
+
+fn emit_json_result_err(cancelled: bool, error: &str) {
+    println!(
+        "{}",
+        serde_json::json!({
+            "event": "result",
+            "ok": false,
+            "cancelled": cancelled,
+            "error": error,
+        })
+    );
+}
+
+fn spawn_ctrl_c_token(quiet: bool) -> CancellationToken {
     let cancel = CancellationToken::new();
     let cancel_signal = cancel.clone();
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
-            eprintln!("\nCancelling…");
+            if !quiet {
+                eprintln!("\nCancelling…");
+            }
             cancel_signal.cancel();
         }
     });
@@ -806,9 +835,35 @@ async fn run_generation_with_progress(
     tools: MediaTools,
     cancel: &CancellationToken,
     quiet: bool,
+    json: bool,
+    batch_progress: Option<(usize, usize)>,
 ) -> Result<FlashcardResult> {
     let last_pct = AtomicI64::new(-1);
     let progress = move |ev: FlashcardProgressEvent| {
+        if json {
+            let percentage = if let Some((idx, total_episodes)) = batch_progress {
+                if total_episodes > 0 {
+                    ((idx as f64 * 100.0 + ev.percentage) / total_episodes as f64).clamp(0.0, 100.0)
+                } else {
+                    ev.percentage
+                }
+            } else {
+                ev.percentage
+            };
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "progress",
+                    "stage": ev.stage,
+                    "message": ev.message,
+                    "percentage": percentage,
+                    "current": ev.current,
+                    "total": ev.total,
+                    "params": ev.params,
+                })
+            );
+            return;
+        }
         if quiet {
             return;
         }
@@ -832,7 +887,7 @@ async fn run_generation_with_progress(
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
 
-    if !quiet {
+    if !quiet && !json {
         eprintln!();
     }
 
@@ -902,7 +957,7 @@ async fn run(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
             let lines = vesta_flashcards::preview(&config).map_err(|e| anyhow::anyhow!(e))?;
             let active = lines.iter().filter(|l| l.active).count();
             let matched = lines.iter().filter(|l| l.subs2_text.is_some()).count();
-            if args.json {
+            if args.common.json {
                 let rows: Vec<&PreviewLine> =
                     lines.iter().skip(args.offset).take(args.limit).collect();
                 let payload = PreviewJsonOutput {
@@ -983,152 +1038,237 @@ async fn run(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
         }
 
         Command::Batch(args) => {
-            let bytes = std::fs::read(&args.manifest).with_context(|| {
-                format!("Failed to read batch manifest {}", args.manifest.display())
-            })?;
-            let manifest: BatchManifest = serde_json::from_slice(&bytes).with_context(|| {
-                format!("Failed to parse batch manifest {}", args.manifest.display())
-            })?;
-            manifest.validate()?;
-
-            let tools = MediaTools::new(args.ffmpeg.clone(), args.ffprobe.clone());
-            let cancel = spawn_ctrl_c_token();
-            let isolated_dir = manifest.uses_isolated_episode_dirs();
-            let any_native = manifest.episodes.iter().any(|ep| ep.native.is_some());
-            let total_episodes = manifest.episodes.len();
-            let mut apkg_paths = Vec::new();
-            let start = std::time::Instant::now();
-
-            for (idx, episode) in manifest.episodes.iter().enumerate() {
-                if cancel.is_cancelled() {
-                    if !args.quiet {
-                        eprintln!("Batch generation cancelled.");
-                    }
-                    return Ok(ExitCode::from(130));
+            let json = args.json;
+            return match run_batch(args).await {
+                Ok(code) => Ok(code),
+                Err(error) if json => {
+                    emit_json_result_err(false, &format!("{error:#}"));
+                    Ok(ExitCode::FAILURE)
                 }
-
-                if !args.quiet {
-                    eprintln!("Episode {}/{}: {}", idx + 1, total_episodes, episode.target);
-                }
-
-                let config = manifest.build_episode_config(
-                    idx,
-                    episode,
-                    isolated_dir,
-                    any_native,
-                    &args.ffmpeg,
-                    &args.ffprobe,
-                );
-                let result =
-                    run_generation_with_progress(config, tools.clone(), &cancel, args.quiet)
-                        .await?;
-
-                if !result.success {
-                    if cancel.is_cancelled() {
-                        if !args.quiet {
-                            eprintln!("Batch generation cancelled.");
-                        }
-                        return Ok(ExitCode::from(130));
-                    }
-                    anyhow::bail!(
-                        "Batch episode {} ({}) failed: {}",
-                        idx + 1,
-                        episode.target,
-                        result.message
-                    );
-                }
-
-                println!(
-                    "✅ Episode {}/{}: {}",
-                    idx + 1,
-                    total_episodes,
-                    result.message
-                );
-                if let Some(ref p) = result.tsv_path {
-                    println!("   TSV:  {p}");
-                }
-                if let Some(ref p) = result.apkg_path {
-                    println!("   APKG: {p}");
-                    if manifest.format() == "apkg" {
-                        apkg_paths.push(PathBuf::from(p));
-                    }
-                }
-            }
-
-            if let Some(ref merge_output) = manifest.merge_output {
-                if apkg_paths.len() == 1 {
-                    copy_apkg_if_distinct(&apkg_paths[0], merge_output)?;
-                    println!(
-                        "✅ Copied 1 APKG deck to {} in {:.1}s",
-                        merge_output.display(),
-                        start.elapsed().as_secs_f64()
-                    );
-                } else {
-                    ensure!(
-                        apkg_paths.len() >= 2,
-                        "Expected generated APKG paths to merge into {}",
-                        merge_output.display()
-                    );
-                    if let Some(parent) =
-                        merge_output.parent().filter(|p| !p.as_os_str().is_empty())
-                    {
-                        std::fs::create_dir_all(parent).with_context(|| {
-                            format!("Failed to create output directory {}", parent.display())
-                        })?;
-                    }
-                    vesta_flashcards::merge_apkg(&apkg_paths, merge_output).with_context(|| {
-                        format!("Failed to merge APKG decks into {}", merge_output.display())
-                    })?;
-                    println!(
-                        "✅ Merged {} APKG decks into {} in {:.1}s",
-                        apkg_paths.len(),
-                        merge_output.display(),
-                        start.elapsed().as_secs_f64()
-                    );
-                }
-            }
+                Err(error) => Err(error),
+            };
         }
 
         Command::Generate(args) => {
-            if args.output.as_ref().is_none_or(|s| s.trim().is_empty()) {
-                eprintln!(
-                    "error: the following required arguments were not provided:\n  --output <OUTPUT>\n\nUsage: vesta-flashcards generate --target <TARGET> --output <OUTPUT>\n\nFor more information, try '--help'."
-                );
-                return Ok(ExitCode::from(2));
-            }
-            let config = args.to_config();
-            let tools = MediaTools::new(args.ffmpeg.clone(), args.ffprobe.clone());
-            let cancel = spawn_ctrl_c_token();
-
-            let start = std::time::Instant::now();
-            let result = run_generation_with_progress(config, tools, &cancel, args.quiet).await?;
-
-            if result.success {
-                println!(
-                    "✅ {} ({} audio, {} snapshots, {} video) in {:.1}s",
-                    result.message,
-                    result.audio_clips,
-                    result.snapshots,
-                    result.video_clips,
-                    start.elapsed().as_secs_f64()
-                );
-                if let Some(p) = result.tsv_path {
-                    println!("   TSV:  {}", p);
+            let json = args.json;
+            return match run_generate(args).await {
+                Ok(code) => Ok(code),
+                Err(error) if json => {
+                    emit_json_result_err(false, &format!("{error:#}"));
+                    Ok(ExitCode::FAILURE)
                 }
-                if let Some(p) = result.apkg_path {
-                    println!("   APKG: {}", p);
-                }
-            } else {
-                if cancel.is_cancelled() {
-                    if !args.quiet {
-                        eprintln!("Generation cancelled.");
-                    }
-                    return Ok(ExitCode::from(130));
-                }
-                anyhow::bail!("Generation failed: {}", result.message);
-            }
+                Err(error) => Err(error),
+            };
         }
     }
 
     Ok(ExitCode::SUCCESS)
+}
+
+async fn run_batch(args: BatchArgs) -> Result<ExitCode> {
+    let quiet = args.quiet || args.json;
+    let bytes = std::fs::read(&args.manifest)
+        .with_context(|| format!("Failed to read batch manifest {}", args.manifest.display()))?;
+    let manifest: BatchManifest = serde_json::from_slice(&bytes)
+        .with_context(|| format!("Failed to parse batch manifest {}", args.manifest.display()))?;
+    manifest.validate()?;
+
+    let tools = MediaTools::new(args.ffmpeg.clone(), args.ffprobe.clone());
+    let cancel = spawn_ctrl_c_token(quiet);
+    let isolated_dir = manifest.uses_isolated_episode_dirs();
+    let any_native = manifest.episodes.iter().any(|ep| ep.native.is_some());
+    let total_episodes = manifest.episodes.len();
+    let mut apkg_paths = Vec::new();
+    let mut episode_results = Vec::with_capacity(total_episodes);
+    let start = std::time::Instant::now();
+
+    for (idx, episode) in manifest.episodes.iter().enumerate() {
+        if cancel.is_cancelled() {
+            if args.json {
+                emit_json_result_err(true, "Batch generation cancelled");
+            } else if !quiet {
+                eprintln!("Batch generation cancelled.");
+            }
+            return Ok(ExitCode::from(130));
+        }
+
+        if args.json {
+            let mut params = std::collections::HashMap::new();
+            params.insert("episode".to_string(), (idx + 1).to_string());
+            params.insert("total_episodes".to_string(), total_episodes.to_string());
+            params.insert("target".to_string(), episode.target.clone());
+            let pct = (idx as f64 / total_episodes as f64) * 100.0;
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "progress",
+                    "stage": "batch_episode",
+                    "message": format!("Episode {}/{}: {}", idx + 1, total_episodes, episode.target),
+                    "percentage": pct,
+                    "current": idx + 1,
+                    "total": total_episodes,
+                    "params": params,
+                })
+            );
+        } else if !quiet {
+            eprintln!("Episode {}/{}: {}", idx + 1, total_episodes, episode.target);
+        }
+
+        let config = manifest.build_episode_config(
+            idx,
+            episode,
+            isolated_dir,
+            any_native,
+            &args.ffmpeg,
+            &args.ffprobe,
+        );
+        let result = run_generation_with_progress(
+            config,
+            tools.clone(),
+            &cancel,
+            quiet,
+            args.json,
+            Some((idx, total_episodes)),
+        )
+        .await?;
+
+        if !result.success {
+            if cancel.is_cancelled() {
+                if args.json {
+                    emit_json_result_err(true, "Batch generation cancelled");
+                } else if !quiet {
+                    eprintln!("Batch generation cancelled.");
+                }
+                return Ok(ExitCode::from(130));
+            }
+            anyhow::bail!(
+                "Batch episode {} ({}) failed: {}",
+                idx + 1,
+                episode.target,
+                result.message
+            );
+        }
+
+        if let Some(ref p) = result.apkg_path
+            && manifest.format() == "apkg"
+        {
+            apkg_paths.push(PathBuf::from(p));
+        }
+
+        if args.json {
+            episode_results.push(result);
+        } else {
+            println!(
+                "✅ Episode {}/{}: {}",
+                idx + 1,
+                total_episodes,
+                result.message
+            );
+            if let Some(ref p) = result.tsv_path {
+                println!("   TSV:  {p}");
+            }
+            if let Some(ref p) = result.apkg_path {
+                println!("   APKG: {p}");
+            }
+        }
+    }
+
+    if let Some(ref merge_output) = manifest.merge_output {
+        if apkg_paths.len() == 1 {
+            copy_apkg_if_distinct(&apkg_paths[0], merge_output)?;
+            if !args.json {
+                println!(
+                    "✅ Copied 1 APKG deck to {} in {:.1}s",
+                    merge_output.display(),
+                    start.elapsed().as_secs_f64()
+                );
+            }
+        } else {
+            ensure!(
+                apkg_paths.len() >= 2,
+                "Expected generated APKG paths to merge into {}",
+                merge_output.display()
+            );
+            if let Some(parent) = merge_output.parent().filter(|p| !p.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent).with_context(|| {
+                    format!("Failed to create output directory {}", parent.display())
+                })?;
+            }
+            vesta_flashcards::merge_apkg(&apkg_paths, merge_output).with_context(|| {
+                format!("Failed to merge APKG decks into {}", merge_output.display())
+            })?;
+            if !args.json {
+                println!(
+                    "✅ Merged {} APKG decks into {} in {:.1}s",
+                    apkg_paths.len(),
+                    merge_output.display(),
+                    start.elapsed().as_secs_f64()
+                );
+            }
+        }
+    }
+
+    if args.json {
+        emit_json_result_ok(&serde_json::json!({
+            "episodes": episode_results,
+            "merged_output": manifest
+                .merge_output
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
+        }));
+    }
+
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn run_generate(args: GenerateArgs) -> Result<ExitCode> {
+    if args.output.as_ref().is_none_or(|s| s.trim().is_empty()) {
+        if args.json {
+            emit_json_result_err(false, "--output is required for generate");
+            return Ok(ExitCode::FAILURE);
+        }
+        eprintln!(
+            "error: the following required arguments were not provided:\n  --output <OUTPUT>\n\nUsage: vesta-flashcards generate --target <TARGET> --output <OUTPUT>\n\nFor more information, try '--help'."
+        );
+        return Ok(ExitCode::from(2));
+    }
+    let quiet = args.quiet || args.json;
+    let config = args.to_config();
+    let tools = MediaTools::new(args.ffmpeg.clone(), args.ffprobe.clone());
+    let cancel = spawn_ctrl_c_token(quiet);
+
+    let start = std::time::Instant::now();
+    let result =
+        run_generation_with_progress(config, tools, &cancel, quiet, args.json, None).await?;
+
+    if result.success {
+        if args.json {
+            emit_json_result_ok(&result);
+        } else {
+            println!(
+                "✅ {} ({} audio, {} snapshots, {} video) in {:.1}s",
+                result.message,
+                result.audio_clips,
+                result.snapshots,
+                result.video_clips,
+                start.elapsed().as_secs_f64()
+            );
+            if let Some(p) = result.tsv_path {
+                println!("   TSV:  {}", p);
+            }
+            if let Some(p) = result.apkg_path {
+                println!("   APKG: {}", p);
+            }
+        }
+        Ok(ExitCode::SUCCESS)
+    } else if cancel.is_cancelled() {
+        if args.json {
+            emit_json_result_err(true, "Generation cancelled");
+        } else if !quiet {
+            eprintln!("Generation cancelled.");
+        }
+        Ok(ExitCode::from(130))
+    } else {
+        anyhow::bail!("Generation failed: {}", result.message);
+    }
 }

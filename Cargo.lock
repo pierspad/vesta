@@ -5901,6 +5901,7 @@ version = "1.3.0"
 dependencies = [
  "anyhow",
  "clap",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -6116,6 +6117,7 @@ version = "1.3.0"
 dependencies = [
  "anyhow",
  "clap",
+ "serde_json",
  "tempfile",
  "vesta-parser",
  "vesta-sync",
@@ -6180,6 +6182,7 @@ dependencies = [
  "dotenvy",
  "regex",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-util",

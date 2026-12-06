@@ -50,6 +50,9 @@ struct Cli {
     /// Subtitle ID and corrected start time in milliseconds; repeat for drift correction.
     #[arg(long = "anchor", required = true, value_parser = parse_anchor)]
     anchors: Vec<Anchor>,
+    /// Emit JSON-Lines progress and completion events on stdout. Suppresses stderr messages.
+    #[arg(long)]
+    pub json: bool,
 }
 
 pub fn run_from(args: Vec<std::ffi::OsString>) -> ExitCode {
@@ -60,14 +63,27 @@ pub fn run_from(args: Vec<std::ffi::OsString>) -> ExitCode {
             return ExitCode::from(err.exit_code() as u8);
         }
     };
-    if let Err(error) = run(cli) {
-        eprintln!("vesta-sync: {error:#}");
+    let is_json = cli.json;
+    if let Err(error) = run(&cli) {
+        if is_json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": false,
+                    "cancelled": false,
+                    "error": format!("{error:#}")
+                })
+            );
+        } else {
+            eprintln!("vesta-sync: {error:#}");
+        }
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
 }
 
-fn run(cli: Cli) -> Result<()> {
+fn run(cli: &Cli) -> Result<()> {
     let mut engine = SyncEngine::new(&cli.input)
         .with_context(|| format!("Failed to load subtitles {}", cli.input.display()))?;
     let mut seen = HashSet::new();
@@ -94,6 +110,21 @@ fn run(cli: Cli) -> Result<()> {
             bail!("Anchors must have distinct original times and increasing corrected times");
         }
     }
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "event": "progress",
+                "stage": "sync",
+                "message": format!(
+                    "Applying {} anchor(s) to {} subtitles...",
+                    timed.len(),
+                    engine.total_subtitles()
+                ),
+                "percentage": 0.0
+            })
+        );
+    }
     for (_, anchor) in timed {
         engine.add_anchor(anchor.id, anchor.corrected_ms, true)?;
     }
@@ -103,10 +134,41 @@ fn run(cli: Cli) -> Result<()> {
             cli.output.display()
         )
     })?;
-    eprintln!(
-        "Saved {} subtitles to {}",
-        engine.total_subtitles(),
-        cli.output.display()
-    );
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "event": "progress",
+                "stage": "sync",
+                "message": format!(
+                    "Saved {} subtitles to {}",
+                    engine.total_subtitles(),
+                    cli.output.display()
+                ),
+                "percentage": 100.0
+            })
+        );
+        println!(
+            "{}",
+            serde_json::json!({
+                "event": "result",
+                "ok": true,
+                "outcome": {
+                    "input": cli.input,
+                    "output": cli.output,
+                    "subtitle_count": engine.total_subtitles(),
+                    "anchor_count": engine.anchor_count(),
+                    "average_offset_ms": engine.get_average_offset(),
+                    "anchors": engine.get_anchors(),
+                }
+            })
+        );
+    } else {
+        eprintln!(
+            "Saved {} subtitles to {}",
+            engine.total_subtitles(),
+            cli.output.display()
+        );
+    }
     Ok(())
 }

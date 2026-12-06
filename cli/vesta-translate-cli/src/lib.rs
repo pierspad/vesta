@@ -158,6 +158,22 @@ struct Cli {
     /// Output file (optional, uses filename_pattern from config if not specified).
     #[arg(short, long, conflicts_with_all = ["language_list", "check_missing"])]
     output: Option<PathBuf>,
+
+    /// Emit JSON-Lines progress and completion events on stdout. Suppresses stderr progress and diagnostics.
+    #[arg(long)]
+    pub json: bool,
+}
+
+fn emit_json_result_err(cancelled: bool, error: &str) {
+    println!(
+        "{}",
+        serde_json::json!({
+            "event": "result",
+            "ok": false,
+            "cancelled": cancelled,
+            "error": error,
+        })
+    );
 }
 
 async fn run_async(args: Vec<std::ffi::OsString>) -> ExitCode {
@@ -188,9 +204,46 @@ async fn run_cli(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
     let _ = dotenvy::dotenv();
 
     let cli = Cli::parse_from(args);
+    let json = cli.json;
+    match run_inner(cli).await {
+        Ok(code) => Ok(code),
+        Err(error) if json => {
+            emit_json_result_err(false, &format!("{error:#}"));
+            Ok(ExitCode::FAILURE)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn run_inner(cli: Cli) -> Result<ExitCode> {
+    let json = cli.json;
 
     if cli.language_list {
-        print_language_list();
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": true,
+                    "outcome": {
+                        "languages": [
+                            {"code": "en", "name": "English"},
+                            {"code": "it", "name": "Italian"},
+                            {"code": "es", "name": "Spanish"},
+                            {"code": "fr", "name": "French"},
+                            {"code": "de", "name": "German"},
+                            {"code": "pt", "name": "Portuguese"},
+                            {"code": "ru", "name": "Russian"},
+                            {"code": "ja", "name": "Japanese"},
+                            {"code": "zh", "name": "Chinese (Simplified)"},
+                            {"code": "ar", "name": "Arabic"}
+                        ]
+                    }
+                })
+            );
+        } else {
+            print_language_list();
+        }
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -199,7 +252,7 @@ async fn run_cli(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
             .input
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("--input is required with --check-missing"))?;
-        return check_missing_subtitles(input, translated_file);
+        return check_missing_subtitles(input, translated_file, json);
     }
 
     let input = cli
@@ -224,39 +277,45 @@ async fn run_cli(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
     let mut pool = vesta_translate::build_pool(&tiers).map_err(|e| anyhow::anyhow!(e))?;
     for tier in &mut pool {
         for entry in tier {
-            entry.translator = entry.translator.clone().with_diagnostics(|event| {
-                eprintln!(
-                    "Provider HTTP {}: retry {}/{} in {} ms",
-                    event.status, event.attempt, event.max_retries, event.retry_in_ms
-                );
+            entry.translator = entry.translator.clone().with_diagnostics(move |event| {
+                if !json {
+                    eprintln!(
+                        "Provider HTTP {}: retry {}/{} in {} ms",
+                        event.status, event.attempt, event.max_retries, event.retry_in_ms
+                    );
+                }
             });
         }
     }
 
-    eprintln!("🔧 Configuration:");
-    eprintln!("  📄 Config file: {}", cli.config.display());
-    for (tier_idx, tier) in pool.iter().enumerate() {
-        eprintln!("  🏷️  Tier {}:", tier_idx + 1);
-        for entry in tier {
-            eprintln!("     - {}", entry.label);
+    if !json {
+        eprintln!("🔧 Configuration:");
+        eprintln!("  📄 Config file: {}", cli.config.display());
+        for (tier_idx, tier) in pool.iter().enumerate() {
+            eprintln!("  🏷️  Tier {}:", tier_idx + 1);
+            for entry in tier {
+                eprintln!("     - {}", entry.label);
+            }
         }
-    }
-    eprintln!(
-        "  📦 Batch size: {} subtitles per request",
-        config.translation.batch_size
-    );
-    eprintln!();
+        eprintln!(
+            "  📦 Batch size: {} subtitles per request",
+            config.translation.batch_size
+        );
+        eprintln!();
 
-    eprintln!("📖 Reading file: {}", input.display());
+        eprintln!("📖 Reading file: {}", input.display());
+    }
     let original_subtitles = SrtParser::parse_file(input)?;
-    eprintln!("✅ Found {} subtitles", original_subtitles.len());
+    if !json {
+        eprintln!("✅ Found {} subtitles", original_subtitles.len());
+    }
 
     let title_context = input
         .file_stem()
         .and_then(|s| s.to_str())
         .map(|s| s.replace(['_', '.'], " "));
 
-    if let Some(ref title) = title_context {
+    if !json && let Some(ref title) = title_context {
         eprintln!("🎬 Detected title: {}", title);
     }
 
@@ -281,10 +340,33 @@ async fn run_cli(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
 
     vesta_parser::persistence::ensure_distinct_files(input, &output_path)?;
 
-    eprintln!(" Translating to '{}'...", language);
-    eprintln!();
+    if !json {
+        eprintln!(" Translating to '{}'...", language);
+        eprintln!();
+    }
 
-    let cli_progress_handler = |progress: TranslationProgress| {
+    let cli_progress_handler = move |progress: TranslationProgress| {
+        if json {
+            let pct = if progress.total_batches > 0 {
+                ((progress.current_batch as f64 / progress.total_batches as f64) * 100.0)
+                    .clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "progress",
+                    "stage": "translating",
+                    "message": progress.message,
+                    "percentage": pct,
+                    "current_batch": progress.current_batch,
+                    "total_batches": progress.total_batches,
+                    "eta_seconds": progress.eta_seconds,
+                })
+            );
+            return;
+        }
         if let Some(eta) = progress.eta_seconds {
             let minutes = (eta / 60.0) as u32;
             let seconds = (eta % 60.0) as u32;
@@ -299,7 +381,9 @@ async fn run_cli(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
         let token = cancel_token.clone();
         tokio::spawn(async move {
             if tokio::signal::ctrl_c().await.is_ok() {
-                eprintln!("\nCancelling translation...");
+                if !json {
+                    eprintln!("\nCancelling translation...");
+                }
                 token.cancel();
             }
         });
@@ -319,70 +403,132 @@ async fn run_cli(args: Vec<std::ffi::OsString>) -> Result<ExitCode> {
     .await;
 
     if cancel_token.is_cancelled() {
-        eprintln!(
-            "Translation cancelled. The latest completed batches remain available at {}.",
-            output_path.display()
-        );
+        if json {
+            emit_json_result_err(true, "Translation cancelled");
+        } else {
+            eprintln!(
+                "Translation cancelled. The latest completed batches remain available at {}.",
+                output_path.display()
+            );
+        }
         return Ok(ExitCode::from(130));
     }
     let translated = translated_result?;
 
-    eprintln!();
+    if !json {
+        eprintln!();
+    }
 
     let missing_ids =
         vesta_translate::verify_translation_completeness(&original_subtitles, &translated);
     if missing_ids.is_empty() {
-        eprintln!(
-            "✅ All {} subtitles present with correct line counts!",
-            original_subtitles.len()
-        );
-        eprintln!();
-        eprintln!("💾 Translation complete: {}", output_path.display());
-        eprintln!("✨ Done!");
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": true,
+                    "outcome": {
+                        "output": output_path.to_string_lossy(),
+                        "total_subtitles": original_subtitles.len(),
+                        "translated_subtitles": translated.len(),
+                        "missing_ids": missing_ids,
+                    }
+                })
+            );
+        } else {
+            eprintln!(
+                "✅ All {} subtitles present with correct line counts!",
+                original_subtitles.len()
+            );
+            eprintln!();
+            eprintln!("💾 Translation complete: {}", output_path.display());
+            eprintln!("✨ Done!");
+        }
         Ok(ExitCode::SUCCESS)
     } else {
-        eprintln!(
-            "⚠️  {} subtitles still have issues after repair — you may need to review them manually.",
-            missing_ids.len()
-        );
-        eprintln!("💾 Partial translation saved to: {}", output_path.display());
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": false,
+                    "cancelled": false,
+                    "error": format!(
+                        "{} subtitles still have issues after repair",
+                        missing_ids.len()
+                    ),
+                    "outcome": {
+                        "output": output_path.to_string_lossy(),
+                        "total_subtitles": original_subtitles.len(),
+                        "translated_subtitles": translated.len(),
+                        "missing_ids": missing_ids,
+                    }
+                })
+            );
+        } else {
+            eprintln!(
+                "⚠️  {} subtitles still have issues after repair — you may need to review them manually.",
+                missing_ids.len()
+            );
+            eprintln!("💾 Partial translation saved to: {}", output_path.display());
+        }
         Ok(ExitCode::FAILURE)
     }
 }
 
-fn check_missing_subtitles(original_path: &PathBuf, translated_path: &PathBuf) -> Result<ExitCode> {
-    println!("🔍 Checking for missing subtitles and line count discrepancies...");
-    println!();
+fn check_missing_subtitles(
+    original_path: &PathBuf,
+    translated_path: &PathBuf,
+    json: bool,
+) -> Result<ExitCode> {
+    if !json {
+        println!("🔍 Checking for missing subtitles and line count discrepancies...");
+        println!();
 
-    // Parse original file
-    println!("📖 Reading original file: {}", original_path.display());
+        // Parse original file
+        println!("📖 Reading original file: {}", original_path.display());
+    }
     let original_subtitles = SrtParser::parse_file(original_path)?;
-    println!(
-        "✅ Found {} subtitles in original",
-        original_subtitles.len()
-    );
-    println!();
+    if !json {
+        println!(
+            "✅ Found {} subtitles in original",
+            original_subtitles.len()
+        );
+        println!();
+    }
 
     // Check whether the translated file exists
     if !translated_path.exists() {
-        println!(
-            "❌ Translation file not found: {}",
-            translated_path.display()
-        );
-        println!(
-            "   All {} subtitles need to be translated.",
-            original_subtitles.len()
-        );
+        if json {
+            emit_json_result_err(
+                false,
+                &format!("Translation file not found: {}", translated_path.display()),
+            );
+        } else {
+            println!(
+                "❌ Translation file not found: {}",
+                translated_path.display()
+            );
+            println!(
+                "   All {} subtitles need to be translated.",
+                original_subtitles.len()
+            );
+        }
         return Ok(ExitCode::FAILURE);
     }
 
-    println!("📖 Reading translation file: {}", translated_path.display());
+    if !json {
+        println!("📖 Reading translation file: {}", translated_path.display());
+    }
     let translated_subtitles = SrtParser::parse_file(translated_path)?;
-    println!(
-        "✅ Found {} subtitles in translation",
-        translated_subtitles.len()
-    );
-    println!();
+    if !json {
+        println!(
+            "✅ Found {} subtitles in translation",
+            translated_subtitles.len()
+        );
+        println!();
+    }
 
     // Check completeness
     let missing_ids = vesta_translate::verify_translation_completeness(
@@ -404,6 +550,61 @@ fn check_missing_subtitles(original_path: &PathBuf, translated_path: &PathBuf) -
     }
 
     let has_issues = !missing_ids.is_empty() || !line_discrepancies.is_empty();
+
+    if json {
+        let discrepancies: Vec<serde_json::Value> = line_discrepancies
+            .iter()
+            .map(|(id, original_lines, translated_lines)| {
+                serde_json::json!({
+                    "id": id,
+                    "original_lines": original_lines,
+                    "translated_lines": translated_lines,
+                })
+            })
+            .collect();
+        if !has_issues {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": true,
+                    "outcome": {
+                        "total_original": original_subtitles.len(),
+                        "total_translated": translated_subtitles.len(),
+                        "missing_ids": missing_ids,
+                        "line_discrepancies": discrepancies,
+                        "complete": true,
+                    }
+                })
+            );
+        } else {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "result",
+                    "ok": false,
+                    "cancelled": false,
+                    "error": format!(
+                        "Found {} missing subtitles and {} line count discrepancies",
+                        missing_ids.len(),
+                        line_discrepancies.len()
+                    ),
+                    "outcome": {
+                        "total_original": original_subtitles.len(),
+                        "total_translated": translated_subtitles.len(),
+                        "missing_ids": missing_ids,
+                        "line_discrepancies": discrepancies,
+                        "complete": false,
+                    }
+                })
+            );
+        }
+        return Ok(if has_issues {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
 
     if !has_issues {
         println!("✅ Translation is complete and accurate!");
