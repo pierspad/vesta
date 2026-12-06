@@ -182,6 +182,8 @@
       return;
     }
 
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+
     if (menu.settingsTarget) {
       if (key === "h" && menu.settingsHash && !menu.settingsHidden) {
         event.preventDefault();
@@ -202,19 +204,19 @@
     const target = event.target as HTMLElement;
     const isEditing = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable;
     if (!isEditing) {
-      if (key === "c" && !event.ctrlKey && !event.metaKey && menu.hasSelection) {
+      if (key === "c" && menu.hasSelection) {
         event.preventDefault();
         event.stopPropagation();
         void copy();
-      } else if (key === "x" && !event.ctrlKey && !event.metaKey && menu.editable && menu.hasSelection) {
+      } else if (key === "x" && menu.canEdit && menu.hasSelection) {
         event.preventDefault();
         event.stopPropagation();
         void cut();
-      } else if (key === "v" && !event.ctrlKey && !event.metaKey && menu.editable) {
+      } else if (key === "v" && menu.canEdit) {
         event.preventDefault();
         event.stopPropagation();
         void paste();
-      } else if (key === "a" && !event.ctrlKey && !event.metaKey && menu.editable) {
+      } else if (key === "a" && menu.editable) {
         event.preventDefault();
         event.stopPropagation();
         selectAll();

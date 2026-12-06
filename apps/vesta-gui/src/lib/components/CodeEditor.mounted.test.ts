@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 import { mount, tick, unmount } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import CodeEditor from "./CodeEditor.svelte";
 const instances: ReturnType<typeof mount>[] = [];
 afterEach(async () => {
@@ -57,4 +58,65 @@ it("keeps wrapped text aligned and cancels pending scroll work on teardown", asy
   textarea.dispatchEvent(new Event("scroll")); expect(frames.size).toBe(1);
   await unmount(instances.pop()!); expect(frames.size).toBe(0);
   textarea.dispatchEvent(new Event("scroll")); expect(frames.size).toBe(0);
+});
+
+it("supports lowercase/uppercase undo-redo shortcuts, resets history on external value changes, and fires onchange on Tab", async () => {
+  const box = new SvelteMap<string, string>([["value", "alpha"]]);
+  const onchange = vi.fn();
+  const target = document.createElement("div");
+  document.body.append(target);
+  instances.push(mount(CodeEditor, {
+    target,
+    props: {
+      get value() { return box.get("value") ?? ""; },
+      set value(v: string) { box.set("value", v); },
+      onchange,
+      language: "jsonc",
+    },
+  }));
+  await tick();
+
+  const textarea = target.querySelector("textarea")!;
+  textarea.value = "beta";
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  await tick();
+
+  textarea.value = "gamma";
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  await tick();
+  expect(box.get("value")).toBe("gamma");
+
+  // Lowercase Ctrl+z undoes, uppercase Ctrl+Shift+Z redoes
+  textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+  await tick();
+  expect(box.get("value")).toBe("beta");
+
+  textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Z", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await tick();
+  expect(box.get("value")).toBe("gamma");
+
+  // Lowercase Ctrl+z undoes, uppercase Ctrl+Y redoes
+  textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+  await tick();
+  expect(box.get("value")).toBe("beta");
+
+  textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Y", ctrlKey: true, bubbles: true, cancelable: true }));
+  await tick();
+  expect(box.get("value")).toBe("gamma");
+
+  // External value change resets undo stack so Ctrl+Z cannot revert to previous document
+  box.set("value", "external-doc");
+  await tick();
+  textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+  await tick();
+  expect(box.get("value")).toBe("external-doc");
+
+  // Tab inserts indentation and invokes onchange
+  onchange.mockClear();
+  textarea.selectionStart = 0;
+  textarea.selectionEnd = 0;
+  textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  await tick();
+  expect(box.get("value")).toBe("  external-doc");
+  expect(onchange).toHaveBeenCalledOnce();
 });

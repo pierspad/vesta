@@ -399,7 +399,7 @@
   }
 
   function replaceEpisodeFileFromDrop(paths: string[], position?: { x: number; y: number }): boolean {
-    if (!editingEpisode || !position) return false;
+    if (generationStore.isBusy || !editingEpisode || !position) return false;
     const target = document.elementFromPoint(position.x, position.y)?.closest<HTMLElement>("[data-episode-file-field]");
     const field = target?.dataset.episodeFileField as EpisodeFileField | undefined;
     if (!field || target?.dataset.disabled === "true") return true;
@@ -464,12 +464,9 @@
 
   let showAnkiFields = true;
   let hasAnyFiles = $derived(episodes.length > 0);
-  const HINT_LOAD_TARGET_FIRST =
-    "Load the Original subtitle track first in Files & Output to unlock this section.";
-  const HINT_LOAD_MEDIA_FIRST =
-    "Load a media file (audio or video) first to unlock this section.";
-  const HINT_LOAD_VIDEO_FIRST =
-    "Load a video file first to unlock this section.";
+  let HINT_LOAD_TARGET_FIRST = $derived(t("flashcards.hintLoadTargetFirst"));
+  let HINT_LOAD_MEDIA_FIRST = $derived(t("flashcards.hintLoadMediaFirst"));
+  let HINT_LOAD_VIDEO_FIRST = $derived(t("flashcards.hintLoadVideoFirst"));
   const PANEL_INFO_BUTTON_CLASS =
     "text-gray-500 hover:text-emerald-300 transition-colors";
 
@@ -497,8 +494,8 @@
   });
 
   // Tracks changes to snapshots / video clips toggles to enforce mutual exclusivity in APKG mode.
-  let prevGenerateSnapshots = $state(true);
-  let prevGenerateVideoClips = $state(false);
+  let prevGenerateSnapshots = true;
+  let prevGenerateVideoClips = false;
 
   $effect(() => {
     if (generationStore.effectiveExportFormat === "apkg") {
@@ -668,8 +665,9 @@
   $effect(() => {
     if (active) {
       const cleanupDragDrop = setupWebviewDragDrop({
-        setDraggingOver: (v) => (isDraggingOver = editingEpisode ? false : v),
+        setDraggingOver: (v) => (isDraggingOver = editingEpisode || generationStore.isBusy ? false : v),
         onDrop: (paths, position) => {
+          if (generationStore.isBusy) return;
           // A drop while the editor is open always belongs to the modal. It
           // either replaces the explicitly hovered field or is ignored; it
           // must never leak through and append a new Files & Output row.
@@ -834,7 +832,7 @@
   // seriesFileMatching.ts (see top of file).
 
   async function handleFileDrop(paths: string[]) {
-    if (!paths || paths.length === 0) {
+    if (generationStore.isBusy || !paths || paths.length === 0) {
       return;
     }
 
@@ -863,6 +861,7 @@
     e.preventDefault();
     isDraggingOver = false;
     hasLoggedDragOver = false;
+    if (generationStore.isBusy) return;
 
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const files = Array.from(e.dataTransfer.files);
@@ -984,7 +983,7 @@
   let exportingDueling = $state(false);
 
   async function exportDuelingForEpisode(ep: EpisodeEntry | undefined, fromPreview = false) {
-    if (!ep?.targetSubsPath || !ep?.nativeSubsPath || exportingDueling) return;
+    if (generationStore.isBusy || !ep?.targetSubsPath || !ep?.nativeSubsPath || exportingDueling) return;
     const baseName = (deriveDeckNameFromFile(ep) || "dueling").replace(/[\\/:*?"<>|]/g, "_");
     const defaultFilename = `${baseName}.dueling.ass`;
     const defaultPath = outputDir ? await join(outputDir, defaultFilename) : defaultFilename;
@@ -995,7 +994,7 @@
         { name: "SRT Subtitles", extensions: ["srt"] },
       ],
     });
-    if (!selected) return;
+    if (!selected || generationStore.isBusy) return;
 
     const format = selected.toLowerCase().endsWith(".srt") ? "srt" : "ass";
     const config = buildFirstEpisodeFlashcardConfig({
@@ -1134,6 +1133,13 @@
   class="h-full flex flex-col bg-gray-900 relative overflow-hidden"
   ondragover={(e) => {
     e.preventDefault();
+    if (generationStore.isBusy) {
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'none';
+      }
+      isDraggingOver = false;
+      return;
+    }
     if (e.dataTransfer) {
       e.dataTransfer.dropEffect = 'copy';
     }

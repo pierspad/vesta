@@ -47,6 +47,10 @@ import OverviewSettingsPanel from "./OverviewSettingsPanel.svelte";
 import SupportLogsPanel from "./SupportLogsPanel.svelte";
 import WhisperSettingsPanel from "./WhisperSettingsPanel.svelte";
 import { aiStore } from "$lib/stores/aiStore.svelte";
+import { cpuRamStore } from "$lib/stores/cpuRamStore.svelte";
+import { uiMode } from "$lib/stores/uiModeStore.svelte";
+import * as vestaConfig from "$lib/config/vestaConfig";
+import { readTextFile } from "@tauri-apps/plugin-fs";
 
 const mounted: ReturnType<typeof mount>[] = [];
 const sCopy = (key: string) => key;
@@ -117,6 +121,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   aiStore.killSwitchActive = false;
+  uiMode.expertMode = false;
+  cpuRamStore.systemCpuCount = 4;
+  cpuRamStore.systemTotalMemoryMb = 8192;
   for (const component of mounted.splice(0)) {
     await unmount(component);
   }
@@ -285,5 +292,48 @@ describe("Settings panels", () => {
     await settle();
 
     expect(target.textContent).toBeTruthy();
+  });
+
+  it("OverviewSettingsPanel rejects non-object or malformed settings imports without mutating config", async () => {
+    const defaultLanguagesCard = createRawSnippet(() => ({
+      render: () => `<div>Langs</div>`,
+    }));
+    const replaceAllSpy = vi.spyOn(vestaConfig, "replaceAll");
+    const target = targetEl();
+    mounted.push(mount(OverviewSettingsPanel, { target, props: { defaultLanguagesCard } }));
+    await settle();
+
+    const importBtn = Array.from(target.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Import"),
+    )!;
+
+    for (const badPayload of [
+      { format: "vesta-settings", version: 1, settings: "not-an-object" },
+      { format: "vesta-settings", version: 1, settings: ["array"] },
+      { format: "vesta-settings", version: 1, settings: null },
+      { format: "vesta-settings", version: 1, settings: { key: 123 } },
+    ]) {
+      mocks.open.mockResolvedValueOnce("/tmp/invalid-settings.json");
+      vi.mocked(readTextFile).mockResolvedValueOnce(JSON.stringify(badPayload));
+      importBtn.click();
+      await settle();
+      expect(replaceAllSpy).not.toHaveBeenCalled();
+      expect(target.textContent).toContain("Could not import settings");
+    }
+  });
+
+  it("OverviewSettingsPanel avoids NaN tick percentages on 1-core and 0-RAM hardware", async () => {
+    const defaultLanguagesCard = createRawSnippet(() => ({
+      render: () => `<div>Langs</div>`,
+    }));
+    uiMode.expertMode = true;
+    cpuRamStore.systemCpuCount = 1;
+    cpuRamStore.systemTotalMemoryMb = 0;
+
+    const target = targetEl();
+    mounted.push(mount(OverviewSettingsPanel, { target, props: { defaultLanguagesCard } }));
+    await settle();
+
+    expect(target.innerHTML).not.toContain("NaN");
   });
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { locale } from "$lib/i18n";
+  import { focusTrap } from "$lib/actions/focusTrap";
   import { getFileName } from "$lib/utils/models";
   import SearchableSelect from "$lib/components/SearchableSelect.svelte";
   import type { EpisodeEntry } from "$lib/utils/seriesFileMatching";
@@ -84,16 +85,16 @@
     if (e.key === "Escape") onClose();
   }}
 >
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
+    use:focusTrap={{ enabled: true, onEscape: onClose }}
+    role="presentation"
     class="w-full max-w-2xl rounded-xl border border-gray-700 bg-gray-900 p-5 shadow-2xl"
     onclick={(e) => e.stopPropagation()}
-    onkeydown={(e) => e.stopPropagation()}
   >
     <div class="mb-4 flex items-center justify-between gap-3">
       <div>
         <h3 class="text-lg font-bold text-white">
-          {t("common.edit")} {getFileName((onlyField ? editingEpisode[onlyField] : "") || editingEpisode.targetSubsPath || editingEpisode.nativeSubsPath || editingEpisode.mediaPath) || `episodio ${editingEpisode.id}`}
+          {t("common.edit")} {getFileName((onlyField ? editingEpisode[onlyField] : "") || editingEpisode.targetSubsPath || editingEpisode.nativeSubsPath || editingEpisode.mediaPath) || t("flashcards.episodeLabel", { id: editingEpisode.id })}
         </h3>
       </div>
       <button

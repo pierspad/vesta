@@ -32,8 +32,8 @@ test("checkUiContracts flags unhandled actions, duplicate keys, hardcoded toolti
         { id: "transcribe-open-file", action: "openInputFile", description: "shortcuts.action.openSrt", defaultKey: "Ctrl+O", category: "transcribe" },
       ];`,
     );
-    writeFileSync(join(srcDir, "lib/components/ShortcutOverlay.svelte"), `tabToCategory = { sync: "sync" }; // F1`);
-    writeFileSync(join(srcDir, "lib/tabs/ShortcutsTab.svelte"), `categoryLabels = { sync: "sync" };`);
+    writeFileSync(join(srcDir, "lib/components/ShortcutOverlay.svelte"), `<script>const tabToCategory = { sync: "sync" }; // F1</script>`);
+    writeFileSync(join(srcDir, "lib/tabs/ShortcutsTab.svelte"), `<script>const categoryLabels = { sync: "sync" };</script>`);
     writeFileSync(
       join(srcDir, "App.svelte"),
       `<script>const x = "doSyncA"; const y = "openInputFile";</script>
@@ -60,6 +60,40 @@ test("checkUiContracts flags unhandled actions, duplicate keys, hardcoded toolti
     assert.ok(result.errors.some((e) => e.includes("transcribe category wrongly describes opening SRT")));
     assert.ok(result.errors.some((e) => e.includes('hardcoded literal title="Hardcoded tooltip"')));
     assert.ok(result.errors.some((e) => e.includes("icon-only <button> is missing both title and aria-label")));
+  } finally {
+    rmSync(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("checkUiContracts flags icon-only buttons with arrow functions in attributes", () => {
+  const srcDir = makeTempProject();
+  try {
+    writeFileSync(
+      join(srcDir, "lib/utils/shortcuts.ts"),
+      `export const defaultShortcuts = [
+        { id: "show-help", action: "showShortcutHelp", description: "shortcuts.action.showHelp", defaultKey: "Shift+F1", category: "global" },
+      ];`,
+    );
+    writeFileSync(join(srcDir, "lib/components/ShortcutOverlay.svelte"), `<script>const tabToCategory = {}; // F1</script>`);
+    writeFileSync(join(srcDir, "lib/tabs/ShortcutsTab.svelte"), `<script>const categoryLabels = {};</script>`);
+    writeFileSync(
+      join(srcDir, "lib/tabs/ArrowButtonTab.svelte"),
+      `<script>function doSomething() {}</script>
+      <button onclick={() => doSomething()}><svg /></button>
+      <button onclick={() => doSomething()} aria-label={t("ok")}><svg /></button>
+      <button onclick={() => doSomething()}><svg /><span>{label}</span></button>`,
+    );
+
+    const result = checkUiContracts({
+      srcDir,
+      enCatalog: {
+        "shortcuts.action.showHelp": "Show help",
+        ok: "OK",
+      },
+    });
+    assert.deepEqual(result.errors, [
+      "lib/tabs/ArrowButtonTab.svelte:2: icon-only <button> is missing both title and aria-label",
+    ]);
   } finally {
     rmSync(srcDir, { recursive: true, force: true });
   }

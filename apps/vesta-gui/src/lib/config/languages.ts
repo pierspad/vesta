@@ -208,14 +208,7 @@ export function detectLanguageCode(value: string): string | null {
 
 /** Bundled flags use country codes, which differ from language codes. Checks both languages and extendedLanguages. */
 export function languageFlagUrl(code: string): string | null {
-  const norm = (code || "").trim().toLowerCase().replace(/_/g, "-");
-  const primary = norm.split("-")[0];
-  const lang = extendedLanguages.find((l) => l.code === norm || l.code === primary) ||
-               languages.find((l) => l.code === norm || l.code === primary);
-  const flag = lang?.flag;
-  if (!flag) return null;
-  const country = Array.from(flag).map((char) => String.fromCharCode(char.codePointAt(0)! - 0x1f1e6 + 97)).join("");
-  return `/flags/${country}.svg`;
+  return languageFlagPath(code) || null;
 }
 
 const localizedLanguageNames = new Map<string, Intl.DisplayNames>();

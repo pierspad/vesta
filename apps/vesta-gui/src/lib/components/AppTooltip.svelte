@@ -26,6 +26,10 @@
         // pending. Promote that pending tooltip to an immediate focus tooltip.
         if (event.type === "focusin" && owner) {
           clearTimeout(timer);
+          if (!owner.isConnected) {
+            hide();
+            return;
+          }
           const label = owner.dataset.vestaTitle || "";
           const rect = owner.getBoundingClientRect();
           x = Math.max(12, Math.min(rect.left, window.innerWidth - Math.min(360, window.innerWidth - 24) - 12));
@@ -36,7 +40,7 @@
         return;
       }
       hide();
-      if (!target?.title) return;
+      if (!target?.isConnected || !target?.title) return;
       owner = target;
       const label = target.title;
       target.dataset.vestaTitle = label;
@@ -45,6 +49,10 @@
       if (!describedBy.includes(tooltipId)) describedBy.push(tooltipId);
       target.setAttribute("aria-describedby", describedBy.join(" "));
       const display = () => {
+        if (!target.isConnected || owner !== target) {
+          hide();
+          return;
+        }
         const rect = target.getBoundingClientRect();
         x = Math.max(12, Math.min(rect.left, window.innerWidth - Math.min(360, window.innerWidth - 24) - 12));
         y = rect.bottom + 8;

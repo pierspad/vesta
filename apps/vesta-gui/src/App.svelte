@@ -6,7 +6,7 @@
   import FlashcardsTabComponent from "$lib/tabs/FlashcardsTab.svelte";
   import ExtractTabComponent from "$lib/tabs/ExtractTab.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount, type Component } from "svelte";
+  import { onMount, tick, type Component } from "svelte";
   import { manageWindowSize } from "$lib/utils/windowLifecycle";
   import { createTabLoader } from "$lib/utils/tabLoader";
   import { ankiStore } from "$lib/stores/ankiStore.svelte";
@@ -69,17 +69,29 @@
       (vestaConfig.isNewInstallation() && vestaConfig.getItem("vesta-first-run-setup-complete") !== "true"),
   );
 
+  function resolveLoaderTab(tab: AppTab): BuiltinTab | null {
+    if (tab.startsWith("plugin:")) return "plugins";
+    return tab in tabLoaders ? (tab as BuiltinTab) : null;
+  }
+
+  let currentLoaderTab = $derived(resolveLoaderTab(activeTab));
+
   $effect(() => {
-    if (activeTab in tabLoaders) {
-      void ensureTabLoaded(activeTab as BuiltinTab);
+    const loaderTab = resolveLoaderTab(activeTab);
+    if (loaderTab) {
+      void ensureTabLoaded(loaderTab);
     }
   });
 
   $effect(() => {
     if (showFirstRunSetup && !firstRunSetupModal) {
-      void import("$lib/modals/FirstRunSetupModal.svelte").then(({ default: component }) => {
-        firstRunSetupModal = component;
-      });
+      void import("$lib/modals/FirstRunSetupModal.svelte")
+        .then(({ default: component }) => {
+          firstRunSetupModal = component;
+        })
+        .catch((error) => {
+          console.error("Failed to load FirstRunSetupModal", error);
+        });
     }
   });
 
@@ -144,6 +156,15 @@
     return eventKey === mainKeyPart;
   }
 
+  async function openAddApiKeyModal() {
+    goToSettings("llm");
+    await ensureTabLoaded("settings");
+    await tick();
+    if (loadedTabs.settings) {
+      window.dispatchEvent(new CustomEvent("vesta-open-add-key-modal"));
+    }
+  }
+
   function triggerGlobalAction(action: string) {
     if (action === "switchToFlashcards") {
       changeTab("flashcards");
@@ -168,10 +189,7 @@
     } else if (action === "switchToDiagnostics") {
       goToSettings("diagnostics");
     } else if (action === "addApiKey") {
-      goToSettings("llm");
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent("vesta-open-add-key-modal"));
-      }, 50);
+      void openAddApiKeyModal();
     }
   }
 
@@ -363,15 +381,16 @@
     if (e.ctrlKey && (e.key === "PageDown" || e.key === "PageUp")) {
       if (!inputActive) {
         e.preventDefault();
-        const currentIndex = TABS_ORDER.indexOf(activeTab);
+        const visibleTabs = aiStore.killSwitchActive
+          ? TABS_ORDER.filter((tab) => tab !== "translate" && tab !== "transcribe")
+          : TABS_ORDER;
+        const lookupTab = activeTab.startsWith("plugin:") ? "plugins" : activeTab;
+        const currentIndex = visibleTabs.indexOf(lookupTab);
         if (currentIndex !== -1) {
-          let nextIndex;
-          if (e.key === "PageDown") {
-            nextIndex = (currentIndex + 1) % TABS_ORDER.length;
-          } else {
-            nextIndex = (currentIndex - 1 + TABS_ORDER.length) % TABS_ORDER.length;
-          }
-          changeTab(TABS_ORDER[nextIndex]);
+          const nextIndex = e.key === "PageDown"
+            ? (currentIndex + 1) % visibleTabs.length
+            : (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
+          changeTab(visibleTabs[nextIndex]);
         }
         return;
       }
@@ -485,7 +504,7 @@
   ondragover={(e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; }}
   ondrop={(e) => e.preventDefault()}
 >
-  <Sidebar onSettingsAction={goToSettings} {activeTab} onTabChange={changeTab} onTabPreload={(tab) => { if (tab in tabLoaders) void ensureTabLoaded(tab as BuiltinTab); }} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} bind:settingsSection={requestedSettingsSection} {lastActiveMainTab} />
+  <Sidebar onSettingsAction={goToSettings} {activeTab} onTabChange={changeTab} onTabPreload={(tab) => { const loaderTab = resolveLoaderTab(tab); if (loaderTab) void ensureTabLoaded(loaderTab); }} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} bind:settingsSection={requestedSettingsSection} {lastActiveMainTab} />
 
   <!-- Main Content - use CSS visibility to preserve state -->
   <div class="flex-1 overflow-hidden relative">
@@ -535,12 +554,11 @@
         />
       </div>
     {/if}
-    {#if (activeTab in tabLoaders) && !loadedTabs[activeTab as BuiltinTab]}
-      {@const currentBuiltinTab = activeTab as BuiltinTab}
+    {#if currentLoaderTab && !loadedTabs[currentLoaderTab]}
       <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-gray-500">
-        {#if tabLoadErrors[currentBuiltinTab]}
+        {#if tabLoadErrors[currentLoaderTab]}
           <p>{t("common.loadFailed")}</p>
-          <button class="btn-secondary px-4 py-2" onclick={() => void ensureTabLoaded(currentBuiltinTab)}>{t("common.retry")}</button>
+          <button class="btn-secondary px-4 py-2" onclick={() => void ensureTabLoaded(currentLoaderTab)}>{t("common.retry")}</button>
         {:else}
           <p>{t("common.loading")}</p>
         {/if}

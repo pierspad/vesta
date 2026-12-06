@@ -11,6 +11,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "svelte/compiler";
 
 const ALLOWED_LITERAL_ATTRS = [
   /^[+-]?\d+(?:\.\d+)?(?:s|ms|px|%)$/,
@@ -175,20 +176,70 @@ export function checkUiContracts({
       }
     });
 
-    for (const m of content.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) {
-      const attrs = m[1];
-      const body = m[2];
-      if (!body.includes("<svg")) continue;
-      // Ignore child elements when checking whether the button carries visible text or label bindings.
-      const withoutTags = body.replace(/<[^>]+>/g, " ").replace(/\{[/:#@][^}]*\}/g, " ").trim();
-      if (withoutTags === "" && !/\btitle=/.test(attrs) && !/\baria-label=/.test(attrs)) {
-        const lineNo = content.slice(0, m.index).split(/\r?\n/).length;
+    const ast = parse(content, { modern: true });
+    walkButtons(ast.fragment, (buttonNode) => {
+      const { hasSvg, hasVisibleText } = inspectButtonFragment(buttonNode.fragment);
+      if (!hasSvg || hasVisibleText) return;
+      const hasLabelAttr = buttonNode.attributes?.some(
+        (attr) => attr.type === "Attribute" && (attr.name === "title" || attr.name === "aria-label"),
+      );
+      if (!hasLabelAttr) {
+        const lineNo = content.slice(0, buttonNode.start).split(/\r?\n/).length;
         errors.push(`${rel}:${lineNo}: icon-only <button> is missing both title and aria-label`);
+      }
+    });
+  }
+
+  return { errors, shortcutCount: defs.length, componentCount: svelteFiles.length };
+}
+
+function getChildFragments(node) {
+  const fragments = [];
+  if (node.fragment) fragments.push(node.fragment);
+  if (node.body) fragments.push(node.body);
+  if (node.consequent) fragments.push(node.consequent);
+  if (node.alternate) fragments.push(node.alternate);
+  if (node.fallback) fragments.push(node.fallback);
+  if (node.pending) fragments.push(node.pending);
+  if (node.then) fragments.push(node.then);
+  if (node.catch) fragments.push(node.catch);
+  return fragments;
+}
+
+function walkButtons(fragment, visitor) {
+  for (const node of fragment?.nodes ?? []) {
+    if (node.type === "RegularElement" && node.name === "button") {
+      visitor(node);
+    }
+    for (const childFragment of getChildFragments(node)) {
+      walkButtons(childFragment, visitor);
+    }
+  }
+}
+
+function inspectButtonFragment(fragment) {
+  let hasSvg = false;
+  let hasVisibleText = false;
+
+  function walk(frag) {
+    for (const node of frag?.nodes ?? []) {
+      if (node.type === "RegularElement" && node.name === "svg") {
+        hasSvg = true;
+        continue;
+      }
+      if (node.type === "Text" && node.data.trim() !== "") {
+        hasVisibleText = true;
+      } else if (node.type === "ExpressionTag") {
+        hasVisibleText = true;
+      }
+      for (const childFragment of getChildFragments(node)) {
+        walk(childFragment);
       }
     }
   }
 
-  return { errors, shortcutCount: defs.length, componentCount: svelteFiles.length };
+  walk(fragment);
+  return { hasSvg, hasVisibleText };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

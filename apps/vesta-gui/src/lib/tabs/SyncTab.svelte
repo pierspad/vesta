@@ -595,7 +595,7 @@
     try {
       const selected = await guardedSave({
         filters: [{ name: t("sync.inputSrtFile"), extensions: ["srt"] }],
-        defaultPath: status?.srt_path?.replace(".srt", ".synced.srt"),
+        defaultPath: status?.srt_path?.replace(/\.srt$/i, ".synced.srt"),
       });
       if (selected) {
         await invoke<string>("sync_save_file", { outputPath: selected });
@@ -649,6 +649,7 @@
   }
 
   async function confirmReset() {
+    if (syncEditBusy) return;
     showResetModal = false;
     console.debug("[SyncTab] confirmReset");
     try {
@@ -675,7 +676,7 @@
   }
 
   async function handleDroppedPaths(paths: string[]) {
-    if (paths.length === 0 || isPreparingMedia) return;
+    if (paths.length === 0 || isPreparingMedia || syncEditBusy) return;
 
     // Sort paths so SRT files are processed first
     const sortedPaths = [...paths].sort((a, b) => {
@@ -685,6 +686,8 @@
       if (!isASrt && isBSrt) return 1;
       return 0;
     });
+
+    const hasDroppedMedia = sortedPaths.some((filePath) => isSyncMediaFile(getFileName(filePath)));
 
     for (const filePath of sortedPaths) {
       const fileName = getFileName(filePath);
@@ -698,7 +701,9 @@
           wizardHistory = [];
           showSaveSuggestion = false;
           await advanceWizard();
-          await tryAutoSelectMediaForSrt(filePath);
+          if (!hasDroppedMedia) {
+            await tryAutoSelectMediaForSrt(filePath);
+          }
         } catch (e: any) {
           showSnackbar(`${t("sync.errorLoadingSrt")} ${errorMessage(e)}`, "error");
         }
@@ -773,7 +778,7 @@
       onHistory: (direction) => { void changeSyncHistory(direction); },
       onSelectSrt: () => { void selectSrtFile(); },
       onStartAutoSync: () => { void startAutoSync(autoSyncStore.selectedMode === "quick"); },
-      onRequestReset: () => { showResetModal = true; },
+      onRequestReset: () => { if (!syncEditBusy) showResetModal = true; },
       onLoadSession: () => { void loadSession(); },
       onSaveSession: () => { void saveSession(); },
       onSaveFile: () => { void saveFile(); },
@@ -841,9 +846,10 @@
     window.addEventListener("vesta-whisper-models-updated", onWhisperUpdated);
 
     const cleanupDragDrop = setupWebviewDragDrop({
-      isActive: () => active,
-      setDraggingOver: (v) => (isDraggingOver = v),
+      isActive: () => active && !syncEditBusy && !isPreparingMedia,
+      setDraggingOver: (v) => (isDraggingOver = syncEditBusy || isPreparingMedia ? false : v),
       onDrop: (paths) => {
+        if (syncEditBusy || isPreparingMedia) return;
         syncDebug("file-drop", { count: paths.length });
         handleDroppedPaths(paths);
       },
@@ -873,7 +879,7 @@
   ondragover={(e) => {
     e.preventDefault();
     if (e.dataTransfer?.types.includes("Files")) {
-      isDraggingOver = true;
+      isDraggingOver = !(syncEditBusy || isPreparingMedia);
     }
   }}
   ondragleave={(e) => {
@@ -1072,14 +1078,14 @@
 
   <SyncFooterBar
     {active}
-    canReset={!!(status?.is_loaded || audioSrc)}
+    canReset={!!(status?.is_loaded || audioSrc) && !syncEditBusy}
     canSave={!!status?.is_loaded}
     canAutoSync={!!selectedEngine && !!status?.is_loaded && hasAudio && !localWhisperOperation.busy && !aiStore.killSwitchActive}
     bind:selectedEngine
     onLoadSession={loadSession}
     onStartAutoSync={() => startAutoSync(autoSyncStore.selectedMode === "quick")}
     onBlockedAutoSync={handleBlockedAutoSync}
-    onRequestReset={() => (showResetModal = true)}
+    onRequestReset={() => { if (!syncEditBusy) showResetModal = true; }}
     onSaveFile={saveFile}
     onBlockedSave={handleBlockedSave}
   />
@@ -1111,10 +1117,10 @@
   />
 
   <ConfirmDialog
-    show={showResetModal}
+    show={showResetModal && !syncEditBusy}
     title={t("sync.resetSync")}
     message={t("sync.confirmReset")}
-    confirmText="OK"
+    confirmText={t("common.confirm")}
     cancelText={t("sync.cancelReset")}
     variant="danger"
     on:cancel={() => (showResetModal = false)}

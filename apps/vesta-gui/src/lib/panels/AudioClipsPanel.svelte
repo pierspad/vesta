@@ -1,7 +1,7 @@
 <script lang="ts">
   import { numberControl } from "$lib/utils/numberControl";
   import * as vestaConfig from "$lib/config/vestaConfig";
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { LatestRequest } from "$lib/utils/asyncControl.svelte";
   import { AudioPreview } from "$lib/services/audioPreview.svelte";
   const snapshotRequests = new LatestRequest();
@@ -130,7 +130,9 @@
     const path = currentMediaPath;
     const request = durationRequests.begin();
     mediaDurationSec = null;
-    previewTimeSec = 0;
+    untrack(() => {
+      previewTimeSec = 0;
+    });
     durationLoad = path ? invoke<number>("flashcard_media_duration", { path }).then((duration) => {
       if (!request.isCurrent()) return;
       mediaDurationSec = duration;
@@ -217,7 +219,7 @@
       subEntries = [];
       currentSubIndex = 0;
       if (media) {
-        updateSnapshot(previewTimeSec * 1000);
+        untrack(() => updateSnapshot(previewTimeSec * 1000));
       } else {
         previewSnapshotUrl = null;
       }
@@ -311,7 +313,7 @@
     }
   }
 
-  function onScrub(newTimeSec: number) {
+  function updateScrubPosition(newTimeSec: number) {
     previewTimeSec = newTimeSec;
     if (subEntries.length > 0) {
       const timeMs = newTimeSec * 1000;
@@ -320,6 +322,10 @@
         currentSubIndex = closestIdx;
       }
     }
+  }
+
+  function onScrub(newTimeSec: number) {
+    updateScrubPosition(newTimeSec);
     updateSnapshot(previewTimeSec * 1000);
     if (isPreviewPlaying) playPreview();
   }
@@ -555,7 +561,7 @@
             noResultsText={t("common.noResults")}
             options={episodes.map((ep, idx) => ({
               value: String(idx),
-              label: `#${ep.id} - ${getFileName(ep.mediaPath || ep.targetSubsPath || `Episodio ${ep.id}`)}`,
+              label: `#${ep.id} - ${getFileName(ep.mediaPath || ep.targetSubsPath) || t("flashcards.episodeLabel", { id: ep.id })}`,
             }))}
             value={String(selectedEpisodeIdx)}
             onchange={(v) => {
@@ -685,7 +691,8 @@
           max={maxDurationSec}
           step="1"
           value={previewTimeSec}
-          oninput={(e) => onScrub(Number((e.currentTarget as HTMLInputElement).value))}
+          oninput={(e) => updateScrubPosition(Number((e.currentTarget as HTMLInputElement).value))}
+          onchange={(e) => onScrub(Number((e.currentTarget as HTMLInputElement).value))}
           class="slider-minimal w-full"
           disabled={!hasAudio}
         />

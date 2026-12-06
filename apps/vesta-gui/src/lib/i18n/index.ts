@@ -1,14 +1,10 @@
 /**
- * Sistema di internazionalizzazione (i18n)
- *
- * Struttura semplice e manutenibile:
- * - Un file JSON per ogni lingua in /locales/
- * - Riferimenti generici nel codice tramite chiavi
- * - Facile aggiungere nuove lingue
- *
- * Solo `en` (fallback) è nel bundle principale; le altre lingue sono
- * chunk separati caricati on-demand da `loadLanguage` — così il main
- * chunk non trasporta ~800KB di traduzioni mai usate.
+ * Internationalization (i18n) system:
+ * - One JSON catalog per language in /locales/
+ * - Key-based lookups via `$locale` / `t(...)`
+ * - Only `en` (fallback) is bundled in the main chunk; other languages are
+ *   loaded on demand via `loadLanguage` to keep unused translations out of the
+ *   initial bundle.
  */
 
 import { derived, get, writable } from 'svelte/store';
@@ -115,13 +111,10 @@ function translate(
   const translation = translations[lang]?.[key] || translations['en']?.[key] || key;
 
   if (params) {
-    return Object.entries(params).reduce(
-      (str, [k, v]) =>
-        str
-          .replace(new RegExp(`\\{\\{${k}\\}\\}`, 'g'), String(v))
-          .replace(new RegExp(`\\{${k}\\}`, 'g'), String(v)),
-      translation
-    );
+    return translation.replace(/\{\{(\w+)\}\}|\{(\w+)\}/g, (match, doubleKey, singleKey) => {
+      const k = doubleKey ?? singleKey;
+      return Object.prototype.hasOwnProperty.call(params, k) ? String(params[k]) : match;
+    });
   }
 
   return translation;

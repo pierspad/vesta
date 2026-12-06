@@ -45,6 +45,8 @@ vi.mock("$lib/stores/snackbarStore.svelte", async () => {
 import FlashcardsTab from "./FlashcardsTab.svelte";
 import { HandoffBox } from "./flashcardsHandoffState.svelte";
 import { generationStore } from "$lib/stores/generationStore.svelte";
+import { uiMode } from "$lib/stores/uiModeStore.svelte";
+import { currentLanguage, loadLanguage, translateForLanguage } from "$lib/i18n";
 
 const mounted: ReturnType<typeof mount>[] = [];
 
@@ -69,6 +71,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   generationStore.isProcessing = false;
+  uiMode.expertMode = false;
+  currentLanguage.set("en");
   for (const component of mounted.splice(0)) await unmount(component);
   document.body.replaceChildren();
 });
@@ -237,5 +241,126 @@ describe("FlashcardsTab plugin handoff", () => {
     await settle();
     expect(target.textContent).toContain("Ep3.ja.srt");
     expect(target.textContent).not.toContain("Ep2.mkv");
+  });
+});
+
+describe("FlashcardsTab i18n hints, busy drag-drop guard, and episode editor", () => {
+  it("updates locked section hint titles reactively when the UI language changes", async () => {
+    uiMode.expertMode = true;
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    const component = mount(FlashcardsTab, {
+      target,
+      props: { active: true },
+      intro: false,
+    });
+    mounted.push(component);
+    await settle();
+
+    expect(target.querySelector(`[title="${translateForLanguage("en", "flashcards.hintLoadTargetFirst")}"]`)).not.toBeNull();
+    expect(target.querySelector(`[title="${translateForLanguage("en", "flashcards.hintLoadMediaFirst")}"]`)).not.toBeNull();
+    expect(target.querySelector(`[title="${translateForLanguage("en", "flashcards.hintLoadVideoFirst")}"]`)).not.toBeNull();
+
+    await loadLanguage("it");
+    currentLanguage.set("it");
+    await settle();
+
+    expect(target.querySelector(`[title="${translateForLanguage("it", "flashcards.hintLoadTargetFirst")}"]`)).not.toBeNull();
+    expect(target.querySelector(`[title="${translateForLanguage("it", "flashcards.hintLoadMediaFirst")}"]`)).not.toBeNull();
+    expect(target.querySelector(`[title="${translateForLanguage("it", "flashcards.hintLoadVideoFirst")}"]`)).not.toBeNull();
+  });
+
+  it("ignores dropped files while generation is busy", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    const component = mount(FlashcardsTab, {
+      target,
+      props: { active: true },
+      intro: false,
+    });
+    mounted.push(component);
+    await settle();
+
+    generationStore.isProcessing = true;
+    await settle();
+
+    mocks.drop!(["/series/Ignored.ja.srt", "/series/Ignored.mkv"]);
+    await settle();
+
+    expect(target.textContent).not.toContain("Ignored.ja.srt");
+    expect(target.textContent).not.toContain("Ignored.mkv");
+  });
+
+  it("uses localized episodeLabel after clearing editor fields, restores baseline, and persists clear on re-edit", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    const component = mount(FlashcardsTab, {
+      target,
+      props: { active: true },
+      intro: false,
+    });
+    mounted.push(component);
+    await settle();
+
+    mocks.drop!(["/series/Ep1.mkv", "/series/Ep1.ja.srt"]);
+    await settle();
+    expect(target.textContent).toContain("Ep1.ja.srt");
+    expect(target.textContent).toContain("Ep1.mkv");
+
+    target.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click();
+    await settle();
+
+    const dialog = target.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog!.querySelector("h3")?.textContent).toContain("Ep1.ja.srt");
+
+    // Clear target subtitle and media fields -> heading falls back to localized episodeLabel
+    dialog!.querySelector<HTMLButtonElement>('[data-episode-file-field="targetSubsPath"] button[aria-label="Clear field"]')!.click();
+    await settle();
+    dialog!.querySelector<HTMLButtonElement>('[data-episode-file-field="mediaPath"] button[aria-label="Clear field"]')!.click();
+    await settle();
+
+    expect(dialog!.querySelector("h3")?.textContent).toContain("Edit Episode 1");
+    expect(dialog!.querySelector("h3")?.textContent).not.toContain("episodio");
+
+    // Clicking Restore in the same session reverts cleared fields to initial snapshot
+    const restoreBtn = [...dialog!.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === "Restore",
+    )!;
+    restoreBtn.click();
+    await settle();
+
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
+    expect(target.textContent).toContain("Ep1.ja.srt");
+    expect(target.textContent).toContain("Ep1.mkv");
+
+    // Re-open, clear targetSubsPath, and close via Escape (handled by focusTrap)
+    target.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click();
+    await settle();
+    const reopened = target.querySelector<HTMLElement>('[role="dialog"]');
+    expect(reopened).not.toBeNull();
+
+    reopened!.querySelector<HTMLButtonElement>('[data-episode-file-field="targetSubsPath"] button[aria-label="Clear field"]')!.click();
+    await settle();
+    expect(reopened!.querySelector("h3")?.textContent).toContain("Ep1.mkv");
+
+    (document.activeElement as HTMLElement | null)?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    await settle();
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
+    expect(target.textContent).not.toContain("Ep1.ja.srt");
+    expect(target.textContent).toContain("Ep1.mkv");
+
+    // Re-open again: cleared subtitle field remains cleared
+    target.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click();
+    await settle();
+    const thirdOpen = target.querySelector<HTMLElement>('[role="dialog"]');
+    expect(thirdOpen).not.toBeNull();
+    expect(thirdOpen!.querySelector("h3")?.textContent).toContain("Ep1.mkv");
+    expect(thirdOpen!.querySelector('[data-episode-file-field="targetSubsPath"]')?.textContent).not.toContain("Ep1.ja.srt");
   });
 });

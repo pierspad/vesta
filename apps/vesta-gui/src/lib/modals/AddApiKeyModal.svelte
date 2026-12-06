@@ -59,6 +59,9 @@
     onmousedown={(e) => {
       if (e.target === e.currentTarget) store.close();
     }}
+    onkeydown={(e) => {
+      if (e.key === "Escape") store.close();
+    }}
   >
     <div
       class="provider-dialog w-full max-h-[92dvh] overflow-hidden animate-fade-in shadow-2xl border border-white/20 bg-gray-900/98 rounded-xl flex flex-col"
@@ -202,9 +205,12 @@
                     onclick={() => (store.showNewKeyPassword = !store.showNewKeyPassword)}
                     class="p-1.5 text-gray-500 hover:text-gray-300 transition-colors"
                     title={t("settings.toggleVisibility")}
+                    aria-label={t("settings.toggleVisibility")}
+                    aria-pressed={store.showNewKeyPassword}
                   >
                     {#if store.showNewKeyPassword}
                       <svg
+                        aria-hidden="true"
                         class="w-4 h-4"
                         fill="none"
                         stroke="currentColor"
@@ -219,6 +225,7 @@
                       </svg>
                     {:else}
                       <svg
+                        aria-hidden="true"
                         class="w-4 h-4"
                         fill="none"
                         stroke="currentColor"
@@ -244,8 +251,10 @@
                     onclick={() => copyToClipboard(store.newKeyValue)}
                     class="p-1.5 text-gray-500 hover:text-gray-300 transition-colors"
                     title={t("common.copy")}
+                    aria-label={t("common.copy")}
                   >
                     <svg
+                      aria-hidden="true"
                       class="w-4 h-4"
                       fill="none"
                       stroke="currentColor"

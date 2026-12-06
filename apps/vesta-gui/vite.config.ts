@@ -45,6 +45,7 @@ const SVELTE_VIRTUAL_STYLE = /\.svelte\?.*\btype=style\b/;
 function svelteVirtualCssFallback(): Plugin {
   return {
     name: "vesta:svelte-virtual-css-fallback",
+    apply: "serve",
     enforce: "pre",
     load: {
       filter: { id: SVELTE_VIRTUAL_STYLE },
@@ -115,6 +116,7 @@ export default defineConfig(({ command, mode }) => ({
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
           if (id.includes("@tauri-apps")) return "tauri";
+          if (id.includes("node_modules/marked") || id.includes("node_modules/dompurify")) return "markdown";
           return "vendor";
         },
       },

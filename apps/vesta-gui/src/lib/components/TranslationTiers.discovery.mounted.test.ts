@@ -71,10 +71,11 @@ it("does not publish a pending local response after component teardown", async (
   expect(document.body.textContent).not.toContain("Late model");
 });
 
-it("does not poll local models while inactive", async () => {
+it("does not discover or poll local models while inactive", async () => {
   vi.useFakeTimers(); setup.discover.mockResolvedValue([]);
   await render(false);
-  await vi.waitFor(() => expect(setup.discover).toHaveBeenCalledOnce());
+  await tick();
+  expect(setup.discover).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(45_000);
-  expect(setup.discover).toHaveBeenCalledOnce();
+  expect(setup.discover).not.toHaveBeenCalled();
 });

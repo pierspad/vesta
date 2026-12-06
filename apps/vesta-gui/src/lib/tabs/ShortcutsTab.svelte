@@ -39,14 +39,8 @@
 
   let labels = $derived({ text: t("shortcuts.search.text"), keys: t("shortcuts.search.keys"), textPlaceholder: t("shortcuts.search.textPlaceholder"), keysPlaceholder: t("shortcuts.search.keysPlaceholder"), pressKeys: t("shortcuts.search.pressKeys") });
 
-  function toggleSearchMode() {
-    searchMode = searchMode === "text" ? "keys" : "text";
-    if (searchMode === "text") {
-      clearSearchKeys();
-    }
-  }
-
   function setSearchMode(mode: "text" | "keys") {
+    if (searchMode === mode) return;
     searchMode = mode;
     if (mode === "text") {
       clearSearchKeys();
@@ -189,6 +183,11 @@
     const handler = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
+
+      if (e.key === "Escape") {
+        cancelEditing();
+        return;
+      }
 
       const parts: string[] = [];
       if (e.ctrlKey || e.metaKey) parts.push("Ctrl");
@@ -472,11 +471,13 @@
 
         {#if isModified(shortcut)}
           <button
+            type="button"
             onclick={(e) => {
               e.stopPropagation();
               resetSingle(shortcut.id);
             }}
             class="p-1.5 text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 rounded-lg transition-all cursor-pointer"
+            aria-label={t("shortcuts.resetDefault")}
             title={t("shortcuts.resetDefault")}
           >
             <svg
@@ -501,7 +502,7 @@
 
 <div
   class="h-full flex flex-col bg-gray-900 overflow-hidden"
-  style="contain: layout style; will-change: transform;"
+  style="contain: layout style;"
 >
   <!-- Top Bar with Category Filters & Search Input aligned exactly to Vesta top heights -->
   <div class="min-h-[89px] py-4 px-6 shrink-0 flex flex-wrap items-center justify-between gap-y-3 gap-x-4 border-b border-white/10 bg-gray-900">
@@ -544,6 +545,7 @@
               type="text"
               bind:value={searchQuery}
               placeholder={labels.textPlaceholder}
+              aria-label={labels.textPlaceholder}
               class="w-full h-8 py-0 bg-transparent border-0 text-xs text-white focus:outline-none placeholder-gray-500"
             />
             {#if searchQuery}
@@ -621,7 +623,8 @@
         <!-- Switch Buttons (Right side inside the search input) -->
         <div class="flex items-center bg-white/5 border border-white/10 rounded-lg p-0.5 shrink-0 select-none mr-0.5">
           <button
-            onclick={toggleSearchMode}
+            type="button"
+            onclick={() => setSearchMode("text")}
             aria-pressed={searchMode === 'text'}
             class="px-2 py-1 rounded-md text-[9px] font-bold transition-all duration-200 flex items-center gap-1 cursor-pointer
               {searchMode === 'text'
@@ -635,7 +638,8 @@
             <span>{labels.text}</span>
           </button>
           <button
-            onclick={toggleSearchMode}
+            type="button"
+            onclick={() => setSearchMode("keys")}
             aria-pressed={searchMode === 'keys'}
             class="px-2 py-1 rounded-md text-[9px] font-bold transition-all duration-200 flex items-center gap-1 cursor-pointer
               {searchMode === 'keys'
@@ -696,7 +700,7 @@
     show={showResetAllConfirm}
     title={t("settings.resetDefaults")}
     message={t("shortcuts.confirmReset")}
-    confirmText="OK"
+    confirmText={t("common.confirm")}
     cancelText={t("sync.cancelReset")}
     variant="danger"
     on:cancel={() => (showResetAllConfirm = false)}

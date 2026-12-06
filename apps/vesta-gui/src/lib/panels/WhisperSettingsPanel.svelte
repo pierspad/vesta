@@ -166,10 +166,14 @@
         ondblclick={() => handleModelDblClick(model)}
         oncontextmenu={(e) => store.openContextMenu(e, model)}
         onkeydown={(e) => {
-          if (e.key === "Enter" || e.key === " ") store.handleWhisperModelClick(model);
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            store.handleWhisperModelClick(model);
+          }
         }}
         role="radio"
-        aria-checked={store.defaultWhisperModel === model.id}
+        aria-checked={store.defaultWhisperModel === model.id && model.downloaded}
+        aria-disabled={store.busy}
         tabindex="0"
         class="group relative overflow-hidden min-h-[8.5rem] p-4 rounded-xl text-center transition-colors duration-200 border cursor-pointer select-none
           {store.defaultWhisperModel === model.id && model.downloaded
@@ -193,14 +197,15 @@
                 disabled={store.isCancellingDownload}
                 class="text-red-400 hover:text-red-300 transition-colors p-1 bg-red-500/15 hover:bg-red-500/25 rounded-md border border-red-500/30 flex items-center justify-center cursor-pointer shadow-sm"
                 title={t("settings.stopModelDownload")}
+                aria-label={t("settings.stopModelDownload")}
               >
                 {#if store.isCancellingDownload}
-                  <svg class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <svg aria-hidden="true" class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
                   </svg>
                 {:else}
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6h12v12H6z" />
                   </svg>
                 {/if}
@@ -211,9 +216,10 @@
                 onclick={(e) => { e.stopPropagation(); void store.downloadModel(model.id, true); }}
                 class="text-amber-400 hover:text-cyan-300 transition-colors p-1 bg-amber-500/10 hover:bg-cyan-500/20 border border-amber-500/20 hover:border-cyan-500/40 rounded-md cursor-pointer shadow-sm"
                 title={t("settings.download")}
+                aria-label={t("settings.download")}
                 disabled={store.isDownloading}
               >
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                 </svg>
               </button>
@@ -226,8 +232,9 @@
               disabled={store.busy}
               class="opacity-0 group-hover:opacity-100 focus:opacity-100 text-gray-400 hover:text-red-400 hover:bg-red-500/15 p-1 rounded-md transition-colors cursor-pointer border border-transparent hover:border-red-500/30"
               title={t("settings.remove")}
+              aria-label={t("settings.remove")}
             >
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
               </svg>
             </button>
@@ -285,6 +292,7 @@
         role="button"
         tabindex="0"
         aria-pressed={isActive}
+        aria-disabled={store.busy}
         onclick={() => store.handleVadModelClick(model)}
         onkeydown={(e) => {
           if (e.key === "Enter" || e.key === " ") {

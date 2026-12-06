@@ -22,13 +22,14 @@
   let configBusy = $state(false);
 
   async function exportConfiguration() {
-    const path = await guardedSave({
-      defaultPath: "vesta-settings.json",
-      filters: [{ name: `Vesta · ${t("nav.settings")}`, extensions: ["json"] }],
-    });
-    if (!path) return;
+    if (configBusy) return;
     configBusy = true;
     try {
+      const path = await guardedSave({
+        defaultPath: "vesta-settings.json",
+        filters: [{ name: `Vesta · ${t("nav.settings")}`, extensions: ["json"] }],
+      });
+      if (!path) return;
       const document = { format: "vesta-settings", version: 1, settings: vestaConfig.exportSnapshot() };
       await writeTextFile(path, JSON.stringify(document, null, 2));
       configMessage = t("settings.backup.exported");
@@ -40,21 +41,32 @@
   }
 
   async function importConfiguration() {
-    const path = await guardedOpen({
-      multiple: false,
-      filters: [{ name: `Vesta · ${t("nav.settings")}`, extensions: ["json"] }],
-    });
-    if (!path || Array.isArray(path)) return;
+    if (configBusy) return;
     configBusy = true;
     try {
+      const path = await guardedOpen({
+        multiple: false,
+        filters: [{ name: `Vesta · ${t("nav.settings")}`, extensions: ["json"] }],
+      });
+      if (!path || Array.isArray(path)) return;
       const parsed = JSON.parse(await readTextFile(path));
-      if (parsed?.format !== "vesta-settings" || parsed?.version !== 1 || !parsed.settings || Array.isArray(parsed.settings)) {
+      const settings = parsed?.settings;
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed) ||
+        parsed.format !== "vesta-settings" ||
+        parsed.version !== 1 ||
+        !settings ||
+        typeof settings !== "object" ||
+        Array.isArray(settings)
+      ) {
         throw new Error(t("settings.backup.invalid"));
       }
-      if (Object.values(parsed.settings).some((value) => typeof value !== "string")) {
+      if (Object.values(settings).some((value) => typeof value !== "string")) {
         throw new Error(t("settings.backup.invalid"));
       }
-      const migrated = vestaConfig.normalizeLegacyKeys(parsed.settings as Record<string, string>).values;
+      const migrated = vestaConfig.normalizeLegacyKeys(settings as Record<string, string>).values;
       await vestaConfig.replaceAll(migrated);
       configMessage = t("settings.backup.imported");
     } catch (error) {
@@ -249,9 +261,10 @@
               />
               <!-- Tick marks — dynamic, proportionally distributed across core range -->
               <div class="relative mt-1.5" style="height: 22px;">
-                {#each Array(cpuRamStore.maxCpuCores - cpuRamStore.minCpuCores + 1) as _, i}
+                {#each Array(Math.max(1, cpuRamStore.maxCpuCores - cpuRamStore.minCpuCores + 1)) as _, i}
+                  {@const cpuSpan = cpuRamStore.maxCpuCores - cpuRamStore.minCpuCores}
                   {@const val = cpuRamStore.minCpuCores + i}
-                  {@const pct = ((val - cpuRamStore.minCpuCores) / (cpuRamStore.maxCpuCores - cpuRamStore.minCpuCores)) * 100}
+                  {@const pct = cpuSpan > 0 ? ((val - cpuRamStore.minCpuCores) / cpuSpan) * 100 : 0}
                   {#if val === cpuRamStore.minCpuCores || val === cpuRamStore.maxCpuCores || (val - cpuRamStore.minCpuCores) % cpuRamStore.cpuTickStep === 0}
                     <div class="absolute flex flex-col items-center gap-0.5" style="left: {pct}%; transform: translateX(-50%);">
                       <div class="w-px h-1.5 {val === cpuRamStore.cpuCores ? 'bg-white/60' : 'bg-white/20'}"></div>
@@ -294,7 +307,7 @@
             <!-- Tick marks: dynamic nice step — ~6 equidistant ticks based on system RAM -->
             <div class="relative mt-1.5" style="height: 22px;">
               {#each cpuRamStore.ramTicksMb as v}
-                {@const pct = (v / cpuRamStore.maxRamMb) * 100}
+                {@const pct = cpuRamStore.maxRamMb > 0 ? (v / cpuRamStore.maxRamMb) * 100 : 0}
                 <div class="absolute flex flex-col items-center gap-0.5" style="left: {pct}%; transform: translateX(-50%);">
                   <div class="w-px h-1.5 {cpuRamStore.ramLimitMb === v ? 'bg-white/60' : 'bg-white/20'}"></div>
                   <span class="text-[9px] {cpuRamStore.ramLimitMb === v ? 'text-white/70' : 'text-white/25'} whitespace-nowrap">

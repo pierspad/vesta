@@ -33,8 +33,15 @@
   let t = $derived($locale);
 
   let selectedPluginId = $state<string | null>(null);
+  let selectedPluginScreen = $state<string>("main");
   $effect(() => {
-    if (activePluginId !== undefined) selectedPluginId = activePluginId;
+    if (activePluginId !== undefined) {
+      const prev = untrack(() => selectedPluginId);
+      if (activePluginId !== prev) {
+        selectedPluginScreen = "main";
+      }
+      selectedPluginId = activePluginId;
+    }
   });
 
   let currentPlugin = $derived(
@@ -58,7 +65,6 @@
   let infoTarget = $state<InstalledPlugin | null>(null);
   let showInfoModal = $state(false);
   let showSdkModal = $state(false);
-  let selectedPluginScreen = $state<string>("main");
   let contextMenuPlugin = $state<InstalledPlugin | null>(null);
   let contextMenuPos = $state<{ x: number; y: number } | null>(null);
 
@@ -193,10 +199,20 @@
     const id = uninstallTarget.id;
     if (selectedPluginId === id) {
       selectedPluginId = null;
+      selectedPluginScreen = "main";
       onGoToTab?.("plugins");
     }
     uninstallTarget = null;
     await pluginsStore.uninstall(id);
+  }
+
+  async function handleDisable(plugin: InstalledPlugin) {
+    if (selectedPluginId === plugin.id) {
+      selectedPluginId = null;
+      selectedPluginScreen = "main";
+      onGoToTab?.("plugins");
+    }
+    await pluginsStore.disable(plugin.id);
   }
 
   function openSettings(plugin: InstalledPlugin) {
@@ -259,6 +275,10 @@
     }
   }
 
+  function normalizeReleaseTag(value: string): string {
+    return value.trim().toLowerCase().replace(/^v/, "");
+  }
+
   async function handleUpdate(plugin: InstalledPlugin) {
     contextMenuPlugin = null;
     contextMenuPos = null;
@@ -268,7 +288,12 @@
       return;
     }
     await pluginsStore.update(plugin.id, tag);
-    if (tag && pluginsStore.plugins.some((item) => item.id === plugin.id && `v${item.version.replace(/^v/, "")}` === tag)) {
+    if (
+      tag &&
+      pluginsStore.plugins.some(
+        (item) => item.id === plugin.id && normalizeReleaseTag(item.version) === normalizeReleaseTag(tag)
+      )
+    ) {
       delete availableReleases[plugin.id];
     }
   }
@@ -277,7 +302,7 @@
 <div class="tab-layout flex flex-col h-full bg-gray-900 text-gray-100 select-none">
   {#if currentPlugin}
     {#key `${currentPlugin.id}:${selectedPluginScreen}`}
-      <PluginRenderer pluginId={currentPlugin.id} screen={selectedPluginScreen} onExit={handleBackToPlugins}>
+      <PluginRenderer pluginId={currentPlugin.id} screen={selectedPluginScreen} {active} onExit={handleBackToPlugins}>
         {#snippet header(actions, back, busy)}
           <div class="h-[89px] px-6 border-b border-white/10 bg-gray-900 flex items-center justify-between shrink-0 gap-4">
             <div class="flex items-center gap-3 min-w-0">
@@ -383,7 +408,7 @@
                 availableRelease={availableReleases[plugin.id]}
                 onOpen={() => handleOpenPlugin(plugin)}
                 onEnable={() => pluginsStore.enable(plugin.id)}
-                onDisable={() => pluginsStore.disable(plugin.id)}
+                onDisable={() => void handleDisable(plugin)}
                 onUpdate={() => void handleUpdate(plugin)}
                 onInfo={() => openInfoModal(plugin)}
                 onSettings={() => openSettings(plugin)}
@@ -471,7 +496,7 @@
       onSettings={openSettings}
       onUpdate={(p) => void handleUpdate(p)}
       onEnable={(p) => pluginsStore.enable(p.id)}
-      onDisable={(p) => pluginsStore.disable(p.id)}
+      onDisable={(p) => void handleDisable(p)}
       onUninstall={openUninstallConfirm}
     />
   {/if}

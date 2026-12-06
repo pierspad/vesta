@@ -33,8 +33,6 @@
   import { loadTiers, tiersHaveUsableEntries, TIERS_UPDATED_EVENT, type Tier } from "$lib/config/translationTiers";
   import { loadTranscribeCloud } from "$lib/config/transcribeProviders";
   import * as vestaConfig from "$lib/config/vestaConfig";
-  import { DefaultLlmProviderSettings } from "$lib/workflows/defaultLlmProviderSettings.svelte";
-  import { fetchModelsFromEndpoint } from "$lib/services/modelDiscovery";
   import { SmartMatchingRulesDraft } from "$lib/workflows/smartMatchingRulesDraft.svelte";
   import { validateAndApplyApiKey } from "./settings/apiKeyValidation";
   import DefaultLanguagesCard from "./settings/DefaultLanguagesCard.svelte";
@@ -52,9 +50,6 @@
     active?: boolean;
   } = $props();
 
-  const DEFAULT_LLM_PROVIDER_KEY = "vesta-default-llm-provider";
-  const DEFAULT_LLM_MODEL_KEY = "vesta-default-llm-model";
-  const DEFAULT_LLM_CUSTOM_PROVIDER_KEY = "vesta-default-llm-custom-provider";
   const LOCAL_SERVER_URL_KEY = "vesta-local-server-url";
   const DEFAULT_LOCAL_URL = "http://localhost:11434/v1";
   const DEFAULT_TARGET_LANGUAGE_KEY = "vesta-default-target-language";
@@ -66,23 +61,6 @@
   function loadStoredValue(key: string, fallback = ""): string {
     try { return vestaConfig.getItem(key) || fallback; } catch { return fallback; }
   }
-
-  const defaultLlmSettings = new DefaultLlmProviderSettings(
-    {
-      provider: loadStoredValue(DEFAULT_LLM_PROVIDER_KEY, "local"),
-      model: loadStoredValue(DEFAULT_LLM_MODEL_KEY, ""),
-      customProviderId: loadStoredValue(DEFAULT_LLM_CUSTOM_PROVIDER_KEY, ""),
-      localServerUrl: loadStoredValue(LOCAL_SERVER_URL_KEY, DEFAULT_LOCAL_URL),
-    },
-    (settings) => {
-      vestaConfig.setItem(DEFAULT_LLM_PROVIDER_KEY, settings.provider);
-      vestaConfig.setItem(DEFAULT_LLM_MODEL_KEY, settings.model);
-      vestaConfig.setItem(DEFAULT_LLM_CUSTOM_PROVIDER_KEY, settings.customProviderId);
-      vestaConfig.setItem(LOCAL_SERVER_URL_KEY, settings.localServerUrl);
-      window.dispatchEvent(new CustomEvent("vesta-llm-default-updated"));
-    },
-    fetchModelsFromEndpoint,
-  );
 
   let t = $derived($locale);
   let apiKeys = $state<ApiKeyConfig[]>([]);
@@ -121,20 +99,6 @@
     t("settings.endpointStatus.checking"),
   ]);
 
-  let savedCustomProviders = $derived(
-    apiKeys.filter((k) => k.apiType === "custom" && supportsCapability(k, "llm") && k.apiUrl && k.apiUrl.trim().length > 0),
-  );
-  let selectedDefaultCustomProvider = $derived(
-    savedCustomProviders.find((key) => key.id === defaultLlmSettings.customProviderId),
-  );
-  let activeDefaultEndpointUrl = $derived.by(() => {
-    if (defaultLlmSettings.provider === "local") return defaultLlmSettings.localServerUrl;
-    if (defaultLlmSettings.provider === "custom") return selectedDefaultCustomProvider?.apiUrl || "";
-    return "";
-  });
-  let activeDefaultEndpointApiKey = $derived(
-    defaultLlmSettings.provider === "custom" ? selectedDefaultCustomProvider?.apiKey || "" : "",
-  );
   let isDefaultLlmReady = $derived(tiersHaveUsableEntries(tiers));
   let isDefaultIttReady = $derived(
     ocrModelsStore.downloadedOcrCount > 0 || buildTiersPayload(ittTiers, apiKeys, "itt") !== null,
@@ -154,78 +118,6 @@
       activeSettingsSection = requestedSection;
       lastRequestedSection = requestedSection;
     }
-  });
-
-  function hasDefaultProviderAccess(providerId: string) {
-    if (providerId === "local") return true;
-    if (providerId === "custom") return savedCustomProviders.length > 0;
-    return apiKeys.some((key) => key.apiType === providerId);
-  }
-
-  async function refreshDefaultEndpointModels() {
-    await defaultLlmSettings.refreshEndpointModels({
-      endpointUrl: activeDefaultEndpointUrl.trim(),
-      apiKey: activeDefaultEndpointApiKey,
-      messages: {
-        idle: t("settings.endpointStatus.idle"),
-        checking: t("settings.endpointStatus.checking"),
-        offline: t("settings.endpointStatus.offline"),
-        available: (count) => t("settings.modelsAvailable", { count }),
-      },
-    });
-  }
-
-  async function refreshLocalProviderStatus() {
-    await defaultLlmSettings.refreshLocalProviderStatus(defaultLlmSettings.localServerUrl);
-  }
-
-  $effect(() => {
-    if (!hasDefaultProviderAccess(defaultLlmSettings.provider)) defaultLlmSettings.reconcileAccess(false);
-  });
-  $effect(() => {
-    defaultLlmSettings.reconcileAccess(true, savedCustomProviders[0]?.id);
-  });
-
-  $effect(() => {
-    if (!active) return;
-    const provider = defaultLlmSettings.provider;
-    const endpointUrl = activeDefaultEndpointUrl;
-    const endpointApiKey = activeDefaultEndpointApiKey;
-    if (provider !== "local" && provider !== "custom") {
-      defaultLlmSettings.invalidateEndpointCheck();
-      defaultLlmSettings.endpointStatus = "idle";
-      defaultLlmSettings.endpointMessage = t("settings.endpointStatus.idle");
-      defaultLlmSettings.discoveredModels = [];
-      defaultLlmSettings.checkingEndpoint = false;
-      return;
-    }
-    if (provider === "local" && defaultLlmSettings.localProviderStatus !== "idle" && defaultLlmSettings.localProviderStatus !== "checking") {
-      defaultLlmSettings.endpointStatus = defaultLlmSettings.localProviderStatus;
-      defaultLlmSettings.endpointMessage = defaultLlmSettings.localProviderStatus === "online" ? t("settings.endpointStatus.online") : t("settings.endpointStatus.offline");
-    }
-    const timeout = setTimeout(() => { void refreshDefaultEndpointModels(); }, 300);
-    const interval = setInterval(() => { void refreshDefaultEndpointModels(); }, 15000);
-    return () => {
-      void endpointUrl;
-      void endpointApiKey;
-      clearTimeout(timeout);
-      clearInterval(interval);
-      defaultLlmSettings.invalidateEndpointCheck();
-      defaultLlmSettings.checkingEndpoint = false;
-    };
-  });
-
-  $effect(() => {
-    if (!active) return;
-    const endpointUrl = defaultLlmSettings.localServerUrl;
-    const timeout = setTimeout(() => { void refreshLocalProviderStatus(); }, 300);
-    const interval = setInterval(() => { void refreshLocalProviderStatus(); }, 15000);
-    return () => {
-      void endpointUrl;
-      clearTimeout(timeout);
-      clearInterval(interval);
-      defaultLlmSettings.invalidateLocalCheck();
-    };
   });
 
   function saveDefaultLanguage(key: string, value: string) {
@@ -282,9 +174,9 @@
   }
 
   function resetLlmSettings() {
-    defaultLlmSettings.resetLocal(DEFAULT_LOCAL_URL);
+    vestaConfig.setItem(LOCAL_SERVER_URL_KEY, DEFAULT_LOCAL_URL);
+    window.dispatchEvent(new CustomEvent("vesta-llm-default-updated"));
     resetRefinementPrompt();
-    defaultLlmSettings.persist();
     snackbar.show(t("settings.llm.resetSuccess"), "info");
   }
 
@@ -450,17 +342,14 @@
     apiKeys = outcome.nextKeys;
     saveApiKeys();
     if (outcome.isEdit) {
-      if (apiKeyEditorStore.newKeyType === "custom" && defaultLlmSettings.customProviderId === apiKeyEditorStore.editKeyId) {
-        void refreshDefaultEndpointModels();
-      }
       showSnackbar(t("settings.keyUpdated"));
     } else {
       showSnackbar(t("settings.keyAdded"));
     }
 
     if (apiKeyEditorStore.editKeyId === "local" && apiKeyEditorStore.newKeyType === "local" && outcome.resolvedUrl) {
-      defaultLlmSettings.localServerUrl = outcome.resolvedUrl;
-      defaultLlmSettings.persist();
+      vestaConfig.setItem(LOCAL_SERVER_URL_KEY, outcome.resolvedUrl);
+      window.dispatchEvent(new CustomEvent("vesta-llm-default-updated"));
     }
     apiKeyEditorStore.reset();
   }

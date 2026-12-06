@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
+  import { untrack } from "svelte";
+  import { locale } from "$lib/i18n";
   import { focusTrap } from "$lib/actions/focusTrap";
+
+  let t = $derived($locale);
 
   interface Props {
     isOpen: boolean;
@@ -32,26 +35,41 @@
 
   let isEditing = $state(false);
   let editValue = $state("");
+  let saving = $state(false);
+  let wasOpen = false;
 
-  // Keep editValue and isEditing state consistent when modal opens/changes
+  // Reset editValue and isEditing state only when modal transitions open
   $effect(() => {
-    if (isOpen) {
-      editValue = value;
+    if (isOpen && !wasOpen) {
+      editValue = untrack(() => value);
       isEditing = false;
+      saving = false;
     }
+    wasOpen = isOpen;
   });
 
+  function handleClose() {
+    if (!saving) onclose();
+  }
+
   async function handlePrimaryClick() {
+    if (saving) return;
     if (isEditing && onsave) {
-      const result = await onsave(editValue);
-      if (result === false) {
-        return; // Validation failed, keep editing
+      saving = true;
+      try {
+        const result = await onsave(editValue);
+        if (result === false) {
+          return; // Validation failed, keep editing
+        }
+      } finally {
+        saving = false;
       }
     }
     onclose();
   }
 
   function handleSecondaryClick() {
+    if (saving) return;
     if (editable) {
       if (isEditing) {
         // Cancel editing
@@ -71,15 +89,15 @@
 {#if isOpen}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
-    use:focusTrap={{ enabled: true, onEscape: onclose }}
+    use:focusTrap={{ enabled: true, onEscape: handleClose }}
     class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-6"
     role="dialog"
     aria-modal="true"
     aria-label={title}
     tabindex="-1"
-    onclick={onclose}
+    onclick={handleClose}
     onkeydown={(e) => {
-      if (e.key === "Escape") onclose();
+      if (e.key === "Escape") handleClose();
     }}
   >
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -92,9 +110,10 @@
         <h3 class="text-sm font-semibold text-gray-300">{title}</h3>
         <button
           type="button"
-          onclick={onclose}
+          onclick={handleClose}
+          disabled={saving}
           aria-label={t("common.close")}
-          class="text-gray-400 hover:text-white text-lg leading-none">✕</button
+          class="text-gray-400 hover:text-white text-lg leading-none disabled:opacity-50">✕</button
         >
       </div>
 
@@ -109,7 +128,7 @@
             placeholder={placeholder || ""}
             class="input-modern path-value w-full text-sm font-mono"
             onkeydown={(e) => {
-              if (e.key === "Enter") handlePrimaryClick();
+              if (e.key === "Enter" && !saving) handlePrimaryClick();
             }}
           />
         </div>
@@ -128,7 +147,8 @@
               <button
                 type="button"
                 onclick={handleSecondaryClick}
-                class="btn-secondary py-1.5 px-4 text-xs"
+                disabled={saving}
+                class="btn-secondary py-1.5 px-4 text-xs disabled:opacity-50"
               >
                 {t("common.cancel")}
               </button>
@@ -158,7 +178,8 @@
             <button
               type="button"
               onclick={handlePrimaryClick}
-              class="btn-primary py-1.5 px-4 text-xs"
+              disabled={saving}
+              class="btn-primary py-1.5 px-4 text-xs disabled:opacity-50"
             >
               {t("settings.modal.save")}
             </button>

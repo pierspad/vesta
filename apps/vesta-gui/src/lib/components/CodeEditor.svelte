@@ -1,7 +1,7 @@
 <script lang="ts">
   import { contextMenu as fitContextMenu } from "$lib/utils/contextMenu";
   import { writeClipboard, readClipboard } from "$lib/utils/clipboard";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { locale } from "$lib/i18n";
   import { snackbar } from "$lib/stores/snackbarStore.svelte";
 
@@ -23,15 +23,18 @@
 
   let history = $state<string[]>([value || ""]);
   let historyIndex = $state(0);
-  let isUndoRedo = false;
   let textareaElement = $state<HTMLTextAreaElement | null>(null);
   let contextMenu = $state<{ x: number; y: number } | null>(null);
 
-  function pushHistory(newValue: string) {
-    if (isUndoRedo) {
-      isUndoRedo = false;
-      return;
+  $effect(() => {
+    const normalized = value || "";
+    if (normalized !== untrack(() => history[historyIndex])) {
+      history = [normalized];
+      historyIndex = 0;
     }
+  });
+
+  function pushHistory(newValue: string) {
     if (history[historyIndex] === newValue) return;
 
     // truncate future history if we are in the middle and making a new edit
@@ -44,20 +47,18 @@
   function undo() {
     if (readonly) return;
     if (historyIndex > 0) {
-      isUndoRedo = true;
       historyIndex--;
       value = history[historyIndex];
-      onchange();
+      onchange?.();
     }
   }
 
   function redo() {
     if (readonly) return;
     if (historyIndex < history.length - 1) {
-      isUndoRedo = true;
       historyIndex++;
       value = history[historyIndex];
-      onchange();
+      onchange?.();
     }
   }
 
@@ -181,14 +182,15 @@
 
     // Check for Ctrl+Z and Ctrl+Y / Ctrl+Shift+Z
     if (e.ctrlKey || e.metaKey) {
-      if (e.key === 'z') {
+      const key = e.key.toLowerCase();
+      if (key === 'z') {
         e.preventDefault();
         if (e.shiftKey) {
           redo();
         } else {
           undo();
         }
-      } else if (e.key === 'y') {
+      } else if (key === 'y') {
         e.preventDefault();
         redo();
       }
@@ -206,11 +208,14 @@
       const after = v.substring(end);
 
       value = before + "  " + after;
+      pushHistory(value);
+      onchange?.();
 
       // Update cursor position after Svelte updates DOM
       setTimeout(() => {
-        target.selectionStart = target.selectionEnd = start + 2;
-        pushHistory(value);
+        if (target.isConnected) {
+          target.selectionStart = target.selectionEnd = start + 2;
+        }
       }, 0);
     }
   }

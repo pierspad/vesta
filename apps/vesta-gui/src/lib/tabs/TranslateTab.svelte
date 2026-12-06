@@ -9,8 +9,7 @@
   import { guardedOpen, guardedSave } from "$lib/utils/dialogGuard";
   import { setupWebviewDragDrop } from "$lib/utils/dragDrop";
   import { createLogPanelBuffer } from "$lib/utils/logPanelBuffer.svelte";
-  import { ManagedModelDiscovery } from "$lib/workflows/managedModelDiscovery.svelte";
-  import { onMount, untrack } from "svelte";
+  import { onMount } from "svelte";
   import { locale } from "$lib/i18n";
   import { getFileName } from "$lib/utils/models";
   import { errorMessage } from "$lib/utils/errorMessage";
@@ -113,10 +112,10 @@
     contextDraft = "";
     contextError = "";
     contextDraftPath = "";
+    contextLoading = false;
     contextRequest += 1;
   });
 
-  const modelDiscovery = new ManagedModelDiscovery(vestaConfig);
   let fileInfo = $state<SrtFileInfo | null>(null);
   const translationOperation = new AsyncOperation();
   const fileRequests = new LatestRequest();
@@ -253,12 +252,6 @@
   });
 
   $effect(() => {
-    const family = providerConfirmed ? selectedProviderFamily : "";
-    const key = apiKeys.find((k) => k.apiType === family && k.apiKey?.trim())?.apiKey.trim() || "";
-    untrack(() => { void modelDiscovery.load(family, key); });
-  });
-
-  $effect(() => {
     if (!active) stopPreviewRefresh();
     else if (isTranslating) startPreviewRefresh();
   });
@@ -310,7 +303,6 @@
     return () => {
       activeListener = false;
       disposed = true;
-      modelDiscovery.dispose();
       requirements.clear();
       translationOperation.dispose();
       fileRequests.invalidate();
@@ -520,7 +512,7 @@
 
   function resultMessage(r: TranslateResult): string {
     const raw = (r.message || "").toLowerCase();
-    if (raw.includes("annullat") || raw.includes("cancel")) return t("translate.cancelled");
+    if (raw.includes("cancel")) return t("translate.cancelled");
     if (r.success) return t("translate.resultDone", { count: String(r.translated_count) });
     if (r.translated_count === 0) return t("translate.resultNone");
     return r.message;

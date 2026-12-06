@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import fireplaceIcon from "../../assets/fireplace.svg";
   import authorAvatar from "../../assets/avatar.png";
-  import packageJson from "../../../package.json";
+  import { version } from "../../../package.json";
   import { locale } from "$lib/i18n";
   import { aiStore } from "$lib/stores/aiStore.svelte";
   import { guidanceStore } from "$lib/stores/guidanceStore.svelte";
@@ -137,7 +137,7 @@
       })
       .catch(() => {
         appVersion = "vesta";
-        appVersionNum = `v${packageJson.version}`;
+        appVersionNum = `v${version}`;
         appLicense = "GPL-3.0";
       });
 
@@ -166,6 +166,8 @@
           onTabChange(lastActiveMainTab);
         }}
         class="flex items-center gap-4 group cursor-pointer focus:outline-none {collapsed ? 'w-8 h-8 justify-center' : 'w-full text-left'}"
+        title={collapsed ? t("nav.settings") : undefined}
+        aria-label={collapsed ? t("nav.settings") : undefined}
       >
         <div class="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0 group-hover:bg-white/10 transition-all duration-100 ease-out border border-white/10">
           <svg class="w-4.5 h-4.5 text-gray-400 group-hover:text-white transition-all duration-100 ease-out" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -182,6 +184,7 @@
           onclick={() => onTabChange("settings")} onmouseenter={() => onTabPreload?.("settings")} onfocus={() => onTabPreload?.("settings")}
           class="brand-settings-toggle-btn text-gray-400 hover:text-white transition-all duration-100 ease-out focus:outline-none flex items-center justify-center w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 relative shrink-0 cursor-pointer {guidanceStore.isSettingsButtonPulsing ? 'requirement-pulse' : ''}"
           title={t("nav.settings")}
+          aria-label={t("nav.settings")}
         >
           <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
@@ -220,7 +223,9 @@
           ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-lg shadow-sky-500/22 border-sky-500/30 bg-clip-padding'
           : 'text-gray-400 hover:bg-sky-500/10 hover:text-sky-400 hover:border-sky-500/20'}"
         onclick={() => settingsSection = "overview"}
+        aria-current={settingsSection === "overview" ? "page" : undefined}
         title={collapsed ? t("settings.section.overview") : undefined}
+        aria-label={collapsed ? t("settings.section.overview") : undefined}
       >
         <div class="w-9 h-9 rounded-xl {settingsSection === 'overview' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -240,7 +245,9 @@
             ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-500/22 border-indigo-500/30 bg-clip-padding'
             : 'text-gray-400 hover:bg-indigo-500/10 hover:text-indigo-400 hover:border-indigo-500/20'} {guidanceStore.isSectionPulsing('llm') ? 'requirement-pulse' : ''}"
           onclick={() => settingsSection = "llm"}
+          aria-current={settingsSection === "llm" ? "page" : undefined}
           title={collapsed ? t("settings.section.llm") : undefined}
+          aria-label={collapsed ? t("settings.section.llm") : undefined}
         >
           <div class="w-9 h-9 rounded-xl {settingsSection === 'llm' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -262,7 +269,9 @@
             ? 'bg-gradient-to-r from-cyan-600 to-cyan-700 text-white shadow-lg shadow-cyan-500/22 border-cyan-500/30 bg-clip-padding'
             : 'text-gray-400 hover:bg-cyan-500/10 hover:text-cyan-400 hover:border-cyan-500/20'} {guidanceStore.isSectionPulsing('whisper') ? 'requirement-pulse' : ''}"
           onclick={() => settingsSection = "whisper"}
+          aria-current={settingsSection === "whisper" ? "page" : undefined}
           title={collapsed ? t("settings.section.whisper") : undefined}
+          aria-label={collapsed ? t("settings.section.whisper") : undefined}
         >
           <div class="w-9 h-9 rounded-xl {settingsSection === 'whisper' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -284,7 +293,9 @@
             ? 'bg-gradient-to-r from-violet-600 to-violet-700 text-white shadow-lg shadow-violet-500/22 border-violet-500/30 bg-clip-padding'
             : 'text-gray-400 hover:bg-violet-500/10 hover:text-violet-400 hover:border-violet-500/20'} {guidanceStore.isSectionPulsing('itt') ? 'requirement-pulse' : ''}"
           onclick={() => settingsSection = "itt"}
+          aria-current={settingsSection === "itt" ? "page" : undefined}
           title={collapsed ? t("settings.section.itt") : undefined}
+          aria-label={collapsed ? t("settings.section.itt") : undefined}
         >
           <div class="w-9 h-9 rounded-xl {settingsSection === 'itt' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -308,7 +319,9 @@
             ? 'bg-gradient-to-r from-emerald-600 to-emerald-700 text-white shadow-lg shadow-emerald-500/22 border-emerald-500/30 bg-clip-padding'
             : 'text-gray-400 hover:bg-emerald-500/10 hover:text-emerald-400 hover:border-emerald-500/20'}"
           onclick={() => settingsSection = "language"}
+          aria-current={settingsSection === "language" ? "page" : undefined}
           title={collapsed ? t("settings.section.language") : undefined}
+          aria-label={collapsed ? t("settings.section.language") : undefined}
         >
           <div class="w-9 h-9 rounded-xl {settingsSection === 'language' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -327,7 +340,9 @@
             ? 'bg-gradient-to-r from-amber-600 to-amber-700 text-white shadow-lg shadow-amber-500/22 border-amber-500/30 bg-clip-padding'
             : 'text-gray-400 hover:bg-amber-500/10 hover:text-amber-400 hover:border-amber-500/20'}"
           onclick={() => settingsSection = "anki"}
+          aria-current={settingsSection === "anki" ? "page" : undefined}
           title={collapsed ? t("settings.section.anki") : undefined}
+          aria-label={collapsed ? t("settings.section.anki") : undefined}
         >
           <div class="w-9 h-9 rounded-xl {settingsSection === 'anki' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -347,7 +362,9 @@
           ? 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-lg shadow-cyan-500/22 border-cyan-500/30 bg-clip-padding'
           : 'text-gray-400 hover:bg-cyan-500/10 hover:text-cyan-400 hover:border-cyan-500/20'}"
         onclick={() => settingsSection = "diagnostics"}
+        aria-current={settingsSection === "diagnostics" ? "page" : undefined}
         title={collapsed ? t("settings.section.diagnostics") : undefined}
+        aria-label={collapsed ? t("settings.section.diagnostics") : undefined}
       >
         <div class="w-9 h-9 rounded-xl {settingsSection === 'diagnostics' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -366,7 +383,9 @@
           ? 'bg-gradient-to-r from-purple-600 to-purple-700 text-white shadow-lg shadow-purple-500/22 border-purple-500/30 bg-clip-padding'
           : 'text-gray-400 hover:bg-purple-500/10 hover:text-purple-400 hover:border-purple-500/20'}"
         onclick={() => settingsSection = "shortcuts"}
+        aria-current={settingsSection === "shortcuts" ? "page" : undefined}
         title={collapsed ? t("settings.section.shortcuts") : undefined}
+        aria-label={collapsed ? t("settings.section.shortcuts") : undefined}
       >
         <div class="w-9 h-9 rounded-xl {settingsSection === 'shortcuts' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -387,7 +406,9 @@
           ? 'bg-gradient-to-r from-amber-600 to-orange-700 text-white shadow-lg shadow-amber-500/22 shadow-orange-600/20 border-amber-500/30 bg-clip-padding'
           : 'text-gray-400 hover:bg-amber-500/10 hover:text-amber-400 hover:border-amber-500/20'}"
         onclick={() => onTabChange("flashcards")} onmouseenter={() => onTabPreload?.("flashcards")} onfocus={() => onTabPreload?.("flashcards")}
+        aria-current={activeTab === "flashcards" ? "page" : undefined}
         title={collapsed ? t("nav.flashcards") : undefined}
+        aria-label={collapsed ? t("nav.flashcards") : undefined}
       >
         <div class="w-9 h-9 rounded-xl {activeTab === 'flashcards' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
           <svg
@@ -419,7 +440,9 @@
             ? 'bg-gradient-to-r from-teal-700 to-emerald-700 text-white shadow-lg shadow-teal-500/20 shadow-emerald-600/20 border-teal-500/30 bg-clip-padding'
             : 'text-gray-400 hover:bg-teal-500/10 hover:text-teal-400 hover:border-teal-500/20'}"
           onclick={() => onTabChange("transcribe")} onmouseenter={() => onTabPreload?.("transcribe")} onfocus={() => onTabPreload?.("transcribe")}
+          aria-current={activeTab === "transcribe" ? "page" : undefined}
           title={collapsed ? t("nav.transcribe") : undefined}
+          aria-label={collapsed ? t("nav.transcribe") : undefined}
         >
           <div class="w-9 h-9 rounded-xl {activeTab === 'transcribe' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
             <svg
@@ -452,7 +475,9 @@
             ? 'bg-gradient-to-r from-fuchsia-700 to-rose-700 text-white shadow-lg shadow-fuchsia-500/20 shadow-rose-600/20 border-fuchsia-500/30 bg-clip-padding'
             : 'text-gray-400 hover:bg-fuchsia-500/10 hover:text-fuchsia-400 hover:border-fuchsia-500/20'}"
           onclick={() => onTabChange("translate")} onmouseenter={() => onTabPreload?.("translate")} onfocus={() => onTabPreload?.("translate")}
+          aria-current={activeTab === "translate" ? "page" : undefined}
           title={collapsed ? t("nav.translate") : undefined}
+          aria-label={collapsed ? t("nav.translate") : undefined}
         >
           <div class="w-9 h-9 rounded-xl {activeTab === 'translate' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
             <svg
@@ -484,7 +509,9 @@
           ? 'bg-gradient-to-r from-sky-700 to-cyan-700 text-white shadow-lg shadow-cyan-500/20 shadow-sky-600/20 border-sky-500/30 bg-clip-padding'
           : 'text-gray-400 hover:bg-sky-500/10 hover:text-sky-400 hover:border-sky-500/20'}"
         onclick={() => onTabChange("sync")} onmouseenter={() => onTabPreload?.("sync")} onfocus={() => onTabPreload?.("sync")}
+        aria-current={activeTab === "sync" ? "page" : undefined}
         title={collapsed ? t("nav.sync") : undefined}
+        aria-label={collapsed ? t("nav.sync") : undefined}
       >
         <div class="w-9 h-9 rounded-xl {activeTab === 'sync' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
           <svg
@@ -515,7 +542,9 @@
           ? 'bg-gradient-to-r from-violet-700 to-indigo-700 text-white shadow-lg shadow-violet-500/20 shadow-indigo-600/20 border-violet-500/30 bg-clip-padding'
           : 'text-gray-400 hover:bg-violet-500/10 hover:text-violet-400 hover:border-violet-500/20'}"
         onclick={() => onTabChange("align")} onmouseenter={() => onTabPreload?.("align")} onfocus={() => onTabPreload?.("align")}
+        aria-current={activeTab === "align" ? "page" : undefined}
         title={collapsed ? t("nav.revision") : undefined}
+        aria-label={collapsed ? t("nav.revision") : undefined}
       >
         <div class="w-9 h-9 rounded-xl {activeTab === 'align' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -536,7 +565,9 @@
           ? 'bg-gradient-to-r from-rose-600 to-pink-700 text-white shadow-lg shadow-rose-500/22 shadow-pink-600/20 border-rose-500/30 bg-clip-padding'
           : 'text-gray-400 hover:bg-rose-500/10 hover:text-rose-400 hover:border-rose-500/20'}"
         onclick={() => onTabChange("refine")} onmouseenter={() => onTabPreload?.("refine")} onfocus={() => onTabPreload?.("refine")}
+        aria-current={activeTab === "refine" ? "page" : undefined}
         title={collapsed ? t("nav.refine") : undefined}
+        aria-label={collapsed ? t("nav.refine") : undefined}
       >
         <div class="w-9 h-9 rounded-xl {activeTab === 'refine' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -556,7 +587,9 @@
           ? 'bg-gradient-to-r from-teal-700 to-emerald-800 text-white shadow-lg shadow-teal-500/20 border-teal-500/30 bg-clip-padding'
           : 'text-gray-400 hover:bg-teal-500/10 hover:text-teal-300 hover:border-teal-500/20'}"
         onclick={() => onTabChange("extract")} onmouseenter={() => onTabPreload?.("extract")} onfocus={() => onTabPreload?.("extract")}
+        aria-current={activeTab === "extract" ? "page" : undefined}
         title={collapsed ? t("nav.extract") : undefined}
+        aria-label={collapsed ? t("nav.extract") : undefined}
       >
         <div class="w-9 h-9 rounded-xl {activeTab === 'extract' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center shrink-0 border border-white/5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
@@ -576,7 +609,9 @@
           ? 'bg-gradient-to-r from-indigo-700 to-purple-800 text-white shadow-lg shadow-indigo-500/20 border-indigo-400/50 bg-clip-padding'
           : 'text-gray-400 hover:bg-indigo-500/10 hover:text-indigo-300 hover:border-indigo-500/20'}"
         onclick={() => onTabChange("plugins")} onmouseenter={() => onTabPreload?.("plugins")} onfocus={() => onTabPreload?.("plugins")}
+        aria-current={(activeTab === "plugins" || activeTab.startsWith("plugin:")) ? "page" : undefined}
         title={collapsed ? t("nav.plugins") : undefined}
+        aria-label={collapsed ? t("nav.plugins") : undefined}
       >
         <div class="w-9 h-9 rounded-xl {(activeTab === 'plugins' || activeTab.startsWith('plugin:')) ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center shrink-0 border border-white/5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"/></svg>
@@ -596,7 +631,9 @@
             ? 'bg-gradient-to-r from-amber-600 to-orange-700 text-white shadow-lg shadow-amber-500/22 shadow-orange-600/20 border-amber-500/30 bg-clip-padding'
             : 'text-gray-400 hover:bg-amber-500/10 hover:text-amber-400 hover:border-amber-500/20'}"
           onclick={() => onTabChange("experimental")} onmouseenter={() => onTabPreload?.("experimental")} onfocus={() => onTabPreload?.("experimental")}
+          aria-current={activeTab === "experimental" ? "page" : undefined}
           title={collapsed ? t("nav.experimental") : undefined}
+          aria-label={collapsed ? t("nav.experimental") : undefined}
         >
           <div class="w-9 h-9 rounded-xl {activeTab === 'experimental' ? 'bg-white/20' : 'bg-white/5'} flex items-center justify-center flex-shrink-0 relative transition-all duration-100 ease-out border border-white/5">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -640,7 +677,7 @@
   <div class="h-[92px] px-4 border-t border-white/10 bg-gray-900 flex items-center shrink-0">
     <div class="w-full {collapsed ? 'flex items-center justify-center' : ''}">
       {#if collapsed}
-        <a href={repoUrl} target="_blank" class="flex-shrink-0 transition-all hover:scale-110 active:scale-95 duration-150 flex items-center justify-center w-8 h-8 rounded-lg hover:bg-white/5 text-gray-400 hover:text-white border border-transparent hover:border-white/5" title={t("about.repository")}>
+        <a href={repoUrl} target="_blank" rel="noopener noreferrer" class="flex-shrink-0 transition-all hover:scale-110 active:scale-95 duration-150 flex items-center justify-center w-8 h-8 rounded-lg hover:bg-white/5 text-gray-400 hover:text-white border border-transparent hover:border-white/5" title={t("about.repository")} aria-label={t("about.repository")}>
           <svg class="w-6 h-6 shrink-0" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path fill-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.05A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" clip-rule="evenodd" />
           </svg>
@@ -648,14 +685,14 @@
       {:else}
         <div class="flex items-center justify-between w-full">
           <div class="flex items-center gap-2.5 min-w-0">
-            <a href={authorUrl} target="_blank" class="flex-shrink-0 transition-transform hover:scale-110 active:scale-95 duration-150 inline-block" title="Pierpaolo Spadafora">
+            <a href={authorUrl} target="_blank" rel="noopener noreferrer" class="flex-shrink-0 transition-transform hover:scale-110 active:scale-95 duration-150 inline-block" title="Pierpaolo Spadafora">
               <img src={authorIconUrl} alt="Pierpaolo Spadafora" class="w-9 h-9 rounded-full border border-white/10 shadow-sm" />
             </a>
             <div class="flex flex-col gap-1 min-w-0">
               <button type="button" onclick={openInbox} class="text-left text-[15px] font-semibold text-gray-200 hover:text-indigo-400 transition-colors truncate leading-none">
                 {appVersionNum || "…"}
               </button>
-              <a href={licenseUrl} target="_blank" class="text-xs text-gray-400 hover:text-indigo-400 transition-colors leading-none">
+              <a href={licenseUrl} target="_blank" rel="noopener noreferrer" class="text-xs text-gray-400 hover:text-indigo-400 transition-colors leading-none">
                 {appLicense || "GPL-3.0"}
               </a>
             </div>
@@ -665,7 +702,7 @@
             <button type="button" onclick={() => showSupportModal = true} class="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-gray-400 transition-colors duration-150 hover:border-pink-400/20 hover:bg-pink-500/10 hover:text-pink-300 cursor-pointer" title={t("about.sponsor")} aria-label={t("about.sponsor")}>
               <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 000-7.78z" /></svg>
             </button>
-            <a href={repoUrl} target="_blank" class="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-gray-400 transition-colors duration-150 hover:border-white/5 hover:bg-white/5 hover:text-white" title={t("about.repository")} aria-label={t("about.repository")}>
+            <a href={repoUrl} target="_blank" rel="noopener noreferrer" class="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-gray-400 transition-colors duration-150 hover:border-white/5 hover:bg-white/5 hover:text-white" title={t("about.repository")} aria-label={t("about.repository")}>
               <svg class="h-6 w-6" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.05A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" clip-rule="evenodd" /></svg>
             </a>
           </div>

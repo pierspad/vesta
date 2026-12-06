@@ -42,8 +42,8 @@ class PluginsStore {
 
     try {
       this.plugins = await pluginList();
+      await this.setupListeners();
       this.initialized = true;
-      this.setupListeners();
     } catch (e: any) {
       this.error = e?.message || String(e);
     } finally {
@@ -53,57 +53,77 @@ class PluginsStore {
 
   private async setupListeners(): Promise<void> {
     if (this.listenersSetUp || typeof window === "undefined") return;
-    this.listenersSetUp = true;
 
+    const unlistenFns: Array<() => void> = [];
     try {
-      await listen<{ pluginId: string; level: string; msg: string }>(
-        "plugin:notify",
-        (event) => {
-          const { level, msg } = event.payload;
-          const variant =
-            level === "error"
-              ? "error"
-              : level === "warn"
-                ? "warning"
-                : level === "success"
-                  ? "success"
-                  : "info";
-          snackbar.show(msg, variant);
-        }
+      unlistenFns.push(
+        await listen<{ pluginId: string; level: string; msg: string }>(
+          "plugin:notify",
+          (event) => {
+            const { level, msg } = event.payload;
+            const variant =
+              level === "error"
+                ? "error"
+                : level === "warn"
+                  ? "warning"
+                  : level === "success"
+                    ? "success"
+                    : "info";
+            snackbar.show(msg, variant);
+          }
+        )
       );
 
-      await listen<{ pluginId: string; id: string; value: number; label: string }>(
-        "plugin:progress",
-        (event) => {
-          this.updateProgress(event.payload);
-        }
+      unlistenFns.push(
+        await listen<{ pluginId: string; id: string; value: number; label: string }>(
+          "plugin:progress",
+          (event) => {
+            this.updateProgress(event.payload);
+          }
+        )
       );
 
-      await listen<{ pluginId: string; screen: string; root?: any; patch?: any }>(
-        "plugin:update",
-        (event) => {
-          window.dispatchEvent(
-            new CustomEvent("vesta-plugin-ui-update", {
-              detail: event.payload,
-            })
-          );
-        }
+      unlistenFns.push(
+        await listen<{ pluginId: string; screen: string; root?: any; patch?: any }>(
+          "plugin:update",
+          (event) => {
+            window.dispatchEvent(
+              new CustomEvent("vesta-plugin-ui-update", {
+                detail: event.payload,
+              })
+            );
+          }
+        )
       );
 
-      await listen<{ videoPath: string; subtitlePath: string; subtitleLanguage?: string }>(
-        "plugin:openInFlashcards",
-        (event) => {
-          window.dispatchEvent(
-            new CustomEvent("vesta-plugin-open-flashcards", {
-              detail: event.payload,
-            })
-          );
-        }
+      unlistenFns.push(
+        await listen<{ videoPath: string; subtitlePath: string; subtitleLanguage?: string }>(
+          "plugin:openInFlashcards",
+          (event) => {
+            window.dispatchEvent(
+              new CustomEvent("vesta-plugin-open-flashcards", {
+                detail: event.payload,
+              })
+            );
+          }
+        )
       );
-      await listen<{ videoPath: string; subtitlePath: string }>("plugin:openInSynchronize", (event) => {
-        window.dispatchEvent(new CustomEvent("vesta-plugin-open-synchronize", { detail: event.payload }));
-      });
+
+      unlistenFns.push(
+        await listen<{ videoPath: string; subtitlePath: string }>("plugin:openInSynchronize", (event) => {
+          window.dispatchEvent(new CustomEvent("vesta-plugin-open-synchronize", { detail: event.payload }));
+        })
+      );
+
+      this.listenersSetUp = true;
     } catch {
+      for (const unlisten of unlistenFns) {
+        try {
+          unlisten?.();
+        } catch {
+          // Ignore cleanup errors in non-Tauri or test environments.
+        }
+      }
       // In non-Tauri or test environments, listener registration is safely skipped.
     }
   }

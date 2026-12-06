@@ -1,3 +1,119 @@
+<script module lang="ts">
+  import type { WidgetNode, PluginPatch } from "$lib/services/pluginClient";
+
+  let tmdbRendererSeq = 0;
+
+  export function isSafeExternalUrl(url: string | undefined | null): boolean {
+    if (typeof url !== "string") return false;
+    const trimmed = url.trim();
+    if (!trimmed) return false;
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }
+
+  export function normalizePagination(
+    page: unknown,
+    totalPages: unknown
+  ): { currentPage: number; totalPages: number } {
+    const rawTotal = Number(totalPages);
+    const safeTotal = Number.isFinite(rawTotal) ? Math.max(1, Math.floor(rawTotal)) : 1;
+    const rawPage = Number(page);
+    const safePage = Number.isFinite(rawPage)
+      ? Math.min(safeTotal, Math.max(1, Math.floor(rawPage)))
+      : 1;
+    return { currentPage: safePage, totalPages: safeTotal };
+  }
+
+  function clampPatchIndex(index: number | undefined, length: number): number {
+    if (index === undefined || !Number.isFinite(index)) return length;
+    return Math.min(length, Math.max(0, Math.trunc(index)));
+  }
+
+  function containsNodeId(node: any, targetId: string): boolean {
+    if (!node) return false;
+    if (node.id === targetId) return true;
+    if (Array.isArray(node.children)) {
+      return node.children.some((child: any) => containsNodeId(child, targetId));
+    }
+    return false;
+  }
+
+  function findParentOf(node: any, targetId: string): { parent: any; index: number } | null {
+    if (!node || !Array.isArray(node.children)) return null;
+    const index = node.children.findIndex((c: any) => c?.id === targetId);
+    if (index !== -1) return { parent: node, index };
+    for (const child of node.children) {
+      const match = findParentOf(child, targetId);
+      if (match) return match;
+    }
+    return null;
+  }
+
+  function findNodeById(node: any, targetId: string): any | null {
+    if (!node) return null;
+    if (node.id === targetId) return node;
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) {
+        const match = findNodeById(child, targetId);
+        if (match) return match;
+      }
+    }
+    return null;
+  }
+
+  export function applyPatchToTree(root: WidgetNode, patch: PluginPatch): WidgetNode {
+    const current = JSON.parse(JSON.stringify(root));
+
+    if (patch.move) {
+      const source = findParentOf(current, patch.move.id);
+      const targetParent = findNodeById(current, patch.move.newParentId);
+      if (source && targetParent && Array.isArray(targetParent.children)) {
+        const candidate = source.parent.children[source.index];
+        if (!containsNodeId(candidate, patch.move.newParentId)) {
+          const [movedNode] = source.parent.children.splice(source.index, 1);
+          const insertIdx = clampPatchIndex(patch.move.newIndex, targetParent.children.length);
+          targetParent.children.splice(insertIdx, 0, movedNode);
+        }
+      }
+    }
+
+    let inserted = false;
+    function visit(node: any) {
+      if (!node) return;
+      const id = node.id;
+      if (id) {
+        if (patch.visibility && patch.visibility[id] !== undefined) {
+          node.hidden = !patch.visibility[id];
+        }
+        if (patch.setProps && patch.setProps[id]) {
+          Object.assign(node, patch.setProps[id]);
+        }
+        if (!inserted && patch.insert && patch.insert.parentId === id && Array.isArray(node.children)) {
+          inserted = true;
+          const idx = clampPatchIndex(patch.insert.index, node.children.length);
+          node.children.splice(idx, 0, JSON.parse(JSON.stringify(patch.insert.node)));
+        }
+      }
+
+      if (Array.isArray(node.children)) {
+        if (patch.remove) {
+          node.children = node.children.filter((c: any) => c.id !== patch.remove!.id);
+        }
+        for (const child of node.children) {
+          visit(child);
+        }
+      }
+    }
+
+    visit(current);
+    return current;
+  }
+</script>
+
 <script lang="ts">
   import { onMount, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
@@ -6,11 +122,8 @@
   import {
     pluginRender,
     pluginDispatchEvent,
-    pluginSaveSettings,
-    type WidgetNode,
     type ButtonWidget,
     type PluginSettingField,
-    type PluginPatch,
     type PluginFooter,
     type PathInputWidget,
   } from "$lib/services/pluginClient";
@@ -71,6 +184,18 @@
   let mediaElementErrors = $state<Record<string, boolean>>({});
   let mediaServerInfoPromise: Promise<[number, string] | null> | null = null;
   const initializedDefaultDirs = new Set<string>();
+  const tmdbGradPrefix = `tmdb-grad-${++tmdbRendererSeq}`;
+
+  function clearMediaErrorState(): void {
+    brokenImages = {};
+    failedMediaPaths = {};
+    mediaElementErrors = {};
+  }
+
+  function openSafeUrl(url: string | undefined | null): void {
+    if (!isSafeExternalUrl(url)) return;
+    void openUrl(url!.trim()).catch((e: any) => snackbar.show(e?.message || String(e), "error"));
+  }
 
   function hasFooterContent(footer?: PluginFooter | null): boolean {
     if (!footer) return false;
@@ -93,8 +218,9 @@
     if (!raw) return undefined;
     const trimmed = raw.trim();
     if (!trimmed) return undefined;
-    if (!isLocalMediaPath(trimmed)) return trimmed;
-    return resolvedMediaUrls[trimmed];
+    if (isLocalMediaPath(trimmed)) return resolvedMediaUrls[trimmed];
+    if (isSafeExternalUrl(trimmed)) return trimmed;
+    return undefined;
   }
 
   function collectMediaPlayerPaths(node: WidgetNode | null | undefined, out: string[]): void {
@@ -178,10 +304,20 @@
   $effect(() => {
     if (initialRoot && initialRoot !== lastRoot) {
       lastRoot = initialRoot;
+      clearMediaErrorState();
       uiRoot = initialRoot;
       collectDefaults(uiRoot, true);
       void resolvePathDefaultDirs(uiRoot);
       triggerPluginSnackbar({ root: initialRoot });
+    }
+  });
+
+  let lastPluginScreenKey = untrack(() => `${pluginId}:${screen}`);
+  $effect(() => {
+    const nextKey = `${pluginId}:${screen}`;
+    if (nextKey !== lastPluginScreenKey) {
+      lastPluginScreenKey = nextKey;
+      clearMediaErrorState();
     }
   });
 
@@ -217,10 +353,11 @@
     if ("id" in node && node.id) {
       const id = node.id;
       if (node.type === "pagination") {
+        const { currentPage } = normalizePagination(node.page, node.totalPages);
         if (syncPagination && node.page !== undefined) {
-          values[id] = node.page;
+          values[id] = currentPage;
         } else if (values[id] === undefined) {
-          values[id] = node.page ?? 1;
+          values[id] = currentPage;
         }
       } else if (values[id] === undefined) {
         if ("defaultValue" in node && node.defaultValue !== undefined) {
@@ -263,68 +400,6 @@
     }
   }
 
-  function applyPatchToTree(root: WidgetNode, patch: PluginPatch): WidgetNode {
-    const current = JSON.parse(JSON.stringify(root));
-
-    // Handle move: extract then re-insert
-    if (patch.move) {
-      let movedNode: any = null;
-      function extract(node: any) {
-        if (Array.isArray(node.children)) {
-          const idx = node.children.findIndex((c: any) => c.id === patch.move!.id);
-          if (idx !== -1) {
-            movedNode = node.children.splice(idx, 1)[0];
-            return;
-          }
-          for (const child of node.children) extract(child);
-        }
-      }
-      extract(current);
-      if (movedNode) {
-        function insertInto(node: any) {
-          if (node.id === patch.move!.newParentId && Array.isArray(node.children)) {
-            const idx = patch.move!.newIndex !== undefined ? patch.move!.newIndex : node.children.length;
-            node.children.splice(idx, 0, movedNode);
-            return;
-          }
-          if (Array.isArray(node.children)) {
-            for (const child of node.children) insertInto(child);
-          }
-        }
-        insertInto(current);
-      }
-    }
-
-    function visit(node: any) {
-      if (!node) return;
-      const id = node.id;
-      if (id) {
-        if (patch.visibility && patch.visibility[id] !== undefined) {
-          node.hidden = !patch.visibility[id];
-        }
-        if (patch.setProps && patch.setProps[id]) {
-          Object.assign(node, patch.setProps[id]);
-        }
-        if (patch.insert && patch.insert.parentId === id && Array.isArray(node.children)) {
-          const idx = patch.insert.index !== undefined ? patch.insert.index : node.children.length;
-          node.children.splice(idx, 0, patch.insert.node);
-        }
-      }
-
-      if (Array.isArray(node.children)) {
-        if (patch.remove) {
-          node.children = node.children.filter((c: any) => c.id !== patch.remove!.id);
-        }
-        for (const child of node.children) {
-          visit(child);
-        }
-      }
-    }
-
-    visit(current);
-    return current;
-  }
-
   export function applyPatch(patch: PluginPatch): void {
     if (patch.values) {
       for (const [k, v] of Object.entries(patch.values)) {
@@ -354,6 +429,7 @@
       const res = await pluginRender(pluginId, targetScreen, {}, get(currentLanguage), uiMode.expertMode);
       triggerPluginSnackbar(res);
       if (!res?.root) return false;
+      clearMediaErrorState();
       currentScreen = targetScreen;
       uiRoot = res.root;
       uiFooter = hasFooterContent(res.footer) ? res.footer! : null;
@@ -496,6 +572,7 @@
       if (res) {
         triggerPluginSnackbar(res);
         if (res.root) {
+          clearMediaErrorState();
           if (typeof res.screen === "string" && res.screen.trim() && res.screen !== currentScreen) {
             previousScreens = [...previousScreens, currentScreen];
             currentScreen = res.screen;
@@ -530,12 +607,7 @@
         subset[f.id] = values[f.id];
       }
     }
-    try {
-      await pluginSaveSettings(pluginId, subset);
-      snackbar.show(t("plugins.settingsSaved"), "success");
-    } catch (e: any) {
-      snackbar.show(e?.message || String(e), "error");
-    }
+    await pluginsStore.saveSettings(pluginId, subset);
   }
 
   async function copyPath(path: string): Promise<void> {
@@ -565,6 +637,7 @@
         (!detail.screen || detail.screen === currentScreen)
       ) {
         if (detail.root) {
+          clearMediaErrorState();
           uiRoot = detail.root;
           uiFooter = hasFooterContent(detail.footer) ? detail.footer : null;
           syncTreeState(uiRoot, uiFooter, true);
@@ -667,6 +740,10 @@
       rawText = rawText.replace(`[${extractedLink.label}]`, "").trim();
     }
 
+    if (extractedLink && !isSafeExternalUrl(extractedLink.url)) {
+      extractedLink = undefined;
+    }
+
     return { text: rawText, link: extractedLink };
   }
 
@@ -709,7 +786,7 @@
   }
 </script>
 
-{#snippet renderIcon(name: string, cls = "w-4 h-4")}
+{#snippet renderIcon(name: string, cls = "w-4 h-4", gradSuffix?: string)}
   {#if name === "clear"}
     <svg class={cls} aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-width="2" d="m6 6 12 12M18 6 6 18"/></svg>
   {:else if name === "trash"}
@@ -747,16 +824,17 @@
   {:else if name === "globe"}
     <svg class={cls} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/></svg>
   {:else if name === "tmdb"}
+    {@const gradId = gradSuffix ? `${tmdbGradPrefix}-${gradSuffix}` : tmdbGradPrefix}
     <svg class="h-4 w-auto shrink-0" viewBox="0 0 190 138" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <linearGradient id="tmdb-grad" y1="0" x1="0" y2="138" x2="190" gradientUnits="userSpaceOnUse">
+        <linearGradient id={gradId} y1="0" x1="0" y2="138" x2="190" gradientUnits="userSpaceOnUse">
           <stop stop-color="#90cea1" offset="0"/>
           <stop stop-color="#3cbec9" offset="0.56"/>
           <stop stop-color="#00b3e5" offset="1"/>
         </linearGradient>
       </defs>
       <rect width="190" height="138" rx="24" fill="#0d253f"/>
-      <path fill="url(#tmdb-grad)" d="M26 30h34v10H48v32H38V40H26V30zm40 0h12l10 22 10-22h12v42h-10V47l-8 18h-8l-8-18v25H66V30zm54 0h18c12 0 20 8 20 21s-8 21-20 21h-18V30zm10 10v22h8c6 0 10-4 10-11s-4-11-10-11h-8zm34-10h20a10 10 0 010 20h-20V30zm0 82h-22a10 10 0 010-20h22a10 10 0 010 20zm-58 0H26V76h18c11 0 18 7 18 18s-7 18-18 18zm-8-26v16h8c5 0 8-3 8-8s-3-8-8-8h-8zm36-10h20c7 0 12 4 12 10 0 4-2 7-6 8 5 1 8 4 8 9 0 6-5 9-13 9H74V76zm10 8v6h9c2 0 4-1 4-3s-2-3-4-3h-9zm0 14v6h10c3 0 4-1 4-3s-1-3-4-3H84z"/>
+      <path fill="url(#{gradId})" d="M26 30h34v10H48v32H38V40H26V30zm40 0h12l10 22 10-22h12v42h-10V47l-8 18h-8l-8-18v25H66V30zm54 0h18c12 0 20 8 20 21s-8 21-20 21h-18V30zm10 10v22h8c6 0 10-4 10-11s-4-11-10-11h-8zm34-10h20a10 10 0 010 20h-20V30zm0 82h-22a10 10 0 010-20h22a10 10 0 010 20zm-58 0H26V76h18c11 0 18 7 18 18s-7 18-18 18zm-8-26v16h8c5 0 8-3 8-8s-3-8-8-8h-8zm36-10h20c7 0 12 4 12 10 0 4-2 7-6 8 5 1 8 4 8 9 0 6-5 9-13 9H74V76zm10 8v6h9c2 0 4-1 4-3s-2-3-4-3h-9zm0 14v6h10c3 0 4-1 4-3s-1-3-4-3H84z"/>
     </svg>
   {:else if name === "imdb"}
     <svg class="h-4 w-auto shrink-0" viewBox="0 0 64 32" xmlns="http://www.w3.org/2000/svg">
@@ -851,10 +929,10 @@
 
     {:else if node.type === "link" || node.type === "externalLink"}
       <a
-        href={node.url}
+        href={isSafeExternalUrl(node.url) ? node.url : undefined}
         target="_blank"
         rel="noopener noreferrer"
-        onclick={(e) => { e.preventDefault(); void openUrl(node.url); }}
+        onclick={(e) => { e.preventDefault(); openSafeUrl(node.url); }}
         class="text-indigo-400 hover:text-indigo-300 hover:underline inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
       >
         {#if node.icon}
@@ -890,11 +968,11 @@
           <label for="widget-{node.id}" class="text-xs font-medium text-gray-300 flex items-center gap-1.5">
             {#if (node as any).labelIcon}
               <span class="inline-flex items-center shrink-0" title={iconTooltip}>
-                {@render renderIcon((node as any).labelIcon, "w-4 h-4 shrink-0")}
+                {@render renderIcon((node as any).labelIcon, "w-4 h-4 shrink-0", node.id)}
               </span>
             {:else if node.icon === "tmdb" || node.icon === "imdb"}
               <span class="inline-flex items-center shrink-0" title={iconTooltip}>
-                {@render renderIcon(node.icon, "w-4 h-4 shrink-0")}
+                {@render renderIcon(node.icon, "w-4 h-4 shrink-0", node.id)}
               </span>
             {/if}
             <span>{node.label}</span>
@@ -936,10 +1014,10 @@
             {/if}
             {#if info.link}
               <a
-                href={info.link.url}
+                href={isSafeExternalUrl(info.link.url) ? info.link.url : undefined}
                 target="_blank"
                 rel="noopener noreferrer"
-                onclick={(e) => { e.preventDefault(); void openUrl(info.link!.url); }}
+                onclick={(e) => { e.preventDefault(); openSafeUrl(info.link?.url); }}
                 class="text-indigo-400 hover:text-indigo-300 hover:underline inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
               >
                 {@render renderIcon("external", "w-3 h-3")}
@@ -959,11 +1037,11 @@
           <label for="widget-{node.id}" class="text-xs font-medium text-gray-300 flex items-center gap-1.5">
             {#if (node as any).labelIcon}
               <span class="inline-flex items-center shrink-0" title={iconTooltip}>
-                {@render renderIcon((node as any).labelIcon, "w-4 h-4 shrink-0")}
+                {@render renderIcon((node as any).labelIcon, "w-4 h-4 shrink-0", node.id)}
               </span>
             {:else if node.icon === "tmdb" || node.icon === "imdb"}
               <span class="inline-flex items-center shrink-0" title={iconTooltip}>
-                {@render renderIcon(node.icon, "w-4 h-4 shrink-0")}
+                {@render renderIcon(node.icon, "w-4 h-4 shrink-0", node.id)}
               </span>
             {/if}
             <span>{node.label}</span>
@@ -1020,10 +1098,10 @@
             {/if}
             {#if info.link}
               <a
-                href={info.link.url}
+                href={isSafeExternalUrl(info.link.url) ? info.link.url : undefined}
                 target="_blank"
                 rel="noopener noreferrer"
-                onclick={(e) => { e.preventDefault(); void openUrl(info.link!.url); }}
+                onclick={(e) => { e.preventDefault(); openSafeUrl(info.link?.url); }}
                 class="text-indigo-400 hover:text-indigo-300 hover:underline inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
               >
                 {@render renderIcon("external", "w-3 h-3")}
@@ -1059,10 +1137,10 @@
             {/if}
             {#if info.link}
               <a
-                href={info.link.url}
+                href={isSafeExternalUrl(info.link.url) ? info.link.url : undefined}
                 target="_blank"
                 rel="noopener noreferrer"
-                onclick={(e) => { e.preventDefault(); void openUrl(info.link!.url); }}
+                onclick={(e) => { e.preventDefault(); openSafeUrl(info.link?.url); }}
                 class="text-indigo-400 hover:text-indigo-300 hover:underline inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
               >
                 {@render renderIcon("external", "w-3 h-3")}
@@ -1102,10 +1180,10 @@
             {/if}
             {#if info.link}
               <a
-                href={info.link.url}
+                href={isSafeExternalUrl(info.link.url) ? info.link.url : undefined}
                 target="_blank"
                 rel="noopener noreferrer"
-                onclick={(e) => { e.preventDefault(); void openUrl(info.link!.url); }}
+                onclick={(e) => { e.preventDefault(); openSafeUrl(info.link?.url); }}
                 class="text-indigo-400 hover:text-indigo-300 hover:underline inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
               >
                 {@render renderIcon("external", "w-3 h-3")}
@@ -1182,10 +1260,10 @@
             {/if}
             {#if info.link}
               <a
-                href={info.link.url}
+                href={isSafeExternalUrl(info.link.url) ? info.link.url : undefined}
                 target="_blank"
                 rel="noopener noreferrer"
-                onclick={(e) => { e.preventDefault(); void openUrl(info.link!.url); }}
+                onclick={(e) => { e.preventDefault(); openSafeUrl(info.link?.url); }}
                 class="text-indigo-400 hover:text-indigo-300 hover:underline inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
               >
                 {@render renderIcon("external", "w-3 h-3")}
@@ -1231,10 +1309,10 @@
             {/if}
             {#if info.link}
               <a
-                href={info.link.url}
+                href={isSafeExternalUrl(info.link.url) ? info.link.url : undefined}
                 target="_blank"
                 rel="noopener noreferrer"
-                onclick={(e) => { e.preventDefault(); void openUrl(info.link!.url); }}
+                onclick={(e) => { e.preventDefault(); openSafeUrl(info.link?.url); }}
                 class="text-indigo-400 hover:text-indigo-300 hover:underline inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
               >
                 {@render renderIcon("external", "w-3 h-3")}
@@ -1289,7 +1367,7 @@
         {#if actionLoading === node.id}
           <svg class="animate-spin -ml-1 mr-1.5 h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
         {:else if node.icon}
-          {@render renderIcon(node.icon, "w-3.5 h-3.5 shrink-0")}
+          {@render renderIcon(node.icon, "w-3.5 h-3.5 shrink-0", node.id)}
         {/if}
         {#if node.status === "attention" || node.status === "ready"}
           <span aria-hidden="true" class="plugin-status-dot" class:attention={node.status === "attention"}></span>
@@ -1320,7 +1398,7 @@
             {/if}
             {#if item.image || node.reserveImage}
               <div class="{getListThumbSizeClass(node.imageAspect, node.layout)} rounded-lg bg-black/30 shrink-0 grid place-items-center overflow-hidden text-gray-500">
-                {#if item.image && !brokenImages[item.image]}
+                {#if item.image && isSafeExternalUrl(item.image) && !brokenImages[item.image]}
                   <img
                     src={item.image}
                     alt=""
@@ -1418,7 +1496,7 @@
     {:else if node.type === "image"}
       {@const aspectClass = getImageAspectClass(node.aspect)}
       <div class="w-full overflow-hidden rounded-xl">
-        {#if node.src && !brokenImages[node.src]}
+        {#if node.src && isSafeExternalUrl(node.src) && !brokenImages[node.src]}
           <img
             src={node.src}
             alt={node.alt ?? ""}
@@ -1442,7 +1520,7 @@
       {@const resolvedSrc = resolveMediaSrc(rawSrc)}
       {@const resolvedPoster = resolveMediaSrc(node.poster)}
       {@const errorKey = `${node.id ?? ""}:${resolvedSrc ?? rawSrc ?? ""}`}
-      {@const hasMediaError = !rawSrc || (isLocalMediaPath(rawSrc) && failedMediaPaths[rawSrc]) || !!mediaElementErrors[errorKey]}
+      {@const hasMediaError = !rawSrc || (isLocalMediaPath(rawSrc) ? !!failedMediaPaths[rawSrc] : !resolvedSrc) || !!mediaElementErrors[errorKey]}
       <div class="flex flex-col gap-2 w-full rounded-xl border border-white/10 bg-white/[0.02] p-3">
         {#if node.title || node.caption}
           <div class="flex flex-col gap-0.5">
@@ -1487,8 +1565,9 @@
       </div>
 
     {:else if node.type === "pagination"}
-      {@const totalPages = Math.max(1, Number(node.totalPages ?? 1))}
-      {@const currentPage = Math.min(totalPages, Math.max(1, Number(values[node.id] ?? node.page ?? 1)))}
+      {@const pagination = normalizePagination(values[node.id] ?? node.page, node.totalPages)}
+      {@const totalPages = pagination.totalPages}
+      {@const currentPage = pagination.currentPage}
       {@const prevDisabled = !!node.disabled || currentPage <= 1 || loading || actionLoading !== null}
       {@const nextDisabled = !!node.disabled || currentPage >= totalPages || loading || actionLoading !== null}
       <div id="widget-{node.id}" class="flex items-center justify-center gap-3 py-1" data-plugin-pagination={node.id}>
@@ -1626,10 +1705,10 @@
                     {/if}
                     {#if info.link}
                       <a
-                        href={info.link.url}
+                        href={isSafeExternalUrl(info.link.url) ? info.link.url : undefined}
                         target="_blank"
                         rel="noopener noreferrer"
-                        onclick={(e) => { e.preventDefault(); void openUrl(info.link!.url); }}
+                        onclick={(e) => { e.preventDefault(); openSafeUrl(info.link?.url); }}
                         class="text-indigo-400 hover:text-indigo-300 hover:underline inline-flex items-center gap-1 text-xs font-semibold transition-colors cursor-pointer"
                       >
                         {@render renderIcon("external", "w-3.5 h-3.5")}

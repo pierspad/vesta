@@ -25,6 +25,20 @@ describe('i18n', () => {
     expect(interpolated).toBe('5 subtitles loaded');
   });
 
+  it('interpolates parameters in a single pass without re-expanding {{var}} or $& tokens', () => {
+    const doubleBrace = t('common.downloadFailed', {
+      name: '{{error}}',
+      error: 'BOOM $& $$',
+    });
+    expect(doubleBrace).toBe('Could not download {{error}}: BOOM $& $$');
+
+    const singleBrace = t('flashcards.processingEpisode', {
+      current: '{total}',
+      total: '5 $&',
+    });
+    expect(singleBrace).toBe('Processing episode {total} of 5 $&...');
+  });
+
   it('falls back to key itself when translation is missing in all dictionaries', () => {
     const missingKey = ['non', 'existent', 'key', '12345'].join('.');
     const missing = t(missingKey);

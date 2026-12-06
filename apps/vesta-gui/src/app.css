@@ -187,19 +187,19 @@ body,
 }
 
 .btn-success {
-  background: var(--done);
+  background: var(--color-emerald-700);
   border: none;
   border-radius: 12px;
   padding: 12px 24px;
   font-weight: 600;
   transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--done) 30%, transparent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--color-emerald-600) 30%, transparent);
   color: white;
 }
 
 .btn-success:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--done) 85%, black);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--done) 50%, transparent);
+  background: var(--color-emerald-800);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-emerald-600) 50%, transparent);
 }
 
 .btn-danger {
@@ -673,12 +673,6 @@ input[type="range"].slider-minimal:disabled::-moz-range-thumb {
 kbd {
   font-family: 'JetBrains Mono', 'Fira Code', monospace;
   font-weight: 500;
-}
-
-/* Performance optimizations for scrollable lists */
-.overflow-y-auto {
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: auto;
 }
 
 /* GPU-accelerated transitions */

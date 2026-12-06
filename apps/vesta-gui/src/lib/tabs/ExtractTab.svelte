@@ -363,7 +363,7 @@
   }
   function reportOcrOrExtractError(e: unknown, isOcr: boolean) {
     if (disposed) return;
-    if (isOcr && (ocrCancelling || /cancel|annullat/i.test(errorMessage(e, "")))) {
+    if (isOcr && (ocrCancelling || /\bcancel(?:l?(?:ed|ing))?\b/i.test(errorMessage(e, "")))) {
       snackbar.show(t("extract.ocrCancelled"), "info");
     } else {
       error = errorMessage(e);
@@ -607,47 +607,63 @@
     roi = { ...roi, x: roundRoiValue(clamp01((1 - roi.width) / 2)) };
   }
 
+  function fitLockedRoiDimensions(
+    targetWidth: number,
+    targetHeight: number,
+    maxWidth: number,
+    maxHeight: number,
+    ratio: number,
+    primary: "width" | "height",
+    minSize: number,
+  ): { width: number; height: number } {
+    const minW = Math.max(minSize, minSize * ratio);
+    const minH = Math.max(minSize, minSize / ratio);
+    const capW = Math.min(maxWidth, maxHeight * ratio);
+    const capH = Math.min(maxHeight, maxWidth / ratio);
+    if (capW < minW || capH < minH) {
+      return {
+        width: roundRoiValue(Math.max(minSize, Math.min(maxWidth, targetWidth))),
+        height: roundRoiValue(Math.max(minSize, Math.min(maxHeight, targetHeight))),
+      };
+    }
+    if (primary === "width") {
+      const width = Math.max(minW, Math.min(capW, targetWidth));
+      return { width: roundRoiValue(width), height: roundRoiValue(width / ratio) };
+    }
+    const height = Math.max(minH, Math.min(capH, targetHeight));
+    return { width: roundRoiValue(height * ratio), height: roundRoiValue(height) };
+  }
+
   function updateRoiPercent(field: keyof VideoRoi, percent: number) {
     if (!Number.isFinite(percent)) return;
     const value = clamp01(percent / 100);
     if (field === "x") {
-      const width = Math.min(roi.width, Math.max(0.02, 1 - value));
-      const x = Math.min(value, 1 - width);
-      if (lockedRoiRatio !== null && roi.height > 0) {
-        const height = Math.max(0.02, Math.min(1 - roi.y, width / lockedRoiRatio));
-        const adjustedWidth = Math.max(0.02, Math.min(1 - x, height * lockedRoiRatio));
-        roi = {
-          ...roi,
-          x: roundRoiValue(x),
-          width: roundRoiValue(adjustedWidth),
-          height: roundRoiValue(height),
-        };
+      const x = Math.min(value, 1 - 0.02);
+      const maxWidth = 1 - x;
+      if (roi.width <= maxWidth) {
+        roi = { ...roi, x: roundRoiValue(x) };
+      } else if (lockedRoiRatio !== null && lockedRoiRatio > 0) {
+        const { width, height } = fitLockedRoiDimensions(maxWidth, roi.height, maxWidth, Math.max(0.02, 1 - roi.y), lockedRoiRatio, "width", 0.02);
+        roi = { ...roi, x: roundRoiValue(x), width, height };
       } else {
-        roi = { ...roi, x: roundRoiValue(x), width: roundRoiValue(width) };
+        roi = { ...roi, x: roundRoiValue(x), width: roundRoiValue(Math.max(0.02, maxWidth)) };
       }
     } else if (field === "y") {
-      const height = Math.min(roi.height, Math.max(0.02, 1 - value));
-      const y = Math.min(value, 1 - height);
-      if (lockedRoiRatio !== null && roi.width > 0) {
-        const width = Math.max(0.02, Math.min(1 - roi.x, height * lockedRoiRatio));
-        const adjustedHeight = Math.max(0.02, Math.min(1 - y, width / lockedRoiRatio));
-        roi = {
-          ...roi,
-          y: roundRoiValue(y),
-          width: roundRoiValue(width),
-          height: roundRoiValue(adjustedHeight),
-        };
+      const y = Math.min(value, 1 - 0.02);
+      const maxHeight = 1 - y;
+      if (roi.height <= maxHeight) {
+        roi = { ...roi, y: roundRoiValue(y) };
+      } else if (lockedRoiRatio !== null && lockedRoiRatio > 0) {
+        const { width, height } = fitLockedRoiDimensions(roi.width, maxHeight, Math.max(0.02, 1 - roi.x), maxHeight, lockedRoiRatio, "height", 0.02);
+        roi = { ...roi, y: roundRoiValue(y), width, height };
       } else {
-        roi = { ...roi, y: roundRoiValue(y), height: roundRoiValue(height) };
+        roi = { ...roi, y: roundRoiValue(y), height: roundRoiValue(Math.max(0.02, maxHeight)) };
       }
     } else if (field === "width") {
       const maxWidth = Math.max(0.02, 1 - roi.x);
       if (lockedRoiRatio !== null && lockedRoiRatio > 0) {
-        const maxHeight = Math.max(0.02, 1 - roi.y);
-        const clampedWidth = Math.max(0.02, Math.min(maxWidth, value));
-        const height = Math.max(0.02, Math.min(maxHeight, clampedWidth / lockedRoiRatio));
-        const width = Math.max(0.02, Math.min(maxWidth, height * lockedRoiRatio));
-        roi = { ...roi, width: roundRoiValue(width), height: roundRoiValue(height) };
+        const { width, height } = fitLockedRoiDimensions(value, roi.height, maxWidth, Math.max(0.02, 1 - roi.y), lockedRoiRatio, "width", 0.02);
+        roi = { ...roi, width, height };
       } else {
         const width = Math.max(0.02, Math.min(maxWidth, value));
         roi = { ...roi, width: roundRoiValue(width) };
@@ -655,11 +671,8 @@
     } else {
       const maxHeight = Math.max(0.02, 1 - roi.y);
       if (lockedRoiRatio !== null && lockedRoiRatio > 0) {
-        const maxWidth = Math.max(0.02, 1 - roi.x);
-        const clampedHeight = Math.max(0.02, Math.min(maxHeight, value));
-        const width = Math.max(0.02, Math.min(maxWidth, clampedHeight * lockedRoiRatio));
-        const height = Math.max(0.02, Math.min(maxHeight, width / lockedRoiRatio));
-        roi = { ...roi, width: roundRoiValue(width), height: roundRoiValue(height) };
+        const { width, height } = fitLockedRoiDimensions(roi.width, value, Math.max(0.02, 1 - roi.x), maxHeight, lockedRoiRatio, "height", 0.02);
+        roi = { ...roi, width, height };
       } else {
         const height = Math.max(0.02, Math.min(maxHeight, value));
         roi = { ...roi, height: roundRoiValue(height) };
@@ -736,21 +749,75 @@
       roi = { ...roiDragState.originRoi, x: roundRoiValue(x), y: roundRoiValue(y) };
     } else if (roiDragState.mode === "resize" && roiDragState.handle) {
       const orig = roiDragState.originRoi;
-      let left = orig.x;
-      let top = orig.y;
-      let right = orig.x + orig.width;
-      let bottom = orig.y + orig.height;
       const h = roiDragState.handle;
-      if (h.includes("w")) left = clamp01(Math.min(coords.nx, right - MIN_ROI_SIZE));
-      if (h.includes("e")) right = clamp01(Math.max(coords.nx, left + MIN_ROI_SIZE));
-      if (h.includes("n")) top = clamp01(Math.min(coords.ny, bottom - MIN_ROI_SIZE));
-      if (h.includes("s")) bottom = clamp01(Math.max(coords.ny, top + MIN_ROI_SIZE));
-      roi = {
-        x: roundRoiValue(left),
-        y: roundRoiValue(top),
-        width: roundRoiValue(right - left),
-        height: roundRoiValue(bottom - top),
-      };
+      if (lockedRoiRatio !== null && lockedRoiRatio > 0) {
+        if (h.length === 2) {
+          const fromWest = h.includes("w");
+          const fromNorth = h.includes("n");
+          const anchorX = fromWest ? orig.x + orig.width : orig.x;
+          const anchorY = fromNorth ? orig.y + orig.height : orig.y;
+          const maxW = Math.max(MIN_ROI_SIZE, fromWest ? anchorX : 1 - anchorX);
+          const maxH = Math.max(MIN_ROI_SIZE, fromNorth ? anchorY : 1 - anchorY);
+          const rawW = Math.max(MIN_ROI_SIZE, fromWest ? anchorX - coords.nx : coords.nx - anchorX);
+          const rawH = Math.max(MIN_ROI_SIZE, fromNorth ? anchorY - coords.ny : coords.ny - anchorY);
+          const primary =
+            Math.abs(rawW - orig.width) / Math.max(MIN_ROI_SIZE, orig.width) >=
+            Math.abs(rawH - orig.height) / Math.max(MIN_ROI_SIZE, orig.height)
+              ? "width"
+              : "height";
+          const { width, height } = fitLockedRoiDimensions(rawW, rawH, maxW, maxH, lockedRoiRatio, primary, MIN_ROI_SIZE);
+          const x = Math.max(0, Math.min(1 - width, fromWest ? anchorX - width : anchorX));
+          const y = Math.max(0, Math.min(1 - height, fromNorth ? anchorY - height : anchorY));
+          roi = { x: roundRoiValue(x), y: roundRoiValue(y), width, height };
+        } else if (h === "e" || h === "w") {
+          const fromWest = h === "w";
+          const anchorX = fromWest ? orig.x + orig.width : orig.x;
+          const maxW = Math.max(MIN_ROI_SIZE, fromWest ? anchorX : 1 - anchorX);
+          const rawW = Math.max(MIN_ROI_SIZE, fromWest ? anchorX - coords.nx : coords.nx - anchorX);
+          const { width, height } = fitLockedRoiDimensions(rawW, orig.height, maxW, 1, lockedRoiRatio, "width", MIN_ROI_SIZE);
+          const x = Math.max(0, Math.min(1 - width, fromWest ? anchorX - width : anchorX));
+          const y = Math.max(0, Math.min(1 - height, orig.y + orig.height / 2 - height / 2));
+          roi = { x: roundRoiValue(x), y: roundRoiValue(y), width, height };
+        } else {
+          const fromNorth = h === "n";
+          const anchorY = fromNorth ? orig.y + orig.height : orig.y;
+          const maxH = Math.max(MIN_ROI_SIZE, fromNorth ? anchorY : 1 - anchorY);
+          const rawH = Math.max(MIN_ROI_SIZE, fromNorth ? anchorY - coords.ny : coords.ny - anchorY);
+          const { width, height } = fitLockedRoiDimensions(orig.width, rawH, 1, maxH, lockedRoiRatio, "height", MIN_ROI_SIZE);
+          const y = Math.max(0, Math.min(1 - height, fromNorth ? anchorY - height : anchorY));
+          const x = Math.max(0, Math.min(1 - width, orig.x + orig.width / 2 - width / 2));
+          roi = { x: roundRoiValue(x), y: roundRoiValue(y), width, height };
+        }
+      } else {
+        let left = orig.x;
+        let top = orig.y;
+        let right = orig.x + orig.width;
+        let bottom = orig.y + orig.height;
+        if (h.includes("w")) left = clamp01(Math.min(coords.nx, right - MIN_ROI_SIZE));
+        if (h.includes("e")) right = clamp01(Math.max(coords.nx, left + MIN_ROI_SIZE));
+        if (h.includes("n")) top = clamp01(Math.min(coords.ny, bottom - MIN_ROI_SIZE));
+        if (h.includes("s")) bottom = clamp01(Math.max(coords.ny, top + MIN_ROI_SIZE));
+        roi = {
+          x: roundRoiValue(left),
+          y: roundRoiValue(top),
+          width: roundRoiValue(right - left),
+          height: roundRoiValue(bottom - top),
+        };
+      }
+    } else if (lockedRoiRatio !== null && lockedRoiRatio > 0) {
+      const dx = coords.nx - roiDragState.startX;
+      const dy = coords.ny - roiDragState.startY;
+      const goingLeft = dx < 0;
+      const goingUp = dy < 0;
+      const maxW = Math.max(MIN_ROI_SIZE, goingLeft ? roiDragState.startX : 1 - roiDragState.startX);
+      const maxH = Math.max(MIN_ROI_SIZE, goingUp ? roiDragState.startY : 1 - roiDragState.startY);
+      const rawW = Math.abs(dx);
+      const rawH = Math.abs(dy);
+      const primary = rawW >= rawH * lockedRoiRatio ? "width" : "height";
+      const { width, height } = fitLockedRoiDimensions(rawW, rawH, maxW, maxH, lockedRoiRatio, primary, MIN_ROI_SIZE);
+      const x = Math.max(0, Math.min(1 - width, goingLeft ? roiDragState.startX - width : roiDragState.startX));
+      const y = Math.max(0, Math.min(1 - height, goingUp ? roiDragState.startY - height : roiDragState.startY));
+      roi = { x: roundRoiValue(x), y: roundRoiValue(y), width, height };
     } else {
       const x = Math.min(roiDragState.startX, coords.nx);
       const y = Math.min(roiDragState.startY, coords.ny);
@@ -1342,7 +1409,17 @@
     onprevious={() => { if (previewMode === "track") void preview(previewVariants[previewPosition - 1]); }}
     onnext={() => { if (previewMode === "track") void preview(previewVariants[previewPosition + 1]); }}
     onselect={selectPreview}
-    ondownload={() => { if (previewMode === "hardcoded") void extractHardcoded(); else if (previewTrack) void extract(previewTrack); }}
+    ondownload={() => {
+      const mode = previewMode;
+      const track = previewTrack;
+      if (mode === "hardcoded") {
+        closePreview();
+        void extractHardcoded();
+      } else if (track) {
+        if (!track.text_based) closePreview();
+        void extract(track);
+      }
+    }}
     onclose={closePreview}
   />
 {/if}

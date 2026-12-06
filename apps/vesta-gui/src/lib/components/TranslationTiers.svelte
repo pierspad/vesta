@@ -2,8 +2,7 @@
   import { numberControl } from "$lib/utils/numberControl";
   import { moveTier as reorderTier } from "$lib/utils/tierOperations";
   import { onMount, onDestroy, untrack } from "svelte";
-  import { locale, currentLanguage } from "$lib/i18n";
-  import { get } from "svelte/store";
+  import { locale } from "$lib/i18n";
   import ProviderIcon from "$lib/components/ProviderIcon.svelte";
   import SearchableSelect from "$lib/components/SearchableSelect.svelte";
   import TierList from "$lib/components/TierList.svelte";
@@ -96,14 +95,15 @@
 
   // Avvia la discovery per ogni entry presente (mount, cambio key, nuova entry).
   $effect(() => {
-    const active = new Set<string>();
+    if (!active) return;
+    const activeKeys = new Set<string>();
     for (const tier of tiers) {
       for (const e of tier.entries) {
-        active.add(discoveryKey(e.provider, e.apiKeyId));
+        activeKeys.add(discoveryKey(e.provider, e.apiKeyId));
         void ensureModels(e.provider, e.apiKeyId);
       }
     }
-    untrack(() => discovery.retain(active));
+    untrack(() => discovery.retain(activeKeys));
   });
 
   function ensureDefaultTier() {
@@ -333,20 +333,7 @@
   }
 
   function localModelsPlaceholder(): string {
-    const lang = get(currentLanguage);
-    if (lang === 'it') {
-      return "Nessun modello locale trovato / Server offline";
-    }
-    if (lang === 'fr') {
-      return "Aucun modello local trovato / Serveur hors ligne";
-    }
-    if (lang === 'es') {
-      return "No se encontraron modelos locales / Servidor fuera de línea";
-    }
-    if (lang === 'de') {
-      return "Keine lokalen Modelle gefunden / Server offline";
-    }
-    return "No local models found / Server offline";
+    return t("settings.localModelsPlaceholder");
   }
 
   // Entry per cui l'utente ha scelto esplicitamente "modello personalizzato".
@@ -362,9 +349,8 @@
   // Una entry usa il modello custom (free text) quando: l'utente l'ha scelto,
   // oppure il provider non ha modelli predefiniti, oppure il modello salvato
   // non è tra quelli predefiniti.
-  function isCustomModel(entry: TierEntry): boolean {
+  function isCustomModel(entry: TierEntry, models = entryModels(entry)): boolean {
     if (customModeIds.has(entry.id)) return true;
-    const models = entryModels(entry);
     if (models.length === 0) return true;
     if (!entry.model) return false;
     return !models.some((m) => m.id === entry.model);
@@ -404,6 +390,7 @@
                 {@const selectedOcrModelId = entry.model || ocrModelsStore.defaultOcrModel || DEFAULT_OCR_MODEL_ID}
                 {@const localOcrDetail = isLocalOcr ? ocrModelsStore.ocrModels.find((m) => m.id === selectedOcrModelId) : undefined}
                 {@const isOcrDownloaded = isLocalOcr ? Boolean(localOcrDetail?.downloaded) : true}
+                {@const models = isLocalOcr ? [] : entryModels(entry)}
                 <!-- Flat Endpoint Card -->
                 <div class="rounded-xl border p-4.5 space-y-3.5 shadow-sm transition-colors duration-200
                   {(entry.provider === 'local' && localOffline) || (isLocalOcr && !isOcrDownloaded)
@@ -528,18 +515,18 @@
                           </button>
                         </div>
                         <SearchableSelect
-                          options={entry.provider === "local" && entryModels(entry).length === 0
+                          options={entry.provider === "local" && models.length === 0
                             ? [{ value: "", label: localModelsPlaceholder() }, { value: "__custom__", label: t("tiers.customModel") }]
                             : [
-                                ...entryModels(entry).map((m) => ({
+                                ...models.map((m) => ({
                                   value: m.id,
                                   label: `${m.name}${m.recommended ? " ★" : ""}`
                                 })),
                                 { value: "__custom__", label: t("tiers.customModel") }
                               ]}
-                          value={entry.provider === "local" && entryModels(entry).length === 0
+                          value={entry.provider === "local" && models.length === 0
                             ? ""
-                            : (isCustomModel(entry) ? "__custom__" : entry.model)}
+                            : (isCustomModel(entry, models) ? "__custom__" : entry.model)}
                           disabled={false}
                           onfocus={() => ensureModels(entry.provider, entry.apiKeyId, true)}
                           onchange={(v) => {
@@ -566,7 +553,7 @@
                     </div>
                   {/if}
 
-                  {#if !isLocalOcr && (customModeIds.has(entry.id) || (isCustomModel(entry) && (entry.provider === "custom" || Boolean(entry.model)) && (entry.provider !== "local" || entryModels(entry).length > 0)))}
+                  {#if !isLocalOcr && (customModeIds.has(entry.id) || (isCustomModel(entry, models) && (entry.provider === "custom" || Boolean(entry.model)) && (entry.provider !== "local" || models.length > 0)))}
                     <input
                       type="text"
                       value={entry.model}

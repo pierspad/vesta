@@ -69,9 +69,9 @@ it("leaves editor Ctrl+Z to CodeEditor and keeps document undo separate", async 
   textarea.dispatchEvent(event);
   await tick();
   expect(event.defaultPrevented).toBe(true);
-  // CodeEditor owns text-field Ctrl+Z; its mounted initial history starts empty
-  // before the deck is loaded, so its native undo returns to that local baseline.
-  expect(target.querySelector<HTMLTextAreaElement>("#card-notes")!.value).toBe("");
+  // CodeEditor owns text-field Ctrl+Z and resets its local history baseline
+  // when the deck notes load, so its native undo returns to "original".
+  expect(target.querySelector<HTMLTextAreaElement>("#card-notes")!.value).toBe("original");
   expect(target.querySelector<HTMLButtonElement>('button[aria-label="Undo"]')!.disabled).toBe(false);
 });
 

@@ -5,10 +5,15 @@
   let { title, text, loading, saving, error, onclose, hasPrevious, hasNext, onprevious, onnext, onselect, ondownload } = $props<{ title: string; text: string; loading: boolean; saving: boolean; error: string; hasPrevious: boolean; hasNext: boolean; onprevious: () => void; onnext: () => void; onselect: () => void; ondownload: () => void; onclose: () => void }>();
   let t = $derived($locale);
   let dialog: HTMLDialogElement;
-  $effect(() => { dialog.showModal(); });
+  $effect(() => {
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  });
 </script>
 <dialog bind:this={dialog} oncancel={(event) => { event.preventDefault(); onclose(); }} onkeydown={(event) => { if (event.target instanceof HTMLTextAreaElement || saving || event.altKey || event.ctrlKey || event.metaKey) return; if (event.key === "ArrowLeft" && hasPrevious) { event.preventDefault(); onprevious(); } if (event.key === "ArrowRight" && hasNext) { event.preventDefault(); onnext(); } }} aria-label={title} class="m-auto w-[min(850px,90vw)] rounded-2xl border border-white/15 bg-gray-900 p-6 text-gray-100 shadow-2xl backdrop:bg-black/70">
-  <div class="mb-4 flex items-center justify-between gap-4"><h2 class="text-lg font-semibold text-teal-300">{title}</h2><button class="btn-secondary preview-button close-button" onclick={onclose} aria-label={t("common.cancel")}><svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
+  <div class="mb-4 flex items-center justify-between gap-4"><h2 class="text-lg font-semibold text-teal-300">{title}</h2><button type="button" class="btn-secondary preview-button close-button" onclick={onclose} aria-label={t("common.cancel")}><svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
   <div class="h-[min(60vh,600px)]" aria-busy={loading}>
     {#if loading}<div class="flex h-full items-center justify-center" role="status" aria-label={t("extract.working")}><LoadingSpinner /></div>
     {:else if error}<p role="alert" class="text-red-300">{error}</p>

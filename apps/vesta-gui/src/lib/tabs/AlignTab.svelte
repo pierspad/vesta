@@ -45,6 +45,8 @@
   let hasUnsavedChanges = $state(false);
   let showUnsavedWarning = $state(false);
   let pendingBrowseAction = $state<(() => void) | null>(null);
+  let pendingFileOps = $state(0);
+  let isBusy = $derived(pendingFileOps > 0);
 
   let currentPage = $state(0);
   const ITEMS_PER_PAGE_OPTIONS = [5, 10, 15, 20] as const;
@@ -117,10 +119,10 @@
     if (!action) return;
     e.preventDefault();
     switch (action) {
-      case "openInputFile": void selectTarget(); break;
-      case "alignSwapFiles": void swapFiles(); break;
+      case "openInputFile": if (!isBusy) void selectTarget(); break;
+      case "alignSwapFiles": if (!isBusy && targetPath && sourcePath) swapFiles(); break;
       case "alignCyclePerPage": cycleItemsPerPage(); break;
-      case "alignSave": void saveSource(); break;
+      case "alignSave": if (!isBusy && sourceSubs.length > 0) void saveSource(); break;
       case "alignPrevPage": prevPage(); break;
       case "alignNextPage": nextPage(); break;
     }
@@ -242,27 +244,34 @@
   });
 
   async function processFilesToLoad(paths: string[]) {
-    if (paths.length === 2) {
-      const [fileA, fileB] = paths;
-      targetPath = "";
-      targetSubs = [];
-      sourcePath = "";
-      sourceSubs = [];
-      await loadTarget(fileA);
-      await loadSource(fileB);
-    } else if (paths.length === 1) {
-      const [fileA] = paths;
-      targetPath = "";
-      targetSubs = [];
-      sourcePath = "";
-      sourceSubs = [];
-      await loadTarget(fileA);
-      await tryAutoSelectSourceForTarget(fileA);
+    if (isBusy) return;
+    pendingFileOps += 1;
+    try {
+      if (paths.length === 2) {
+        const [fileA, fileB] = paths;
+        targetPath = "";
+        targetSubs = [];
+        sourcePath = "";
+        sourceSubs = [];
+        await loadTarget(fileA);
+        await loadSource(fileB);
+      } else if (paths.length === 1) {
+        const [fileA] = paths;
+        targetPath = "";
+        targetSubs = [];
+        sourcePath = "";
+        sourceSubs = [];
+        await loadTarget(fileA);
+        await tryAutoSelectSourceForTarget(fileA);
+      }
+    } finally {
+      pendingFileOps -= 1;
     }
   }
 
   function handleDroppedFiles(paths: string[]) {
-    const srtPaths = paths.filter(p => p.toLowerCase().endsWith('.srt')).slice(-2);
+    if (isBusy) return;
+    const srtPaths = paths.filter(p => /\.srt$/i.test(p)).slice(-2);
     if (srtPaths.length === 0) return;
 
     const hasExistingFiles = !!(targetPath || sourcePath);
@@ -364,6 +373,7 @@
   }
 
   async function loadTarget(path: string) {
+    pendingFileOps += 1;
     try {
       // Encoding and SRT parsing handled in Rust via vesta-parser (BOM, UTF-8/16, legacy code pages).
       const entries = await invoke<RawSubtitleEntry[]>("parse_subtitle_file", { path });
@@ -377,6 +387,8 @@
       hasUnsavedChanges = false;
     } catch (e) {
       showError(`Error loading target: ${errorMessage(e)}`);
+    } finally {
+      pendingFileOps -= 1;
     }
   }
 
@@ -407,6 +419,7 @@
   }
 
   async function loadSource(path: string) {
+    pendingFileOps += 1;
     try {
       const entries = await invoke<RawSubtitleEntry[]>("parse_subtitle_file", { path });
       sourceSubs = toAlignedSubtitles(entries);
@@ -417,10 +430,13 @@
       hasUnsavedChanges = false;
     } catch (e) {
       showError(`Error loading source: ${errorMessage(e)}`);
+    } finally {
+      pendingFileOps -= 1;
     }
   }
 
   function checkUnsavedAndRun(action: () => void) {
+    if (isBusy) return;
     if (hasUnsavedChanges) {
       pendingBrowseAction = action;
       showUnsavedWarning = true;
@@ -430,26 +446,43 @@
   }
 
   async function selectTarget() {
-    const selected = await guardedOpen({
-      filters: [{ name: 'Subtitles', extensions: ['srt'] }]
-    });
-    if (selected && !Array.isArray(selected)) {
-      await loadTarget(selected);
-      await tryAutoSelectSourceForTarget(selected);
+    if (isBusy) return;
+    pendingFileOps += 1;
+    try {
+      const selected = await guardedOpen({
+        filters: [{ name: 'Subtitles', extensions: ['srt'] }]
+      });
+      if (selected && !Array.isArray(selected)) {
+        await loadTarget(selected);
+        await tryAutoSelectSourceForTarget(selected);
+      }
+    } catch (e) {
+      showError(`Error loading target: ${errorMessage(e)}`);
+    } finally {
+      pendingFileOps -= 1;
     }
   }
 
   async function selectSource() {
-    const selected = await guardedOpen({
-      filters: [{ name: 'Subtitles', extensions: ['srt'] }]
-    });
-    if (selected && !Array.isArray(selected)) {
-      await loadSource(selected);
-      await tryAutoSelectTargetForSource(selected);
+    if (isBusy) return;
+    pendingFileOps += 1;
+    try {
+      const selected = await guardedOpen({
+        filters: [{ name: 'Subtitles', extensions: ['srt'] }]
+      });
+      if (selected && !Array.isArray(selected)) {
+        await loadSource(selected);
+        await tryAutoSelectTargetForSource(selected);
+      }
+    } catch (e) {
+      showError(`Error loading source: ${errorMessage(e)}`);
+    } finally {
+      pendingFileOps -= 1;
     }
   }
 
   function swapFiles() {
+    if (isBusy || !targetPath || !sourcePath) return;
     pushUndo();
     const tempPath = targetPath;
     targetPath = sourcePath;
@@ -464,9 +497,10 @@
   }
 
   async function saveSource() {
-    if (sourceSubs.length === 0) return;
+    if (isBusy || sourceSubs.length === 0) return;
+    pendingFileOps += 1;
     try {
-      const defaultPath = sourcePath.replace('.srt', '_aligned.srt');
+      const defaultPath = sourcePath.replace(/\.srt$/i, '_aligned.srt');
       const savePath = await guardedSave({
         defaultPath,
         filters: [{ name: 'Subtitles', extensions: ['srt'] }]
@@ -486,11 +520,13 @@
       }
     } catch (e) {
       showError(`Error saving file: ${errorMessage(e)}`);
+    } finally {
+      pendingFileOps -= 1;
     }
   }
 
   let isLoaded = $derived(targetSubs.length > 0 || sourceSubs.length > 0);
-  let saveFileName = $derived(sourcePath ? getFileName(sourcePath).replace('.srt', '_aligned.srt') : '');
+  let saveFileName = $derived(sourcePath ? getFileName(sourcePath).replace(/\.srt$/i, '_aligned.srt') : '');
 
   let totalPages = $derived(isLoaded ? Math.ceil(Math.max(targetSubs.length, sourceSubs.length) / itemsPerPage) : 1);
 
@@ -618,12 +654,12 @@
             <div class="flex items-center justify-center relative z-20 md:px-2 shrink-0 mb-1">
               <button 
                 onclick={swapFiles}
-                disabled={!targetPath || !sourcePath}
-                class="p-2.5 rounded-full border transition-colors group {(!targetPath || !sourcePath) ? 'bg-gray-900/40 text-gray-600 border-gray-800 cursor-not-allowed' : 'bg-gray-900/70 hover:bg-teal-500/20 text-gray-400 hover:text-teal-300 border-gray-700 hover:border-teal-500/50'}"
+                disabled={isBusy || !targetPath || !sourcePath}
+                class="p-2.5 rounded-full border transition-colors group {(isBusy || !targetPath || !sourcePath) ? 'bg-gray-900/40 text-gray-600 border-gray-800 cursor-not-allowed' : 'bg-gray-900/70 hover:bg-teal-500/20 text-gray-400 hover:text-teal-300 border-gray-700 hover:border-teal-500/50'}"
                 title={t("align.swapFiles")}
                 aria-label={t("align.swapFiles")}
               >
-                <svg class="w-6 h-6 {!targetPath || !sourcePath ? '' : 'group-hover:rotate-180'} transition-transform duration-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="w-6 h-6 {isBusy || !targetPath || !sourcePath ? '' : 'group-hover:rotate-180'} transition-transform duration-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
                 </svg>
               </button>
@@ -753,8 +789,11 @@
                   <!-- Content part -->
                   <textarea
                     class="flex-1 w-full bg-transparent p-3 text-[15px] leading-relaxed text-indigo-100 resize-none min-h-[90px] focus:outline-none placeholder-indigo-900/50 min-w-0"
-                    bind:value={sourceSubs[item.index].text}
-                    oninput={scheduleUndo}
+                    value={sourceSubs[item.index].text}
+                    oninput={(e) => {
+                      scheduleUndo();
+                      sourceSubs[item.index].text = e.currentTarget.value;
+                    }}
                     onwheel={handleTextareaWheel}
                     placeholder={t("align.typeSubtitle")}
                   ></textarea>
