@@ -48,7 +48,9 @@ import SupportLogsPanel from "./SupportLogsPanel.svelte";
 import WhisperSettingsPanel from "./WhisperSettingsPanel.svelte";
 import { aiStore } from "$lib/stores/aiStore.svelte";
 import { cpuRamStore } from "$lib/stores/cpuRamStore.svelte";
+import { diagnosticsStore } from "$lib/stores/diagnosticsStore.svelte";
 import { uiMode } from "$lib/stores/uiModeStore.svelte";
+import { whisperModelsStore } from "$lib/stores/whisperModelsStore.svelte";
 import * as vestaConfig from "$lib/config/vestaConfig";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 
@@ -124,6 +126,9 @@ afterEach(async () => {
   uiMode.expertMode = false;
   cpuRamStore.systemCpuCount = 4;
   cpuRamStore.systemTotalMemoryMb = 8192;
+  diagnosticsStore.data = null;
+  vestaConfig.removeItem("whisper-bench-telemetry");
+  whisperModelsStore.reinit();
   for (const component of mounted.splice(0)) {
     await unmount(component);
   }
@@ -335,5 +340,159 @@ describe("Settings panels", () => {
     await settle();
 
     expect(target.innerHTML).not.toContain("NaN");
+  });
+
+  it("WhisperSettingsPanel renders recommendation card from diagnostics fallback and updates on CSV/JSON import & clear", async () => {
+    const baseImpl = mocks.invoke.getMockImplementation()!;
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "transcribe_addons_status") {
+        return {
+          vad_models: [],
+          gpu_supported: true,
+          gpu_backend: "vulkan",
+          bench_telemetry: null,
+        };
+      }
+      return baseImpl(cmd);
+    });
+
+    const target = targetEl();
+    mounted.push(
+      mount(WhisperSettingsPanel, {
+        target,
+        props: {
+          s: sCopy,
+          apiKeys: [],
+          onAddKey: vi.fn(),
+          onEditKey: vi.fn(),
+          onDeleteKey: vi.fn(),
+          onSetDefault: vi.fn(),
+          highlightedModelId: null,
+        },
+      }),
+    );
+    await settle();
+
+    // Diagnostics fallback -> Vulkan GPU (Mock GPU from get_system_diagnostics)
+    const card = target.querySelector("#whisper-bench-recommendation")!;
+    expect(card).not.toBeNull();
+    expect(card.querySelector('[data-testid="whisper-bench-tier-badge"]')?.textContent).toContain("Vulkan GPU");
+    expect(card.querySelector('[data-testid="whisper-bench-source"]')?.textContent).toContain("Hardware diagnostics");
+
+    // Import CSV recommending Local CPU (>= 1.0x)
+    const cpuCsv = [
+      "variant,backend,vad,model,wall_seconds,audio_seconds,realtime_factor,subtitle_count,detected_language,status,error",
+      '"cpu","cpu","false","small","20.0","60.0","3.0","15","en","ok",""',
+    ].join("\n");
+    mocks.open.mockResolvedValueOnce("/tmp/whisper-bench-results.csv");
+    vi.mocked(readTextFile).mockResolvedValueOnce(cpuCsv);
+    const importBtn = Array.from(card.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Import (CSV/JSON)"),
+    )!;
+    importBtn.click();
+    await settle();
+
+    expect(card.querySelector('[data-testid="whisper-bench-tier-badge"]')?.textContent).toContain("Local CPU");
+    expect(card.querySelector('[data-testid="whisper-bench-source"]')?.textContent).toContain("Imported benchmark");
+    expect(card.textContent).toContain("CPU");
+    expect(card.textContent).toContain("3.00x");
+
+    // Import JSON recommending Cloud STT (RTF < 1.0)
+    const slowJson = {
+      schema_version: 1,
+      model: "medium",
+      rows: [
+        {
+          variant: "cpu",
+          backend: "cpu",
+          vad: false,
+          model: "medium",
+          wall_seconds: 120,
+          audio_seconds: 60,
+          realtime_factor: 0.5,
+          status: "ok",
+        },
+      ],
+    };
+    mocks.open.mockResolvedValueOnce("/tmp/whisper-bench-telemetry.json");
+    vi.mocked(readTextFile).mockResolvedValueOnce(JSON.stringify(slowJson));
+    importBtn.click();
+    await settle();
+
+    expect(card.querySelector('[data-testid="whisper-bench-tier-badge"]')?.textContent).toContain("Cloud STT");
+    expect(card.textContent).toContain("0.50x");
+
+    // Clear imported -> reverts to diagnostics fallback
+    const clearBtn = Array.from(card.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Clear imported"),
+    )!;
+    clearBtn.click();
+    await settle();
+
+    expect(card.querySelector('[data-testid="whisper-bench-tier-badge"]')?.textContent).toContain("Vulkan GPU");
+    expect(card.querySelector('[data-testid="whisper-bench-source"]')?.textContent).toContain("Hardware diagnostics");
+  });
+
+  it("WhisperSettingsPanel renders Vulkan GPU recommendation with VAD hint from cached bench_telemetry", async () => {
+    const baseImpl = mocks.invoke.getMockImplementation()!;
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "transcribe_addons_status") {
+        return {
+          vad_models: [],
+          gpu_supported: true,
+          gpu_backend: "vulkan",
+          bench_telemetry: {
+            schema_version: 1,
+            model: "small",
+            rows: [
+              {
+                variant: "vulkan",
+                backend: "vulkan",
+                vad: false,
+                model: "small",
+                wall_seconds: 15,
+                audio_seconds: 60,
+                realtime_factor: 4.0,
+                status: "ok",
+              },
+              {
+                variant: "vulkan+vad",
+                backend: "vulkan",
+                vad: true,
+                model: "small",
+                wall_seconds: 10,
+                audio_seconds: 60,
+                realtime_factor: 6.0,
+                status: "ok",
+              },
+            ],
+          },
+        };
+      }
+      return baseImpl(cmd);
+    });
+
+    const target = targetEl();
+    mounted.push(
+      mount(WhisperSettingsPanel, {
+        target,
+        props: {
+          s: sCopy,
+          apiKeys: [],
+          onAddKey: vi.fn(),
+          onEditKey: vi.fn(),
+          onDeleteKey: vi.fn(),
+          onSetDefault: vi.fn(),
+          highlightedModelId: null,
+        },
+      }),
+    );
+    await settle();
+
+    const card = target.querySelector("#whisper-bench-recommendation")!;
+    expect(card.querySelector('[data-testid="whisper-bench-tier-badge"]')?.textContent).toContain("Vulkan GPU");
+    expect(card.querySelector('[data-testid="whisper-bench-source"]')?.textContent).toContain("whisper-bench cache");
+    expect(card.textContent).toContain("6.00x");
+    expect(card.textContent).toContain("Silero VAD improved speed in benchmark runs.");
   });
 });

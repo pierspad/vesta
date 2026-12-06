@@ -8,7 +8,12 @@
   import TranscribeTiers from "$lib/components/TranscribeTiers.svelte";
   import { DEFAULT_VAD_MODEL_ID } from "$lib/config/vadSelection";
   import type { ApiKeyConfig } from "$lib/config/apiKeys";
+  import { diagnosticsStore } from "$lib/stores/diagnosticsStore.svelte";
   import { whisperModelsStore } from "$lib/stores/whisperModelsStore.svelte";
+  import {
+    recommendWhisperTier,
+    type WhisperRecommendedTier,
+  } from "$lib/utils/whisperBenchRecommendation";
 
   interface Props {
     s: (key: any) => string;
@@ -30,6 +35,32 @@
   let t = $derived($locale);
   let store = whisperModelsStore;
   let transcribeTiersRef = $state<any>(null);
+
+  let recommendation = $derived(recommendWhisperTier(store.benchTelemetry, diagnosticsStore.data));
+  let recommendationSourceKey = $derived(
+    recommendation.source === "benchmark"
+      ? store.benchTelemetrySource === "imported"
+        ? "settings.whisper.benchSourceImported"
+        : "settings.whisper.benchSourceCache"
+      : "settings.whisper.benchSourceDiagnostics",
+  );
+  let diagnosticsLabel = $derived(
+    recommendation.diagnosticsDevice
+      ? `${recommendation.diagnosticsBackend ?? "GPU"} (${recommendation.diagnosticsDevice})`
+      : recommendation.diagnosticsBackend,
+  );
+
+  const recommendationBadgeClass = (tier: WhisperRecommendedTier) => ({
+    vulkan: "bg-cyan-500/20 text-cyan-200 border-cyan-500/35",
+    cpu: "bg-indigo-500/20 text-indigo-200 border-indigo-500/35",
+    cloud: "bg-amber-500/20 text-amber-200 border-amber-500/35",
+  })[tier];
+
+  const recommendationTierKey = (tier: WhisperRecommendedTier) => ({
+    vulkan: "settings.whisper.benchTierVulkan",
+    cpu: "settings.whisper.benchTierCpu",
+    cloud: "settings.whisper.benchTierCloud",
+  })[tier];
 
   const whisperModelIconPath = (modelId: string) => ({
     tiny: "M13 3L4 14h7l-1 7 9-12h-7l1-6z",
@@ -77,6 +108,8 @@
   onMount(() => {
     window.addEventListener("vesta-download-whisper-model", handleDownloadWhisperModelEvent);
     window.addEventListener("vesta-uninstall-whisper-model", handleUninstallWhisperModelEvent);
+    void diagnosticsStore.refresh();
+    void store.refreshAddons();
   });
 
   onDestroy(() => {
@@ -95,6 +128,116 @@
   {onDeleteKey}
   {onSetDefault}
 />
+
+<!-- Hardware & Benchmark Recommendation -->
+<section
+  id="whisper-bench-recommendation"
+  aria-labelledby="whisper-bench-recommendation-title"
+  class="glass-card p-4 mt-4 mb-4 flex flex-col gap-3"
+>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="w-9 h-9 rounded-lg bg-cyan-500/20 text-cyan-300 flex items-center justify-center shrink-0">
+        <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+        </svg>
+      </div>
+      <div class="min-w-0">
+        <h3 id="whisper-bench-recommendation-title" class="text-sm font-bold text-white">
+          {t("settings.whisper.benchTitle")}
+        </h3>
+        <div class="flex flex-wrap items-center gap-2 mt-1">
+          <span
+            data-testid="whisper-bench-tier-badge"
+            class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold border {recommendationBadgeClass(recommendation.tier)}"
+          >
+            {t(recommendationTierKey(recommendation.tier))}
+          </span>
+          <span
+            data-testid="whisper-bench-source"
+            class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] text-gray-300 bg-white/5 border border-white/10"
+          >
+            {t(recommendationSourceKey)}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onclick={() => void store.importBenchTelemetryFile()}
+        title={t("settings.whisper.benchImportTitle")}
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-cyan-200 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 transition-colors cursor-pointer"
+      >
+        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+        </svg>
+        {t("settings.whisper.benchImport")}
+      </button>
+
+      <button
+        type="button"
+        onclick={() => { void store.refreshBenchTelemetry(); void diagnosticsStore.refresh(true); }}
+        title={t("settings.whisper.benchRefresh")}
+        aria-label={t("settings.whisper.benchRefresh")}
+        class="inline-flex items-center justify-center p-1.5 rounded-lg text-gray-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors cursor-pointer"
+      >
+        <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9M20 20v-5h-.581m0 0a8.003 8.003 0 01-15.357-2" />
+        </svg>
+      </button>
+
+      {#if store.benchTelemetrySource === "imported"}
+        <button
+          type="button"
+          onclick={() => store.clearImportedBenchTelemetry()}
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 transition-colors cursor-pointer"
+        >
+          {t("settings.whisper.benchClear")}
+        </button>
+      {/if}
+    </div>
+  </div>
+
+  <div class="text-xs text-gray-300 space-y-1">
+    {#if recommendation.source === "benchmark"}
+      {#if recommendation.allFailed}
+        <p class="text-amber-300">
+          {t("settings.whisper.benchAllFailed", { count: recommendation.rowCount })}
+        </p>
+      {:else if recommendation.bestRow}
+        <p>
+          {t("settings.whisper.benchSummary", {
+            backend: recommendation.bestRow.backend.toUpperCase(),
+            rtf: recommendation.bestRow.rtf.toFixed(2),
+            wall: recommendation.bestRow.wallSeconds.toFixed(1),
+            model: recommendation.bestRow.model || "—",
+          })}
+        </p>
+        {#if recommendation.tier === "cloud"}
+          <p class="text-amber-300">{t("settings.whisper.benchSlowLocalHint")}</p>
+        {/if}
+        {#if recommendation.desktopUsesVulkanNote}
+          <p class="text-cyan-300/90">
+            {t("settings.whisper.benchDesktopVulkanNote", {
+              backend: recommendation.bestRow.backend.toUpperCase(),
+            })}
+          </p>
+        {/if}
+      {/if}
+      {#if recommendation.vadRecommended}
+        <p class="text-emerald-300">{t("settings.whisper.benchVadHint")}</p>
+      {/if}
+    {:else}
+      <p class="text-gray-400">
+        {diagnosticsLabel
+          ? t("settings.whisper.benchDiagnosticsSummary", { backend: diagnosticsLabel })
+          : t("settings.whisper.benchDiagnosticsChecking")}
+      </p>
+    {/if}
+  </div>
+</section>
 
 <!-- Whisper Tiers (priority list + failover) -->
 <div id="transcribe-tiers" class="glass-card flex flex-col mb-6 mt-4 {highlightedModelId === 'transcribe-tiers' ? 'requirement-pulse' : ''}">

@@ -5,10 +5,11 @@ mod hardware;
 mod sample;
 mod workers;
 
-use std::path::PathBuf;
-use std::time::Instant;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tokio_util::sync::CancellationToken;
@@ -270,7 +271,7 @@ async fn prepare_assets(app: AppHandle, model_id: String) -> Result<(), String> 
 
 // ─── Benchmark ──────────────────────────────────────────────────────────────
 
-#[derive(Serialize, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 struct BenchRow {
     variant: String,
     backend: String,
@@ -549,7 +550,122 @@ async fn run_bench(
     }
 
     log(&app, "Benchmark complete.");
+
+    let telemetry = build_telemetry(&hw, model_id, audio_seconds, rows.clone());
+    match write_telemetry_cache(&telemetry) {
+        Ok(path) => log(
+            &app,
+            format!("Saved benchmark telemetry: {}", path.display()),
+        ),
+        Err(e) => {
+            let msg = format!("Warning: failed to save benchmark telemetry: {e}");
+            eprintln!("{msg}");
+            log(&app, msg);
+        }
+    }
+
     Ok(rows)
+}
+
+// ─── Telemetry cache ────────────────────────────────────────────────────────
+
+const TELEMETRY_FILENAME: &str = "whisper-bench-telemetry.json";
+const TELEMETRY_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+struct TelemetryHardware {
+    nvidia: bool,
+    amd: bool,
+    intel_gpu: bool,
+    vulkan_loader: bool,
+}
+
+impl From<&DetectedHardware> for TelemetryHardware {
+    fn from(hw: &DetectedHardware) -> Self {
+        Self {
+            nvidia: hw.nvidia,
+            amd: hw.amd,
+            intel_gpu: hw.intel_gpu,
+            vulkan_loader: hw.vulkan_loader,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+struct BenchTelemetry {
+    schema_version: u32,
+    generated_at_unix: u64,
+    app_version: String,
+    os: String,
+    physical_cores: usize,
+    default_threads: usize,
+    gpu_backend: String,
+    gpu_supported: bool,
+    hardware: TelemetryHardware,
+    model: String,
+    audio_seconds: Option<f64>,
+    rows: Vec<BenchRow>,
+}
+
+fn build_telemetry(
+    hw: &DetectedHardware,
+    model: String,
+    audio_seconds: Option<f64>,
+    rows: Vec<BenchRow>,
+) -> BenchTelemetry {
+    let generated_at_unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+
+    BenchTelemetry {
+        schema_version: TELEMETRY_SCHEMA_VERSION,
+        generated_at_unix,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        physical_cores: num_cpus::get_physical(),
+        default_threads: vesta_transcribe::transcribe::default_n_threads(),
+        gpu_backend: gpu_backend_name().to_string(),
+        gpu_supported: gpu_supported(),
+        hardware: TelemetryHardware::from(hw),
+        model,
+        audio_seconds,
+        rows,
+    }
+}
+
+fn write_telemetry_cache_to_dir(dir: &Path, telemetry: &BenchTelemetry) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| {
+        format!(
+            "Failed to create telemetry directory {}: {e}",
+            dir.display()
+        )
+    })?;
+
+    let payload = serde_json::to_vec_pretty(telemetry)
+        .map_err(|e| format!("Failed to serialize benchmark telemetry: {e}"))?;
+
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)
+        .map_err(|e| format!("Failed to create temp telemetry file: {e}"))?;
+    tmp.write_all(&payload)
+        .and_then(|()| tmp.flush())
+        .map_err(|e| format!("Failed to write temp telemetry file: {e}"))?;
+
+    let dest = dir.join(TELEMETRY_FILENAME);
+    tmp.persist(&dest).map_err(|e| {
+        format!(
+            "Failed to persist telemetry file {}: {}",
+            dest.display(),
+            e.error
+        )
+    })?;
+
+    Ok(dest)
+}
+
+fn write_telemetry_cache(telemetry: &BenchTelemetry) -> Result<PathBuf, String> {
+    let models_dir =
+        model::get_models_dir().map_err(|e| format!("Failed to resolve models dir: {e}"))?;
+    write_telemetry_cache_to_dir(&models_dir, telemetry)
 }
 
 // ─── Entrypoint ─────────────────────────────────────────────────────────────
@@ -567,4 +683,107 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running whisper-bench");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_row(variant: &str, wall_seconds: f64) -> BenchRow {
+        BenchRow {
+            variant: variant.to_string(),
+            backend: "cpu".to_string(),
+            vad: variant.ends_with("+vad"),
+            model: "small".to_string(),
+            wall_seconds,
+            audio_seconds: Some(60.0),
+            realtime_factor: Some(60.0 / wall_seconds),
+            subtitle_count: 12,
+            detected_language: Some("en".to_string()),
+            status: "ok".to_string(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn bench_telemetry_json_shape_and_roundtrip() {
+        let hw = DetectedHardware {
+            nvidia: true,
+            amd: false,
+            intel_gpu: false,
+            vulkan_loader: true,
+        };
+        let telemetry = build_telemetry(
+            &hw,
+            "small".to_string(),
+            Some(60.0),
+            vec![sample_row("cpu", 10.0)],
+        );
+
+        let value = serde_json::to_value(&telemetry).expect("serialize to Value");
+        let obj = value.as_object().expect("JSON object");
+        for key in [
+            "schema_version",
+            "generated_at_unix",
+            "app_version",
+            "os",
+            "physical_cores",
+            "default_threads",
+            "gpu_backend",
+            "gpu_supported",
+            "hardware",
+            "model",
+            "audio_seconds",
+            "rows",
+        ] {
+            assert!(obj.contains_key(key), "missing expected key {key}");
+        }
+        assert_eq!(obj["schema_version"].as_u64(), Some(1));
+        assert_eq!(obj["app_version"].as_str(), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(obj["os"].as_str(), Some(std::env::consts::OS));
+        assert_eq!(obj["hardware"]["nvidia"].as_bool(), Some(true));
+        assert_eq!(obj["hardware"]["vulkan_loader"].as_bool(), Some(true));
+        assert_eq!(obj["rows"].as_array().map(Vec::len), Some(1));
+
+        let decoded: BenchTelemetry = serde_json::from_value(value).expect("deserialize roundtrip");
+        assert_eq!(decoded, telemetry);
+    }
+
+    #[test]
+    fn write_telemetry_cache_creates_dir_and_atomically_overwrites() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let nested = root.path().join("nested").join("models");
+        let hw = DetectedHardware::default();
+
+        let first = build_telemetry(
+            &hw,
+            "base".to_string(),
+            Some(30.0),
+            vec![sample_row("cpu", 5.0)],
+        );
+        let dest = write_telemetry_cache_to_dir(&nested, &first).expect("first write");
+        assert_eq!(dest, nested.join(TELEMETRY_FILENAME));
+        assert!(dest.is_file());
+
+        let second = build_telemetry(
+            &hw,
+            "small".to_string(),
+            Some(45.0),
+            vec![sample_row("cpu", 8.0), sample_row("cpu+vad", 6.0)],
+        );
+        let dest2 = write_telemetry_cache_to_dir(&nested, &second).expect("overwrite");
+        assert_eq!(dest2, dest);
+
+        let raw = std::fs::read_to_string(&dest2).expect("read persisted telemetry");
+        let parsed: BenchTelemetry = serde_json::from_str(&raw).expect("parse persisted JSON");
+        assert_eq!(parsed, second);
+
+        // No temporary files should remain alongside whisper-bench-telemetry.json.
+        let entries: Vec<_> = std::fs::read_dir(&nested)
+            .expect("read_dir")
+            .filter_map(Result::ok)
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].file_name(), TELEMETRY_FILENAME);
+    }
 }

@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -131,6 +132,41 @@ pub async fn transcribe_uninstall_model(
         .map_err(|e| e.to_string())
 }
 
+const WHISPER_BENCH_TELEMETRY_FILE: &str = "whisper-bench-telemetry.json";
+const MAX_BENCH_TELEMETRY_BYTES: u64 = 512 * 1024;
+
+/// Read and validate `whisper-bench-telemetry.json` from `models_dir`.
+///
+/// Returns `None` if the file is missing, is a symlink, exceeds 512 KiB,
+/// fails to parse as JSON, or fails the `schema_version == 1` + `rows` array check.
+fn read_whisper_bench_telemetry_from_dir(models_dir: &Path) -> Option<serde_json::Value> {
+    let path = models_dir.join(WHISPER_BENCH_TELEMETRY_FILE);
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_BENCH_TELEMETRY_BYTES {
+        return None;
+    }
+
+    let file = std::fs::File::open(&path).ok()?;
+    let mut buf = Vec::with_capacity(meta.len().min(MAX_BENCH_TELEMETRY_BYTES) as usize);
+    let read_bytes = file
+        .take(MAX_BENCH_TELEMETRY_BYTES + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    if (read_bytes as u64) > MAX_BENCH_TELEMETRY_BYTES {
+        return None;
+    }
+
+    let val: serde_json::Value = serde_json::from_slice(&buf).ok()?;
+    let valid_schema = val.get("schema_version").and_then(|v| v.as_u64()) == Some(1)
+        && val.get("rows").and_then(|v| v.as_array()).is_some();
+    if valid_schema { Some(val) } else { None }
+}
+
+fn read_whisper_bench_telemetry() -> Option<serde_json::Value> {
+    let models_dir = vesta_transcribe::model::get_models_dir().ok()?;
+    read_whisper_bench_telemetry_from_dir(&models_dir)
+}
+
 /// Status of the optional add-ons for local transcription: the known Silero
 /// VAD variants (with per-variant install status) and whether this build has
 /// a GPU backend.
@@ -139,6 +175,8 @@ pub async fn transcribe_addons_status() -> serde_json::Value {
     serde_json::json!({
         "vad_models": vesta_transcribe::model::list_vad_models(),
         "gpu_supported": vesta_transcribe::gpu_supported(),
+        "gpu_backend": vesta_transcribe::gpu_backend_name(),
+        "bench_telemetry": read_whisper_bench_telemetry(),
     })
 }
 
@@ -246,4 +284,64 @@ pub async fn transcribe_cancel(state: State<'_, AppTranscribeState>) -> Result<(
 #[tauri::command]
 pub async fn transcribe_check_file_exists(path: String) -> bool {
     Path::new(&path).exists()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bench_telemetry_valid_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(WHISPER_BENCH_TELEMETRY_FILE);
+        std::fs::write(
+            &path,
+            r#"{"schema_version":1,"model":"small","rows":[{"variant":"cpu","status":"ok"}]}"#,
+        )
+        .expect("write telemetry");
+
+        let parsed =
+            read_whisper_bench_telemetry_from_dir(dir.path()).expect("valid telemetry should load");
+        assert_eq!(parsed["schema_version"].as_u64(), Some(1));
+        assert_eq!(parsed["model"].as_str(), Some("small"));
+        assert_eq!(parsed["rows"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn bench_telemetry_missing_file_returns_none() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(read_whisper_bench_telemetry_from_dir(dir.path()).is_none());
+    }
+
+    #[test]
+    fn bench_telemetry_corrupt_json_returns_none() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(WHISPER_BENCH_TELEMETRY_FILE);
+        std::fs::write(&path, "{not valid json").expect("write corrupt json");
+        assert!(read_whisper_bench_telemetry_from_dir(dir.path()).is_none());
+    }
+
+    #[test]
+    fn bench_telemetry_invalid_schema_returns_none() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(WHISPER_BENCH_TELEMETRY_FILE);
+
+        std::fs::write(&path, r#"{"schema_version":2,"rows":[]}"#).expect("write v2");
+        assert!(read_whisper_bench_telemetry_from_dir(dir.path()).is_none());
+
+        std::fs::write(&path, r#"{"schema_version":1,"rows":"not-an-array"}"#)
+            .expect("write bad rows");
+        assert!(read_whisper_bench_telemetry_from_dir(dir.path()).is_none());
+    }
+
+    #[test]
+    fn bench_telemetry_oversized_file_returns_none() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(WHISPER_BENCH_TELEMETRY_FILE);
+        let pad = " ".repeat(MAX_BENCH_TELEMETRY_BYTES as usize);
+        let payload = format!(r#"{{"schema_version":1,"rows":[]}}{pad}"#);
+        assert!(payload.len() as u64 > MAX_BENCH_TELEMETRY_BYTES);
+        std::fs::write(&path, payload).expect("write oversized file");
+        assert!(read_whisper_bench_telemetry_from_dir(dir.path()).is_none());
+    }
 }

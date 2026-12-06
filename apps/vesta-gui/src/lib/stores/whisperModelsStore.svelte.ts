@@ -2,6 +2,12 @@ import { localWhisperOperation, LatestRequest } from "$lib/utils/asyncControl.sv
 import { t } from "$lib/i18n";
 import { snackbar } from "$lib/stores/snackbarStore.svelte";
 import { guardedOpen } from "$lib/utils/dialogGuard";
+import { readTextFile } from "@tauri-apps/plugin-fs";
+import {
+  parseWhisperBenchCsv,
+  parseWhisperBenchTelemetryJson,
+  type BenchTelemetry,
+} from "$lib/utils/whisperBenchRecommendation";
 import {
   loadVadSelection,
   saveVadSelection,
@@ -32,6 +38,18 @@ export type WhisperContextMenu = {
   modelId?: string;
   downloaded?: boolean;
 } | null;
+
+const BENCH_TELEMETRY_CONFIG_KEY = "whisper-bench-telemetry";
+
+function loadImportedBenchTelemetry(): BenchTelemetry | null {
+  const raw = vestaConfig.getItem(BENCH_TELEMETRY_CONFIG_KEY);
+  if (!raw) return null;
+  try {
+    return parseWhisperBenchTelemetryJson(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
 
 function showSnackbar(message: string, type: "error" | "success" = "success") {
   snackbar.show(message, type === "error" ? "error" : "success");
@@ -75,6 +93,16 @@ export class WhisperModelsStore {
   vadSelection = $state<VadSelection>(loadVadSelection());
   downloadingVadId = $state<string | null>(null);
   vadCustomValid = $state(false);
+
+  private cachedBenchTelemetry = $state<BenchTelemetry | null>(null);
+  private importedBenchTelemetry = $state<BenchTelemetry | null>(loadImportedBenchTelemetry());
+  benchTelemetry = $derived<BenchTelemetry | null>(
+    this.importedBenchTelemetry ?? this.cachedBenchTelemetry,
+  );
+  benchTelemetrySource = $derived<"cache" | "imported" | null>(
+    this.importedBenchTelemetry ? "imported" : this.cachedBenchTelemetry ? "cache" : null,
+  );
+  gpuBackend = $state<string | null>(null);
 
   async refreshModels() {
     const request = this.modelRequests.begin();
@@ -219,13 +247,63 @@ export class WhisperModelsStore {
   async refreshAddons() {
     const request = this.addonRequests.begin();
     try {
-      const s = await transcribeAddonsStatus();
+      const s = (await transcribeAddonsStatus()) as Awaited<ReturnType<typeof transcribeAddonsStatus>> & {
+        gpu_backend?: unknown;
+        bench_telemetry?: unknown;
+      };
       if (!request.isCurrent()) return;
       this.vadModels = s.vad_models;
+      this.gpuBackend = typeof s.gpu_backend === "string" && s.gpu_backend.trim() ? s.gpu_backend : null;
+      this.cachedBenchTelemetry = parseWhisperBenchTelemetryJson(s.bench_telemetry);
       await this.refreshVadCustomValid();
     } catch (e) {
       console.error("Could not read transcription add-ons status:", e);
     }
+  }
+
+  async refreshBenchTelemetry() {
+    this.importedBenchTelemetry = loadImportedBenchTelemetry();
+    await this.refreshAddons();
+  }
+
+  async importBenchTelemetryFile(): Promise<boolean> {
+    const path = await guardedOpen({
+      filters: [{ name: "Whisper Bench Telemetry", extensions: ["json", "csv"] }],
+      multiple: false,
+    });
+    if (!path || typeof path !== "string") return false;
+    try {
+      const content = await readTextFile(path);
+      let parsed: BenchTelemetry | null = null;
+      const trimmed = content.trim();
+      if (trimmed.startsWith("{")) {
+        try {
+          parsed = parseWhisperBenchTelemetryJson(JSON.parse(trimmed));
+        } catch {
+          parsed = null;
+        }
+      }
+      if (!parsed) {
+        parsed = parseWhisperBenchCsv(content);
+      }
+      if (!parsed) {
+        showSnackbar(t("settings.whisper.benchImportFailed"), "error");
+        return false;
+      }
+      this.importedBenchTelemetry = parsed;
+      vestaConfig.setItem(BENCH_TELEMETRY_CONFIG_KEY, JSON.stringify(parsed));
+      showSnackbar(t("settings.whisper.benchImportSuccess"));
+      return true;
+    } catch {
+      showSnackbar(t("settings.whisper.benchImportFailed"), "error");
+      return false;
+    }
+  }
+
+  clearImportedBenchTelemetry() {
+    this.importedBenchTelemetry = null;
+    vestaConfig.removeItem(BENCH_TELEMETRY_CONFIG_KEY);
+    snackbar.show(t("settings.whisper.benchImportCleared"), "info");
   }
 
   async refreshVadCustomValid() {
@@ -348,6 +426,7 @@ export class WhisperModelsStore {
   reinit() {
     this.defaultWhisperModel = vestaConfig.getItem("vesta-default-whisper-model") || "base";
     this.vadSelection = loadVadSelection();
+    this.importedBenchTelemetry = loadImportedBenchTelemetry();
     void this.refreshModels();
     void this.refreshAddons();
   }
