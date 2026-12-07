@@ -164,10 +164,9 @@ it("switches to Extract and Plugins with Alt+Shift+E and Alt+Shift+P", async () 
   const extractEvent = new KeyboardEvent("keydown", { key: "E", altKey: true, shiftKey: true, cancelable: true });
   window.dispatchEvent(extractEvent);
   expect(extractEvent.defaultPrevented).toBe(true);
-  await tick();
+  await vi.waitFor(() => expect(tabStubWrapper("2")).toBeDefined());
 
   const extractWrapper = tabStubWrapper("2")!;
-  expect(extractWrapper).toBeDefined();
   expect(extractWrapper.classList.contains("hidden")).toBe(false);
   expect(flashcardsProbe.getAttribute("data-active")).toBe("false");
 

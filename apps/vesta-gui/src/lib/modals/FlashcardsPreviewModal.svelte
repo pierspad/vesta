@@ -4,6 +4,7 @@
   import { onDestroy, onMount } from "svelte";
   import { writeClipboard } from "$lib/utils/clipboard";
   import { locale } from "$lib/i18n";
+  import { focusTrap } from "$lib/actions/focusTrap";
   import { uiMode } from "$lib/stores/uiModeStore.svelte";
   import { previewStore, type PreviewLine } from "$lib/stores/previewStore.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
@@ -100,26 +101,24 @@
   }
 </script>
 
+<!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={modalElement}
-  class="fixed inset-0 z-50 bg-black/70 flex items-center justify-start pl-6 md:pl-16 lg:pl-[8vw] p-6"
+  class="fixed inset-0 z-50 bg-black/70 flex items-center justify-start ps-6 md:ps-16 lg:ps-[8vw] p-6"
   role="dialog"
   aria-modal="true"
   aria-labelledby="flashcards-preview-title"
   tabindex="-1"
+  use:focusTrap={{ enabled: active && previewStore.visible, onEscape: close }}
   onclick={close}
-  onkeydown={(e) => {
-    if (e.key === "Escape") close();
-  }}
 >
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="bg-gray-900 border border-gray-800 rounded-xl w-full max-w-6xl max-h-[85vh] flex flex-col shadow-2xl"
     onclick={(e) => e.stopPropagation()}
     onkeydown={(e) => {
-      if (e.key === "Escape") close();
-      e.stopPropagation();
+      if (e.key !== "Tab" && e.key !== "Escape") e.stopPropagation();
     }}
   >
     <!-- Modal Header -->
@@ -149,7 +148,7 @@
           </button>
         {/if}
         <div class="relative flex items-center">
-          <span class="absolute left-3 text-gray-400">
+          <span class="absolute start-3 text-gray-400">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
@@ -157,7 +156,7 @@
           <input
             type="text"
             bind:value={previewStore.search}
-            class="bg-gray-850 hover:bg-gray-800 focus:bg-gray-950 border border-gray-750 focus:border-emerald-500/50 text-xs text-gray-100 placeholder-gray-500 rounded-lg pl-9 pr-3 py-1.5 w-60 outline-none focus:ring-1 focus:ring-emerald-500/20 transition-all"
+            class="bg-gray-850 hover:bg-gray-800 focus:bg-gray-950 border border-gray-750 focus:border-emerald-500/50 text-xs text-gray-100 placeholder-gray-500 rounded-lg ps-9 pe-3 py-1.5 w-60 outline-none focus:ring-1 focus:ring-emerald-500/20 transition-all"
             placeholder={t("flashcards.previewSearch")}
           />
         </div>
@@ -241,14 +240,14 @@
             <table class="w-full text-xs">
               <thead class="sticky top-0 z-10">
                 <tr class="text-gray-400 bg-gray-800 shadow-sm">
-                  <th class="p-2 text-left w-12">#</th>
+                  <th class="p-2 text-start w-12">#</th>
                   {#if mediaPath}
                     <th class="p-2 text-center w-12">{t("flashcards.previewPlay")}</th>
                   {/if}
-                  <th class="p-2 text-left w-20">{t("flashcards.previewTime")}</th>
-                  <th class="p-2 text-left">{t("flashcards.subs1")}</th>
+                  <th class="p-2 text-start w-20">{t("flashcards.previewTime")}</th>
+                  <th class="p-2 text-start">{t("flashcards.subs1")}</th>
                   {#if nativeSubsPath}
-                    <th class="p-2 text-left">{t("flashcards.subs2")}</th>
+                    <th class="p-2 text-start">{t("flashcards.subs2")}</th>
                   {/if}
                   <th class="p-2 text-center w-16">{t("flashcards.previewStatus")}</th>
                 </tr>
@@ -334,7 +333,7 @@
 
       <!-- Right Column: Dedicated Player Sidebar -->
       {#if mediaPath}
-        <div class="w-[360px] shrink-0 border-l border-gray-800 bg-gray-950/35 p-4 flex flex-col justify-between min-h-0 select-none">
+        <div class="w-[360px] shrink-0 border-s border-gray-800 bg-gray-950/35 p-4 flex flex-col justify-between min-h-0 select-none">
           <!-- Player Container (Video/Audio/Placeholder) -->
           <div class="flex flex-col gap-4 flex-1 overflow-y-auto">
             <div class="flex items-center justify-between border-b border-gray-800 pb-2">
@@ -462,7 +461,7 @@
           void writeClipboard(previewStore.contextMenuLine!.subs1_text, t("common.copied"));
           previewStore.closeContextMenu();
         }}
-        class="w-full text-left px-4 py-2 text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors cursor-pointer"
+        class="w-full text-start px-4 py-2 text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors cursor-pointer"
       >
         {t("flashcards.previewCopyOriginal")}
       </button>
@@ -474,7 +473,7 @@
             void writeClipboard(previewStore.contextMenuLine!.subs2_text || "", t("common.copied"));
             previewStore.closeContextMenu();
           }}
-          class="w-full text-left px-4 py-2 text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors cursor-pointer"
+          class="w-full text-start px-4 py-2 text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors cursor-pointer"
         >
           {t("flashcards.previewCopyReference")}
         </button>
@@ -488,7 +487,7 @@
           previewStore.toggleLineActive(previewStore.contextMenuLine as PreviewLine);
           previewStore.closeContextMenu();
         }}
-        class="w-full text-left px-4 py-2 text-xs font-semibold transition-colors cursor-pointer
+        class="w-full text-start px-4 py-2 text-xs font-semibold transition-colors cursor-pointer
           {previewStore.contextMenuLine.active
             ? 'text-red-400 hover:bg-red-500/10'
             : 'text-emerald-400 hover:bg-emerald-500/10'}"

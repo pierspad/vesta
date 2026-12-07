@@ -79,6 +79,6 @@
     aria-checked={checked}
     aria-label={label}
   >
-    <div class="bg-white w-4 h-4 rounded-full shadow-md transform transition-transform duration-200 {checked ? 'translate-x-4' : 'translate-x-0'}"></div>
+    <div class="bg-white w-4 h-4 rounded-full shadow-md transform transition-transform duration-200 {checked ? 'translate-x-4 rtl:-translate-x-4' : 'translate-x-0'}"></div>
   </button>
 </div>

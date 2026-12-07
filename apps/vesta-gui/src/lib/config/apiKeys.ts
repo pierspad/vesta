@@ -18,7 +18,7 @@ export type ApiProviderId =
   | "local_whisper"
   | "local_ocr"
   | "custom_whisper"
-  // legacy, mantenuti per retrocompatibilità nello storage
+  // legacy, kept for storage backwards compatibility
   | "openai"
   | "anthropic";
 
@@ -31,12 +31,12 @@ export interface ApiKeyConfig {
   apiKey: string;
   apiUrl?: string;
   capabilities?: ApiCapability[];
-  modelName?: string;  // Nome modello preferito
+  modelName?: string;  // Preferred model name
   isDefault?: boolean;
   isValid?: boolean;
 }
 
-// Helper per caricare e validare le chiavi API
+// Helper to load and validate API keys
 export function loadAndValidateApiKeys(): ApiKeyConfig[] {
   const saved = vestaConfig.getItem("vesta-api-keys");
   if (!saved) return withBuiltinEndpoints([]);
@@ -62,17 +62,17 @@ export function loadAndValidateApiKeys(): ApiKeyConfig[] {
       "custom_whisper",
     ]);
 
-    // Migra i tipi legacy e filtra le chiavi non valide.
-    // Regola: una chiave viene riclassificata solo quando la conversione è
-    // certa (le chiavi Google iniziano con "AIza"); tutto il resto viene
-    // scartato — forzare una chiave sconosciuta a "google" produrrebbe solo
-    // errori 401 a runtime difficili da diagnosticare.
+    // Migrate legacy types and filter out invalid keys.
+    // Rule: a key is reclassified only when the conversion is certain
+    // (Google keys start with "AIza"); everything else is discarded —
+    // forcing an unknown key to "google" would only cause hard-to-diagnose
+    // 401 errors at runtime.
     const converted = parsed.map((k: any) => {
-      // Se già ha un tipo valido, mantienilo
+      // Keep if it already has a valid type
       if (validTypes.has(k.apiType)) {
         return k;
       }
-      // Tipi legacy (gemini, ecc.): le chiavi Google iniziano con "AIza"
+      // Legacy types (gemini, etc.): Google keys start with "AIza"
       if (k.apiKey && k.apiKey.startsWith("AIza")) {
         return {
           ...k,

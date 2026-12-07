@@ -4,7 +4,7 @@
   import { FlashcardPreviewController } from "$lib/workflows/flashcardPreview";
   import { invokeCommand as invoke } from "$lib/services/tauriClient";
   import { setupWebviewDragDrop } from "$lib/utils/dragDrop";
-  import { onDestroy, onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack, type Component } from "svelte";
   import { locale } from "$lib/i18n";
   import type { EpisodeEntry } from "$lib/utils/seriesFileMatching";
   import { saveActiveNoteTypeId } from "$lib/types/noteTypes";
@@ -12,7 +12,6 @@
   import { smartMatchingStore } from "$lib/stores/smartMatchingStore.svelte";
   import { uiMode } from "$lib/stores/uiModeStore.svelte";
   import { fontStore } from "$lib/stores/fontStore.svelte";
-  import FlashcardsPreviewModal from "$lib/modals/FlashcardsPreviewModal.svelte";
   import { previewStore } from "$lib/stores/previewStore.svelte";
   import type { AudioTrackInfo } from "$lib/types/flashcardMediaTypes";
   import CardFiltersPanel from "$lib/panels/CardFiltersPanel.svelte";
@@ -86,6 +85,19 @@
   let loadedAudioMedia: string | undefined;
   let lastAppliedHandoffNonce = 0;
   let cancelRequested = false;
+  let previewModal = $state<Component<any> | null>(null);
+
+  $effect(() => {
+    if (previewStore.visible && !previewModal) {
+      void import("$lib/modals/FlashcardsPreviewModal.svelte")
+        .then(({ default: component }) => {
+          previewModal = component;
+        })
+        .catch((error) => {
+          console.error("Failed to load FlashcardsPreviewModal", error);
+        });
+    }
+  });
 
   const showSnackbar = createSnackbarNotifier();
   const requirementFeedback = new RequirementFeedback<"files">();
@@ -458,7 +470,8 @@
     onDismissFontBanner={settings.dismissFontBanner}
   />
 
-  {#if previewStore.visible}
+  {#if previewStore.visible && previewModal}
+    {@const FlashcardsPreviewModal = previewModal}
     <FlashcardsPreviewModal
       mediaPath={previewMediaPath}
       mediaType={previewMediaType}

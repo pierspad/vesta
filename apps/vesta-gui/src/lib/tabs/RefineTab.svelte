@@ -665,10 +665,9 @@
               {t("refine.title")}
             </h3>
             {#if !aiStore.killSwitchActive}
-              <div class="relative flex items-center p-1 bg-white/5 border border-white/10 rounded-xl w-[220px] ml-auto shrink-0 select-none">
+              <div class="relative flex items-center p-1 bg-white/5 border border-white/10 rounded-xl w-[220px] ms-auto shrink-0 select-none">
                 <div
-                  class="absolute top-1 bottom-1 rounded-lg bg-indigo-600 shadow-md shadow-indigo-950/40 transition-all duration-300 ease-out pointer-events-none"
-                  style="left: {mode === 'manual' ? '4px' : 'calc(50% + 2px)'}; width: calc(50% - 6px);"
+                  class="absolute top-1 bottom-1 start-1 w-[calc(50%-4px)] rounded-lg bg-indigo-600 shadow-md shadow-indigo-950/40 transition-transform duration-300 ease-out pointer-events-none {mode === 'manual' ? 'translate-x-0' : 'translate-x-full rtl:-translate-x-full'}"
                 ></div>
                 <button
                   type="button"

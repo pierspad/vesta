@@ -2,17 +2,17 @@
   import type { Snippet } from "svelte";
 
   /**
-   * Stato vuoto standard: icona centrata + titolo + descrizione opzionale.
-   * Oggi ogni tab lo reinventa (icona diversa, testo diverso, a volte solo
-   * una chiave i18n grezza). Un solo componente per "qui non c'è ancora
-   * niente da vedere" tiene coerente look & tono in tutta l'app.
+   * Standard empty state: centered icon + title + optional description.
+   * Currently each tab reinvents this (different icon, different copy,
+   * sometimes just a raw i18n key). A single component for "nothing to see
+   * here yet" keeps look & tone consistent across the app.
    */
   interface Props {
     title: string;
     description?: string;
-    /** Path SVG (24x24, stroke). Default: icona "documento vuoto" generica. */
+    /** SVG path (24x24, stroke). Default: generic "empty document" icon. */
     iconPath?: string;
-    /** Azione opzionale sotto al testo (es. bottone "Carica file"). */
+    /** Optional action below the text (e.g., "Load file" button). */
     action?: Snippet;
   }
 

@@ -77,7 +77,7 @@
       </div>
     {/if}
     {#if result}
-      <div class="glass-card p-4 border-l-4 animate-fade-in shrink-0 {result.success ? 'border-green-500 bg-green-500/5' : 'border-red-500 bg-red-500/5'}">
+      <div class="glass-card p-4 border-s-4 animate-fade-in shrink-0 {result.success ? 'border-green-500 bg-green-500/5' : 'border-red-500 bg-red-500/5'}">
         <div class="flex items-center gap-3">
           {#if result.success}
             <svg class="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">

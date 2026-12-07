@@ -4,25 +4,25 @@ import { normalizeTierList } from "$lib/config/tierNormalization";
 
 // ─── Translation Tiers (priority list with automatic failover) ────────────────
 //
-// Una "tier list" è una lista ordinata di tier. tiers[0] è il tier a priorità
-// massima. Ogni tier contiene una o più entry; all'interno del tier le entry
-// vengono usate in round-robin, e quando un intero tier esaurisce i limiti si
-// passa automaticamente al tier successivo (failover, gestito dal backend Rust).
+// A "tier list" is an ordered list of tiers. tiers[0] is the highest-priority
+// tier. Each tier holds one or more entries; within a tier, entries are used
+// in round-robin, and when an entire tier exhausts its limits, execution
+// automatically fails over to the next tier (handled by the Rust backend).
 //
-// Una entry punta a una API key salvata (apiKeyId) e a un modello specifico:
-// così la stessa key può comparire più volte con modelli diversi nello stesso
-// tier, sfruttando quote separate per modello con un'unica chiave.
+// Each entry points to a saved API key (apiKeyId) and a specific model, so
+// the same key can appear multiple times with different models in the same
+// tier, taking advantage of per-model quotas with a single key.
 
 export interface TierEntry {
   id: string;
   provider: ApiProviderId;
-  /** Riferimento a ApiKeyConfig.id. Vuoto per provider locali senza key. */
+  /** Reference to ApiKeyConfig.id. Empty for keyless local providers. */
   apiKeyId: string;
-  /** Id del modello da chiamare. */
+  /** Model ID to call. */
   model: string;
-  /** Override opzionale RPM (richieste/minuto). */
+  /** Optional RPM override (requests/minute). */
   rpm?: number;
-  /** Budget opzionale di richieste per run. */
+  /** Optional per-run request budget. */
   maxRequests?: number;
 }
 
@@ -63,7 +63,7 @@ export function saveTiers(tiers: Tier[]): void {
   }
 }
 
-/** True se almeno una entry ha un modello valido (tier configurabili e usabili). */
+/** True if at least one entry has a valid model (tiers are configured and usable). */
 export function tiersHaveUsableEntries(tiers: Tier[]): boolean {
   return tiers.some((t) => t.entries.some((e) => e.model && e.model.trim().length > 0));
 }

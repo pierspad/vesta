@@ -241,7 +241,7 @@
     persist();
   }
 
-  // Label per il dropdown delle key
+  // Label for the keys dropdown
   function keyLabel(key: ApiKeyConfig): string {
     if (key.apiType === "local_whisper") return t("transcribe.engineLocal");
     if (isBuiltinEndpointId(key.id)) return key.name;

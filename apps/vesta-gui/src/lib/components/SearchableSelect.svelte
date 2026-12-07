@@ -261,13 +261,13 @@
 >
   <div class="relative">
     {#if selectedOption?.provider && !isOpen}
-      <div class="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10">
+      <div class="absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none z-10">
         <ProviderIcon provider={selectedOption.provider} size="w-5.5 h-5.5" glyph="w-3.5 h-3.5" rounded="rounded-md" />
       </div>
     {/if}
     {#if selectedOption?.icon && !isOpen}
       {#if iconMarkup(selectedOption.icon)}
-        <div class="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10 text-gray-400 flex items-center justify-center">
+        <div class="absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none z-10 text-gray-400 flex items-center justify-center">
           {@html iconMarkup(selectedOption.icon)!}
         </div>
       {/if}
@@ -291,7 +291,7 @@
       readonly={!searchable}
       disabled={disabled}
       class="searchable-select-input w-full disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-white/[0.02] {!searchable ? 'cursor-pointer select-none' : ''}"
-      style:padding-left={(selectedOption?.provider || (selectedOption?.icon && iconMarkup(selectedOption.icon))) && !isOpen ? "38px" : ""}
+      style:padding-inline-start={(selectedOption?.provider || (selectedOption?.icon && iconMarkup(selectedOption.icon))) && !isOpen ? "38px" : ""}
       autocomplete="off"
     />
     <button
@@ -310,7 +310,7 @@
           inputElement?.focus();
         }
       }}
-      class="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center text-gray-400 transition-transform duration-200 {isOpen
+      class="absolute end-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center text-gray-400 transition-transform duration-200 {isOpen
         ? 'rotate-180'
         : ''}"
     >
@@ -360,29 +360,29 @@
             data-index={index}
             onclick={() => selectOption(option)}
             onmouseenter={() => (highlightedIndex = index)}
-            class="searchable-select-option w-full text-left
+            class="searchable-select-option w-full text-start
               {index === highlightedIndex
               ? 'highlighted text-white'
               : 'text-gray-300'}
               {option.value === value ? 'selected' : ''}"
           >
             {#if option.provider}
-              <span class="mr-2 shrink-0">
+              <span class="me-2 shrink-0">
                 <ProviderIcon provider={option.provider} size="w-5.5 h-5.5" glyph="w-3.5 h-3.5" rounded="rounded-md" />
               </span>
             {/if}
             {#if option.icon}
               {#if iconMarkup(option.icon)}
-                <span class="mr-2 flex h-4 w-5 shrink-0 items-center justify-center">{@html iconMarkup(option.icon)!}</span>
+                <span class="me-2 flex h-4 w-5 shrink-0 items-center justify-center">{@html iconMarkup(option.icon)!}</span>
               {:else}
-                <span class="mr-2 flex h-4 w-5 shrink-0 items-center justify-center">{option.icon}</span>
+                <span class="me-2 flex h-4 w-5 shrink-0 items-center justify-center">{option.icon}</span>
               {/if}
             {/if}
             <span>{option.label}</span>
             {#if option.value === value}
               <svg
                 aria-hidden="true"
-                class="w-4 h-4 ml-auto shrink-0 text-indigo-400"
+                class="w-4 h-4 ms-auto shrink-0 text-indigo-400"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -411,7 +411,9 @@
     background: var(--control-bg) !important;
     border: 1px solid var(--control-border);
     border-radius: 10px;
-    padding: 11px 40px 11px 14px;
+    padding-block: 11px;
+    padding-inline-start: 14px;
+    padding-inline-end: 40px;
     color: white;
     transition: border-color 0.12s ease, background-color 0.12s ease;
     font-size: 0.875rem;
@@ -502,7 +504,9 @@
 
   :global(.compact-select) .searchable-select-input {
     min-height: 42px;
-    padding: 10px 38px 10px 12px;
+    padding-block: 10px;
+    padding-inline-start: 12px;
+    padding-inline-end: 38px;
     font-size: 0.75rem;
   }
 

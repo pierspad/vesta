@@ -315,7 +315,7 @@ export class FlashcardsEpisodeController {
         "target-subs",
       );
     } catch (e: unknown) {
-      console.error("[DragDrop] Errore nell'elaborazione smart della serie:", e);
+      console.error("[DragDrop] Error during smart series processing:", e);
     }
   };
 

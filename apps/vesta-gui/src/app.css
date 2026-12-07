@@ -376,6 +376,17 @@ input[type="range"].slider-playback {
   transition: opacity 0.15s ease;
 }
 
+input[type="range"].slider-playback:dir(rtl),
+[dir="rtl"] input[type="range"].slider-playback {
+  background: linear-gradient(
+    to left,
+    #38bdf8 0%,
+    #38bdf8 var(--slider-progress, 0%),
+    rgba(255, 255, 255, 0.14) var(--slider-progress, 0%),
+    rgba(255, 255, 255, 0.14) 100%
+  );
+}
+
 input[type="range"].slider-playback::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;

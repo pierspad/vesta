@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mount, tick, unmount } from "svelte";
 import SyncTab from "./SyncTab.svelte";
 import SyncTabActiveHarness from "$lib/test/fixtures/SyncTabActiveHarness.svelte";
-import { HandoffBox } from "./flashcardsHandoffState.svelte";
+import { HandoffBox } from "$lib/test/fixtures/flashcardsHandoffState.svelte";
 import { whisperModelsStore } from "$lib/stores/whisperModelsStore.svelte";
 import { aiStore } from "$lib/stores/aiStore.svelte";
 import { invokeCommand } from "$lib/services/tauriClient";
@@ -206,7 +206,12 @@ it("does not play audio or scroll when deactivated while goToCheckpoint is await
     expect(video.getAttribute("src")).toContain("http://127.0.0.1:");
 
     // Positive control: when active with audio loaded, goToCheckpoint reaches video.play().
-    mocks.onDrop!(["film-active.srt"]);
+    target.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "g",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    }));
     await vi.waitFor(() => {
       expect(playSpy).toHaveBeenCalledOnce();
     });
@@ -217,7 +222,12 @@ it("does not play audio or scroll when deactivated while goToCheckpoint is await
 
     // Simulate tab deactivation while sync_get_subtitle is still in flight.
     pendingSubtitle = deferred<ReturnType<typeof makeSubtitle>>();
-    mocks.onDrop!(["film-race.srt"]);
+    target.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "g",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    }));
     await vi.waitFor(() => {
       expect(pendingSubtitleRequested).toBe(true);
     });

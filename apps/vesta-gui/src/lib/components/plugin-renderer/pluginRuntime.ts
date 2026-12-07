@@ -139,9 +139,22 @@ export function pulseOutline(target: HTMLElement): void {
   );
 }
 
-/** Svelte action that pulses a password field on mount when a missing-value warning is active. */
-export function pulseMissingPassword(target: HTMLElement, warning: string | undefined): void {
-  if (warning) pulseOutline(target);
+/** Svelte action that pulses a password field on mount or when a missing-value warning becomes active. */
+export function pulseMissingPassword(
+  target: HTMLElement,
+  warning: string | undefined,
+): { update: (next: string | undefined) => void } {
+  let activeWarning = Boolean(warning);
+  if (activeWarning) pulseOutline(target);
+  return {
+    update(next: string | undefined) {
+      const nextActive = Boolean(next);
+      if (!activeWarning && nextActive) {
+        pulseOutline(target);
+      }
+      activeWarning = nextActive;
+    },
+  };
 }
 
 /** Opens the guarded file/folder picker for a pathInput widget and triggers change on selection. */

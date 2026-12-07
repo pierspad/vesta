@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Component } from "svelte";
   import { locale } from "$lib/i18n";
   import { contextMenu as fitContextMenu } from "$lib/utils/contextMenu";
   import type { EpisodeEntry } from "$lib/utils/seriesFileMatching";
@@ -6,11 +7,8 @@
   import type { NoteTypeDef } from "$lib/types/noteTypes";
   import { episodeMediaEditorStore } from "$lib/stores/episodeMediaEditorStore.svelte";
   import EpisodeContextMenu from "$lib/components/EpisodeContextMenu.svelte";
-  import MatchDiagnosticsModal from "$lib/modals/MatchDiagnosticsModal.svelte";
-  import EpisodeMediaSettingsModal from "$lib/modals/EpisodeMediaSettingsModal.svelte";
-  import PathPreviewModal from "$lib/modals/PathPreviewModal.svelte";
   import SearchableSelect from "$lib/components/SearchableSelect.svelte";
-  import EpisodeEditorModal, { type EpisodeFileField } from "./EpisodeEditorModal.svelte";
+  import type { EpisodeFileField } from "./EpisodeEditorModal.svelte";
   import type { NoteTypeOption } from "./flashcardsHelpers";
 
   interface Props {
@@ -94,6 +92,56 @@
   }: Props = $props();
 
   let t = $derived($locale);
+
+  type LazyComponent = Component<any>;
+  let matchDiagnosticsModal = $state<LazyComponent | null>(null);
+  let episodeEditorModal = $state<LazyComponent | null>(null);
+  let episodeMediaSettingsModal = $state<LazyComponent | null>(null);
+  let pathPreviewModal = $state<LazyComponent | null>(null);
+
+  function loadLazyModal(
+    isOpen: boolean,
+    loaded: LazyComponent | null,
+    loader: () => Promise<{ default: LazyComponent }>,
+    assign: (component: LazyComponent) => void,
+    label: string,
+  ) {
+    if (!isOpen || loaded) return;
+    void loader()
+      .then(({ default: component }) => assign(component))
+      .catch((error) => console.error(`Failed to load ${label}`, error));
+  }
+
+  $effect(() => {
+    loadLazyModal(
+      Boolean(inspectedMatch),
+      matchDiagnosticsModal,
+      () => import("$lib/modals/MatchDiagnosticsModal.svelte"),
+      (c) => { matchDiagnosticsModal = c; },
+      "MatchDiagnosticsModal",
+    );
+    loadLazyModal(
+      Boolean(editingEpisode),
+      episodeEditorModal,
+      () => import("./EpisodeEditorModal.svelte"),
+      (c) => { episodeEditorModal = c; },
+      "EpisodeEditorModal",
+    );
+    loadLazyModal(
+      Boolean(episodeMediaEditorStore.episode && episodeMediaEditorStore.overrides),
+      episodeMediaSettingsModal,
+      () => import("$lib/modals/EpisodeMediaSettingsModal.svelte"),
+      (c) => { episodeMediaSettingsModal = c; },
+      "EpisodeMediaSettingsModal",
+    );
+    loadLazyModal(
+      Boolean(expandedPathField),
+      pathPreviewModal,
+      () => import("$lib/modals/PathPreviewModal.svelte"),
+      (c) => { pathPreviewModal = c; },
+      "PathPreviewModal",
+    );
+  });
 </script>
 
 {#if episodeContextMenu}
@@ -163,7 +211,8 @@
   </div>
 {/if}
 
-{#if inspectedMatch}
+{#if inspectedMatch && matchDiagnosticsModal}
+  {@const MatchDiagnosticsModal = matchDiagnosticsModal}
   <MatchDiagnosticsModal
     episode={inspectedMatch}
     focusedPath={inspectedMatchPath}
@@ -175,13 +224,14 @@
   />
 {/if}
 
-{#if editingEpisode}
+{#if editingEpisode && episodeEditorModal}
+  {@const EpisodeEditorModal = episodeEditorModal}
   <EpisodeEditorModal
     {editingEpisode}
     {noteTypeOptions}
     {getEpisodeNoteType}
     episodeIndex={editingEpisodeIndex ?? undefined}
-    onNoteTypeChange={(_index, id) => onUpdateEditingNoteType(id)}
+    onNoteTypeChange={(_index: number, id: string) => onUpdateEditingNoteType(id)}
     onlyField={editingEpisodeField}
     {activeNoteType}
     {dropMediaHint}
@@ -190,46 +240,52 @@
     onRevert={onRevertEpisodeEditor}
     onSelectFile={onSelectEpisodeFile}
     onClearField={onClearEpisodeField}
-    onExpandField={(field) => onExpandPathField(field)}
+    onExpandField={(field: string) => onExpandPathField(field)}
   />
 {/if}
 
-<EpisodeMediaSettingsModal
-  {mediaOverrideClass}
-  noteTypeDirty={mediaNoteTypeId !== initialMediaNoteTypeId}
-  onSave={onSaveEpisodeMediaSettings}
-  onReset={onResetEpisodeMediaSettings}
->
-  {#snippet noteTypeControl()}
-    <label class="mb-4 block space-y-2 text-sm text-gray-300">
-      <span>{t("settings.noteType")}</span>
-      <SearchableSelect
-        options={noteTypeOptions.map(option => option.value === "default" && episodeMediaEditorStore.episode ? { ...option, label: `${t("flashcards.automaticNoteType")} · ${getEpisodeNoteType({ ...episodeMediaEditorStore.episode, noteTypeId: undefined }).name}`, displayLabel: getEpisodeNoteType({ ...episodeMediaEditorStore.episode, noteTypeId: undefined }).name } : option)}
-        value={mediaNoteTypeId}
-        onchange={(id) => (mediaNoteTypeId = id)}
-        ariaLabel={t("settings.noteType")}
-        placeholder={t("settings.noteType")}
-        noResultsText={t("common.noResults")}
-      />
-    </label>
-  {/snippet}
-</EpisodeMediaSettingsModal>
+{#if episodeMediaEditorStore.episode && episodeMediaEditorStore.overrides && episodeMediaSettingsModal}
+  {@const EpisodeMediaSettingsModal = episodeMediaSettingsModal}
+  <EpisodeMediaSettingsModal
+    {mediaOverrideClass}
+    noteTypeDirty={mediaNoteTypeId !== initialMediaNoteTypeId}
+    onSave={onSaveEpisodeMediaSettings}
+    onReset={onResetEpisodeMediaSettings}
+  >
+    {#snippet noteTypeControl()}
+      <label class="mb-4 block space-y-2 text-sm text-gray-300">
+        <span>{t("settings.noteType")}</span>
+        <SearchableSelect
+          options={noteTypeOptions.map(option => option.value === "default" && episodeMediaEditorStore.episode ? { ...option, label: `${t("flashcards.automaticNoteType")} · ${getEpisodeNoteType({ ...episodeMediaEditorStore.episode, noteTypeId: undefined }).name}`, displayLabel: getEpisodeNoteType({ ...episodeMediaEditorStore.episode, noteTypeId: undefined }).name } : option)}
+          value={mediaNoteTypeId}
+          onchange={(id) => (mediaNoteTypeId = id)}
+          ariaLabel={t("settings.noteType")}
+          placeholder={t("settings.noteType")}
+          noResultsText={t("common.noResults")}
+        />
+      </label>
+    {/snippet}
+  </EpisodeMediaSettingsModal>
+{/if}
 
-<PathPreviewModal
-  isOpen={!!expandedPathField}
-  title={expandedPathField === "targetSubs" || expandedPathField === "targetSubsPath"
-    ? t("flashcards.targetLangSubs")
-    : expandedPathField === "output"
-      ? t("flashcards.outputDir")
-      : expandedPathField === "nativeSubs" || expandedPathField === "nativeSubsPath"
-        ? t("flashcards.nativeLangSubs")
-        : t("flashcards.mediaFile")}
-  value={expandedPathField === "targetSubs" || expandedPathField === "targetSubsPath"
-    ? editingEpisode?.targetSubsPath || episodes[0]?.targetSubsPath || ""
-    : expandedPathField === "output"
-      ? outputDir
-      : expandedPathField === "nativeSubs" || expandedPathField === "nativeSubsPath"
-        ? editingEpisode?.nativeSubsPath || episodes[0]?.nativeSubsPath || ""
-        : editingEpisode?.mediaPath || episodes[0]?.mediaPath || ""}
-  onclose={() => onExpandPathField(null)}
-/>
+{#if expandedPathField && pathPreviewModal}
+  {@const PathPreviewModal = pathPreviewModal}
+  <PathPreviewModal
+    isOpen={true}
+    title={expandedPathField === "targetSubs" || expandedPathField === "targetSubsPath"
+      ? t("flashcards.targetLangSubs")
+      : expandedPathField === "output"
+        ? t("flashcards.outputDir")
+        : expandedPathField === "nativeSubs" || expandedPathField === "nativeSubsPath"
+          ? t("flashcards.nativeLangSubs")
+          : t("flashcards.mediaFile")}
+    value={expandedPathField === "targetSubs" || expandedPathField === "targetSubsPath"
+      ? editingEpisode?.targetSubsPath || episodes[0]?.targetSubsPath || ""
+      : expandedPathField === "output"
+        ? outputDir
+        : expandedPathField === "nativeSubs" || expandedPathField === "nativeSubsPath"
+          ? editingEpisode?.nativeSubsPath || episodes[0]?.nativeSubsPath || ""
+          : editingEpisode?.mediaPath || episodes[0]?.mediaPath || ""}
+    onclose={() => onExpandPathField(null)}
+  />
+{/if}

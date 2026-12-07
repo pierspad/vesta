@@ -69,7 +69,7 @@
   {#snippet background()}
     {#if generationStore.isProcessing}
       <div
-        class="absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-500/15 to-teal-500/20 transition-all duration-300 ease-out z-0 pointer-events-none"
+        class="absolute inset-y-0 start-0 bg-gradient-to-r from-emerald-500/15 to-teal-500/20 transition-all duration-300 ease-out z-0 pointer-events-none"
         style="width: {generationStore.progress}%"
       ></div>
       <div
@@ -164,8 +164,7 @@
           >
             <!-- Sliding indicator background -->
             <div 
-              class="absolute top-0.5 bottom-0.5 left-0.5 rounded-md bg-violet-500/20 border border-violet-500/50 transition-all duration-200 ease-out"
-              style="width: 160px; transform: translateX({generationStore.seriesOutputMode === 'separate' ? '0px' : '160px'});"
+              class="absolute top-0.5 bottom-0.5 start-0.5 w-[160px] rounded-md bg-violet-500/20 border border-violet-500/50 transition-all duration-200 ease-out {generationStore.seriesOutputMode === 'separate' ? 'translate-x-0' : 'translate-x-[160px] rtl:-translate-x-[160px]'}"
             ></div>
 
             <button
@@ -188,8 +187,8 @@
             <!-- Custom tooltip -->
             {#if isApkgSwitchEnabled}
               <div use:viewportTooltip
-                class="pointer-events-none absolute bottom-full z-50 mb-3 -translate-x-1/2 rounded-xl border border-violet-500/30 bg-gray-950/95 p-3 text-center text-xs text-violet-300 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-[opacity,transform] duration-75 delay-0 opacity-0 group-hover/sw:opacity-100 group-hover/sw:translate-y-0 translate-y-1 whitespace-normal max-w-[280px] w-max"
-                style="left: {generationStore.seriesOutputMode === 'separate' ? '82px' : '242px'};"
+                class="pointer-events-none absolute bottom-full z-50 mb-3 -translate-x-1/2 rtl:translate-x-1/2 rounded-xl border border-violet-500/30 bg-gray-950/95 p-3 text-center text-xs text-violet-300 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-[opacity,transform] duration-75 delay-0 opacity-0 group-hover/sw:opacity-100 group-hover/sw:translate-y-0 translate-y-1 whitespace-normal max-w-[280px] w-max"
+                style="inset-inline-start: {generationStore.seriesOutputMode === 'separate' ? '82px' : '242px'};"
               >
                 {generationStore.seriesOutputMode === 'separate' ? t("flashcards.outputPerEpisodeDesc") : t("flashcards.outputSingleApkgDesc")}
               </div>
@@ -307,12 +306,12 @@
             {#if !canRunFlashcards}
               <div use:viewportTooltip={{ visible: generationPromptOpen }}
                 id="flashcards-generate-requirements"
-                class="pointer-events-none absolute bottom-full left-1/2 z-40 mb-3 w-[min(22rem,calc(100vw-3rem))] -translate-x-1/2 rounded-xl border border-amber-400/30 bg-gray-950/95 p-3 text-left text-xs text-gray-200 opacity-0 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-all duration-150 delay-0 group-hover:delay-300 group-hover:opacity-100 group-hover:translate-y-0 {generationPromptOpen ? 'opacity-100 translate-y-0' : 'translate-y-1'}"
+                class="pointer-events-none absolute bottom-full left-1/2 z-40 mb-3 w-[min(22rem,calc(100vw-3rem))] -translate-x-1/2 rounded-xl border border-amber-400/30 bg-gray-950/95 p-3 text-start text-xs text-gray-200 opacity-0 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-all duration-150 delay-0 group-hover:delay-300 group-hover:opacity-100 group-hover:translate-y-0 {generationPromptOpen ? 'opacity-100 translate-y-0' : 'translate-y-1'}"
               >
                 <p class="mb-2 font-semibold text-amber-200">
                   {t("flashcards.missingSteps")}
                 </p>
-                <ol class="list-decimal space-y-1 pl-4 text-gray-300">
+                <ol class="list-decimal space-y-1 ps-4 text-gray-300">
                   {#each generationRequirements as requirement}
                     <li>{requirement.label}</li>
                   {/each}

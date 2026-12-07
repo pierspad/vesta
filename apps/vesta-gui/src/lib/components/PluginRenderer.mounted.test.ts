@@ -1400,3 +1400,43 @@ it("opens the containing folder of a plugin output through the native host", asy
   await tick();
   expect(invokeCommand).toHaveBeenCalledWith("open_output_path", { path: "/downloads/Movie-HI.srt", folder: true });
 });
+
+it("ignores late loadScreen and handleAction RPC completions after unmount", async () => {
+  const { snackbar } = await import("$lib/stores/snackbarStore.svelte");
+  const snackSpy = vi.spyOn(snackbar, "show");
+
+  let rejectRender!: (err: Error) => void;
+  mockRender.mockReturnValueOnce(new Promise((_, rej) => { rejectRender = rej; }));
+  const target1 = document.createElement("div");
+  document.body.append(target1);
+  const comp1 = mount(PluginRenderer, { target: target1, props: { pluginId: "test-plugin", screen: "main", active: true } });
+  await tick();
+  await unmount(comp1);
+  rejectRender(new Error("late render failure"));
+  await Promise.resolve();
+  await tick();
+  expect(snackSpy).not.toHaveBeenCalled();
+
+  let resolveAction!: (res: unknown) => void;
+  mockDispatch.mockReturnValueOnce(new Promise((res) => { resolveAction = res; }));
+  const target2 = document.createElement("div");
+  document.body.append(target2);
+  const comp2 = mount(PluginRenderer, {
+    target: target2,
+    props: {
+      pluginId: "test-plugin",
+      screen: "main",
+      active: true,
+      initialRoot: { type: "button", id: "go", label: "Go" },
+    },
+  });
+  await tick();
+  target2.querySelector<HTMLButtonElement>("#widget-go")!.click();
+  await tick();
+  await unmount(comp2);
+  resolveAction({ snackbar: { message: "Should not appear", type: "error" } });
+  await Promise.resolve();
+  await tick();
+  expect(snackSpy).not.toHaveBeenCalled();
+  snackSpy.mockRestore();
+});

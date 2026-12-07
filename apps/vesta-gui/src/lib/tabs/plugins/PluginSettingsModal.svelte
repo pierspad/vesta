@@ -1,5 +1,6 @@
 <script lang="ts">
   import { locale } from "$lib/i18n";
+  import { focusTrap } from "$lib/actions/focusTrap";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { uiMode } from "$lib/stores/uiModeStore.svelte";
   import type { InstalledPlugin } from "$lib/services/pluginClient";
@@ -18,10 +19,24 @@
 </script>
 
 {#if plugin.manifest.settings}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-    <div class="w-full max-w-lg rounded-2xl border border-white/10 bg-gray-900 p-6 flex flex-col gap-5 shadow-2xl">
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+    onclick={(e) => {
+      if (e.target === e.currentTarget) onClose();
+    }}
+  >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="plugin-settings-modal-title"
+      tabindex="-1"
+      use:focusTrap={{ enabled: true, onEscape: onClose }}
+      class="w-full max-w-lg rounded-2xl border border-white/10 bg-gray-900 p-6 flex flex-col gap-5 shadow-2xl"
+    >
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
-        <h3 class="text-base font-bold text-white">{plugin.name} — {t("common.settings")}</h3>
+        <h3 id="plugin-settings-modal-title" class="text-base font-bold text-white">{plugin.name} — {t("common.settings")}</h3>
         <button
           type="button"
           class="text-gray-400 hover:text-white cursor-pointer p-1"
@@ -40,7 +55,7 @@
                 type="button"
                 role="checkbox"
                 aria-checked={Boolean(values[field.id])}
-                class="flex items-center gap-3 p-3 rounded-xl border transition-all text-left cursor-pointer {Boolean(values[field.id]) ? 'border-indigo-500/50 bg-indigo-500/10 text-white' : 'border-white/10 bg-white/[0.03] text-gray-300 hover:bg-white/[0.06]'}"
+                class="flex items-center gap-3 p-3 rounded-xl border transition-all text-start cursor-pointer {Boolean(values[field.id]) ? 'border-indigo-500/50 bg-indigo-500/10 text-white' : 'border-white/10 bg-white/[0.03] text-gray-300 hover:bg-white/[0.06]'}"
                 onclick={() => values[field.id] = !values[field.id]}
               >
                 <div class="w-5 h-5 rounded-lg border flex items-center justify-center transition-colors {Boolean(values[field.id]) ? 'border-indigo-400 bg-indigo-600 text-white' : 'border-white/20 bg-black/20 text-transparent'}">
@@ -63,7 +78,7 @@
                     type={field.type === "password" ? (revealedPasswords[field.id] ? "text" : "password") : field.type === "number" ? "number" : "text"}
                     bind:value={values[field.id]}
                     placeholder={field.description ?? ""}
-                    class="h-10 px-3 {field.type === 'password' ? 'pr-10' : ''} w-full rounded-xl border border-white/10 bg-white/5 text-sm text-gray-100 placeholder-gray-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-colors"
+                    class="h-10 px-3 {field.type === 'password' ? 'pe-10' : ''} w-full rounded-xl border border-white/10 bg-white/5 text-sm text-gray-100 placeholder-gray-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-colors"
                   />
                   {#if field.type === "password"}
                     <button
@@ -72,7 +87,7 @@
                       aria-label={t("settings.toggleVisibility")}
                       title={t("settings.toggleVisibility")}
                       onclick={() => { revealedPasswords[field.id] = !revealedPasswords[field.id]; }}
-                      class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-200 transition-colors cursor-pointer"
+                      class="absolute inset-y-0 end-0 flex items-center pe-3 text-gray-400 hover:text-gray-200 transition-colors cursor-pointer"
                     >
                       {#if revealedPasswords[field.id]}
                         <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">

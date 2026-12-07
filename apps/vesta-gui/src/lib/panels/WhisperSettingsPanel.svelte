@@ -291,7 +291,7 @@
       <p class="text-2xl font-bold text-white">{store.downloadedWhisperCount}/{store.whisperModels.length}</p>
     </div>
     <div class="p-4 rounded-xl bg-white/5 border border-white/10">
-      <p class="text-xs uppercase tracking-wide text-gray-500 mb-1">{t("settings.default")}</p>
+      <p class="text-xs uppercase tracking-wide text-gray-400 mb-1">{t("settings.default")}</p>
       <p class="text-2xl font-bold text-white">{store.whisperModels.some((m) => m.id === store.defaultWhisperModel && m.downloaded) && store.defaultWhisperModel ? (t(`transcribe.model${store.defaultWhisperModel.charAt(0).toUpperCase()}${store.defaultWhisperModel.slice(1)}`) || store.defaultWhisperModel) : "—"}</p>
     </div>
     <div class="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
@@ -323,7 +323,7 @@
           ? 'bg-cyan-500/20 border-cyan-500/50 text-white shadow-[0_0_15px_rgba(6,182,212,0.15)]'
           : model.downloaded
             ? 'bg-white/10 hover:bg-white/20 border-white/20 text-gray-200'
-            : 'bg-white/5 hover:bg-white/10 border-transparent text-gray-500 opacity-60 hover:opacity-90'}
+            : 'bg-white/5 hover:bg-white/10 border-transparent text-gray-400 opacity-60 hover:opacity-90'}
           {highlightedModelId === model.id ? 'requirement-pulse' : ''}"
         title={model.downloaded ? t("settings.whisperDownloadedHint") : t("settings.whisperNotDownloadedHint")}
       >
@@ -392,7 +392,7 @@
         <div class="font-bold text-sm">
           {t(`transcribe.model${model.id.charAt(0).toUpperCase()}${model.id.slice(1)}`) || model.name}
         </div>
-        <div class="text-[10px] text-gray-500 mt-1">{model.size}</div>
+        <div class="text-[10px] text-gray-400 mt-1">{model.size}</div>
         {#if !model.downloaded}
           <div class="text-[9px] text-amber-400/70 mt-0.5">
             {#if store.downloadingModelId === model.id}
@@ -455,9 +455,9 @@
             <svg class="w-5 h-5 shrink-0 text-emerald-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d={model.id === "webrtc" ? "m13 2-9 12h7l-1 8 10-12h-7l1-8Z" : "M9 12l2 2 4-4M12 3l8 4v5c0 5-8 9-8 9s-8-4-8-9V7l8-4Z"} /></svg>
             <span class="text-sm font-bold text-white">{uiMode.expertMode ? t(model.id === "webrtc" ? "vad.fastExpert" : "vad.accurateExpert") : t(model.id === "webrtc" ? "vad.fastLight" : "vad.accurateHeavy")}</span>
             {#if model.id === DEFAULT_VAD_MODEL_ID}
-              <span class="text-[9px] text-gray-500 uppercase tracking-wide">{t("settings.default")}</span>
+              <span class="text-[9px] text-gray-400 uppercase tracking-wide">{t("settings.default")}</span>
             {/if}
-            {#if model.id !== "webrtc"}<span class="text-[10px] text-gray-500">{model.size}</span>{/if}
+            {#if model.id !== "webrtc"}<span class="text-[10px] text-gray-400">{model.size}</span>{/if}
             {#if model.downloaded && isActive}
               <span class="text-[9px] font-bold text-emerald-400 uppercase tracking-wide">{t("settings.ready")}</span>
             {/if}

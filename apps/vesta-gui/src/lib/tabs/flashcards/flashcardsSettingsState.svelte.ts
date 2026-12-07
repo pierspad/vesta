@@ -152,7 +152,7 @@ export class FlashcardsSettingsState {
   getNativeLanguagePreference = (): string => {
     return (
       loadDefaultLanguagePref(DEFAULT_NATIVE_LANGUAGE_KEY) ||
-      loadDefaultLanguagePref(DEFAULT_TARGET_LANGUAGE_KEY, "it")
+      loadDefaultLanguagePref(DEFAULT_TARGET_LANGUAGE_KEY, "en")
     );
   };
 

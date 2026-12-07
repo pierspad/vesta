@@ -4,35 +4,35 @@
   let t = $derived($locale);
 
   /**
-   * Shell condiviso da TranscribeTiers.svelte e TranslationTiers.svelte:
-   * accordion dei tier (header con chevron/badge/priorità, sposta su/giù,
-   * rimuovi), stato di collapse, e i due empty state ("nessuna key" /
-   * "nessun tier"). Prima dell'estrazione i due file duplicavano ~90 righe
-   * di questo markup pressoché byte-per-byte (vedi REFACTOR-PLAN.md §3.1).
+   * Shared shell for TranscribeTiers.svelte and TranslationTiers.svelte:
+   * tier accordion (header with chevron/badge/priority, move up/down,
+   * remove), collapse state, and both empty states ("no key" / "no tier").
+   * Before extraction the two files duplicated ~90 lines of this markup
+   * nearly byte-for-byte (see REFACTOR-PLAN.md §3.1).
    *
-   * Cosa NON fa: non sa nulla delle singole entry (provider, modello, RPM,
-   * download di modelli Whisper, discovery LLM, ecc.) — quella parte resta
-   * specifica di ogni feature e viene passata come snippet `tierBody`,
-   * perché è lì che le due implementazioni divergono davvero.
+   * What it does NOT do: it knows nothing about individual entries
+   * (provider, model, RPM, Whisper model downloads, LLM discovery, etc.) —
+   * that part remains feature-specific and is passed as the `tierBody`
+   * snippet, since that's where the two implementations truly diverge.
    */
   interface Props {
     tiers: T[];
-    /** Messaggio mostrato quando `tiers` è vuoto. */
+    /** Message shown when `tiers` is empty. */
     emptyMessage: string;
-    /** Banner opzionale sopra la lista (es. "nessuna API key configurata"). */
+    /** Optional banner above the list (e.g., "no API key configured"). */
     warning?: Snippet;
     onRemoveTier: (index: number) => void;
     onMoveTier: (index: number, dir: -1 | 1) => void;
-    /** Titolo di un tier: default "Tier {n}", personalizzabile se serve. */
+    /** Tier title: defaults to "Tier {n}", customizable if needed. */
     tierLabel?: (index: number) => string;
-    /** Sotto-etichetta di priorità: default gestito dal chiamante via i18n. */
+    /** Priority sub-label: default handled by caller via i18n. */
     priorityLabel: (index: number) => string;
     moveUpLabel: string;
     moveDownLabel: string;
     removeTierLabel: string;
     /** Minimum number of tiers that must remain; disables remove when `tiers.length <= minTiers`. */
     minTiers?: number;
-    /** Corpo di un tier (lista entry + bottone "aggiungi endpoint"): specifico della feature. */
+    /** Tier body (entry list + "add endpoint" button): feature-specific. */
     tierBody: Snippet<[tier: T, tierIndex: number]>;
   }
 

@@ -47,7 +47,7 @@
   let tiers = $state<Tier[]>([]);
   let apiKeys = $state<ApiKeyConfig[]>([]);
 
-  // Provider che richiedono una API key (per i suggerimenti su come aggiungerla).
+  // Providers that require an API key (for hints on how to add one).
   function keysForProvider(provider: string): ApiKeyConfig[] {
     return apiKeys.filter((k) => k.apiType === provider);
   }
@@ -65,9 +65,9 @@
   }
 
   // ─── Model auto-discovery ─────────────────────────────────────────────────────
-  // Per ogni (provider, key) interroghiamo a runtime l'endpoint dei modelli, così
-  // nuovi modelli compaiono senza dover aggiornare l'app. Cache in memoria + in
-  // localStorage (TTL 24h) per non rifare la chiamata a ogni render.
+  // Query the models endpoint at runtime for each (provider, key) so new
+  // models appear without needing to update the app. Cached in memory +
+  // localStorage (24h TTL) to avoid repeating the request on every render.
 
   function isLocalOcrEntry(entry: TierEntry): boolean {
     return capability === "itt" && (entry.provider === "local_ocr" || entry.apiKeyId === "local_ocr");
@@ -93,7 +93,7 @@
     void ensureModels(entry.provider, entry.apiKeyId, true);
   }
 
-  // Avvia la discovery per ogni entry presente (mount, cambio key, nuova entry).
+  // Trigger discovery for every present entry (mount, key change, new entry).
   $effect(() => {
     if (!active) return;
     const activeKeys = new Set<string>();
@@ -221,7 +221,7 @@
     persist();
   }
 
-  // Aggiorna l'API key di una entry e riallinea provider + modello.
+  // Update an entry's API key and realign provider + model.
   function onKeyChange(tierIndex: number, entryIndex: number, keyId: string) {
     if (keyId === "__add_provider__") {
       window.dispatchEvent(new CustomEvent("vesta-open-add-key-modal", { detail: { providerId: "custom", context: capability } }));
@@ -316,8 +316,8 @@
     return key.name && key.name !== provName ? `${provName} · ${key.name}` : provName;
   }
 
-  // Modelli mostrati per una entry: curati (con ★ consigliati) uniti a quelli
-  // scoperti a runtime dall'endpoint del provider (deduplicati per id).
+  // Models shown for an entry: curated (with ★ recommended) merged with
+  // runtime-discovered models from the provider endpoint (deduplicated by id).
   function entryModels(entry: TierEntry): { id: string; name: string; recommended?: boolean }[] {
     const merged = new Map<string, { id: string; name: string; recommended?: boolean }>();
     if (entry.provider !== "local") {
@@ -336,7 +336,7 @@
     return t("settings.localModelsPlaceholder");
   }
 
-  // Entry per cui l'utente ha scelto esplicitamente "modello personalizzato".
+  // Entries for which the user explicitly chose "custom model".
   let customModeIds = $state<Set<string>>(new Set());
 
   function setCustomMode(id: string, on: boolean) {
@@ -346,9 +346,9 @@
     customModeIds = next;
   }
 
-  // Una entry usa il modello custom (free text) quando: l'utente l'ha scelto,
-  // oppure il provider non ha modelli predefiniti, oppure il modello salvato
-  // non è tra quelli predefiniti.
+  // An entry uses the custom (free-text) model when: the user chose it,
+  // or the provider has no predefined models, or the saved model is not
+  // among the predefined ones.
   function isCustomModel(entry: TierEntry, models = entryModels(entry)): boolean {
     if (customModeIds.has(entry.id)) return true;
     if (models.length === 0) return true;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Icona sponsor riutilizzabile: badge con stile e glifo ufficiale della piattaforma.
+  // Reusable sponsor icon: badge with official platform styling and glyph.
   let {
     sponsor,
     size = "w-10 h-10",

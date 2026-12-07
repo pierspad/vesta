@@ -3,9 +3,8 @@ import * as vestaConfig from "$lib/config/vestaConfig";
 import { normalizeTierList } from "$lib/config/tierNormalization";
 
 // ─── Transcribe Tiers ──────────────────────────────────────────────────────────
-// Stesso schema di failover di translationTiers.ts, ma per la trascrizione
-// cloud; riusa newTierId/newTierEntryId (gli id non hanno bisogno di essere
-// distinti per dominio).
+// Same failover scheme as translationTiers.ts, but for cloud transcription;
+// reuses newTierId/newTierEntryId (IDs do not need to be domain-distinct).
 
 export interface TranscribeTierEntry {
   id: string;

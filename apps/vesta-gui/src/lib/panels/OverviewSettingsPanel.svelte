@@ -82,7 +82,7 @@
     {#each availableUILanguages as lang}
       <button
         onclick={() => setLanguage(lang.code)}
-        class="ui-language-button flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200 border text-left min-w-0
+        class="ui-language-button flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200 border text-start min-w-0
           {$currentLanguage === lang.code
           ? 'bg-indigo-500/20 border-indigo-500/50 text-white'
           : 'bg-white/5 hover:bg-white/10 text-gray-400 hover:text-gray-200 border-transparent hover:border-white/10'}"
@@ -109,13 +109,13 @@
     <div class="relative bg-black/20 border border-white/5 rounded-xl p-1 flex gap-2 w-full select-none">
       <!-- Sliding indicator background -->
       <div
-        class="absolute top-1 bottom-1 left-1 rounded-lg shadow-md transition-all duration-200 ease-out z-0
+        class="export-format-pill absolute top-1 bottom-1 start-1 rounded-lg shadow-md transition-all duration-200 ease-out z-0
           {exportFormatStore.exportFormat === 'apkg'
             ? 'bg-emerald-500/15 border border-emerald-500/30'
             : exportFormatStore.exportFormat === 'tsv'
               ? 'bg-violet-500/15 border border-violet-500/30'
               : 'bg-cyan-500/15 border border-cyan-500/30'}"
-        style="width: calc(33.333% - 6px); transform: translateX(calc({exportFormatStore.activeIdx * 100}% + {exportFormatStore.activeIdx * 8}px)); left: 4px;"
+        style="--pill-idx: {exportFormatStore.activeIdx};"
       ></div>
 
       <!-- APKG Option Button -->
@@ -123,7 +123,7 @@
         type="button"
         onclick={() => exportFormatStore.setExportFormat("apkg")}
         aria-pressed={exportFormatStore.exportFormat === "apkg"}
-        class="flex-1 text-left p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-4 cursor-pointer"
+        class="flex-1 text-start p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-4 cursor-pointer"
       >
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -151,7 +151,7 @@
         type="button"
         onclick={() => exportFormatStore.setExportFormat("tsv")}
         aria-pressed={exportFormatStore.exportFormat === "tsv"}
-        class="flex-1 text-left p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-4 cursor-pointer"
+        class="flex-1 text-start p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-4 cursor-pointer"
       >
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -179,7 +179,7 @@
         type="button"
         onclick={() => exportFormatStore.setExportFormat("anki")}
         aria-pressed={exportFormatStore.exportFormat === "anki"}
-        class="flex-1 text-left p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-4 cursor-pointer"
+        class="flex-1 text-start p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-4 cursor-pointer"
       >
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -428,6 +428,16 @@
 {/if}
 
 <style>
+  .export-format-pill {
+    width: calc((100% - 24px) / 3);
+    transform: translateX(calc(var(--pill-idx, 0) * (100% + 8px)));
+  }
+
+  :global([dir="rtl"]) .export-format-pill,
+  .export-format-pill:dir(rtl) {
+    transform: translateX(calc(var(--pill-idx, 0) * -1 * (100% + 8px)));
+  }
+
   .ui-language-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));

@@ -46,6 +46,29 @@ export interface SyncAnchorHost {
   debug: (message: string, payload?: Record<string, unknown>) => void;
 }
 
+const pendingScrollTimers = new Set<ReturnType<typeof setTimeout>>();
+
+/** Clears any pending scroll-to-subtitle timers scheduled by sync anchor actions. */
+export function clearPendingSyncAnchorTimers(): void {
+  for (const timer of pendingScrollTimers) {
+    clearTimeout(timer);
+  }
+  pendingScrollTimers.clear();
+}
+
+function scheduleScrollToSubtitle(
+  ctx: Pick<SyncAnchorHost, "active" | "scrollToSubtitle">,
+  id: number,
+): void {
+  clearPendingSyncAnchorTimers();
+  if (!ctx.active) return;
+  const timer = setTimeout(() => {
+    pendingScrollTimers.delete(timer);
+    if (ctx.active) ctx.scrollToSubtitle(id);
+  }, 50);
+  pendingScrollTimers.add(timer);
+}
+
 /** Load one paginated slice of subtitles and scroll the subtitle list panel to top. */
 export async function loadSubtitlePage(
   page: number,
@@ -145,9 +168,7 @@ export async function navigateToSyncCheckpoint(
       if (!ctx.active) return;
     }
     if (scrollList) {
-      setTimeout(() => {
-        if (ctx.active) ctx.scrollToSubtitle(id);
-      }, 50);
+      scheduleScrollToSubtitle(ctx, id);
     } else if (ctx.subtitleListElement) {
       ctx.subtitleListElement.closest(".glass-card")?.scrollIntoView({ block: "start" });
     }
@@ -188,18 +209,19 @@ export async function confirmCheckpointAnchor(ctx: SyncAnchorHost): Promise<void
     return;
   }
 
+  const subtitleId = ctx.wizardSubtitle.id;
   const correctedTime = ctx.wizardSubtitle.synced_start_ms + ctx.offsetAdjustment;
   ctx.setConfirming(true);
 
   try {
     ctx.debug("confirmCurrentCheckpoint start", {
-      subtitleId: ctx.wizardSubtitle.id,
+      subtitleId,
       correctedTime: Math.round(correctedTime),
       offsetAdjustment: ctx.offsetAdjustment,
     });
     ctx.setStatus(
       await invoke<SyncStatus>("sync_add_anchor", {
-        subtitleId: ctx.wizardSubtitle.id,
+        subtitleId,
         correctedTimeMs: Math.round(correctedTime),
       }),
     );
@@ -207,8 +229,9 @@ export async function confirmCheckpointAnchor(ctx: SyncAnchorHost): Promise<void
     await fetchSyncAnchors(ctx);
 
     const updated = await invoke<SubtitleInfo>("sync_get_subtitle", {
-      id: ctx.wizardSubtitle.id,
+      id: subtitleId,
     });
+    if (!ctx.active || !ctx.wizardSubtitle) return;
     ctx.setWizardSubtitle(updated);
 
     ctx.resetOffset();
@@ -257,12 +280,17 @@ export async function lookupSubtitleById(
   if (isNaN(id) || id < 1) return;
   try {
     const sub = await invoke<SubtitleInfo>("sync_get_subtitle", { id });
+    if (!ctx.active) return;
     await ctx.goToSubtitleManual(sub);
+    if (!ctx.active) return;
     await loadSubtitlePage(Math.ceil(id / ctx.pageSize), ctx);
-    setTimeout(() => ctx.scrollToSubtitle(id), 50);
+    if (!ctx.active) return;
+    scheduleScrollToSubtitle(ctx, id);
     ctx.clearInput();
   } catch {
-    ctx.showSnackbar(ctx.t("sync.subtitleNotFound", { id }), "warning");
+    if (ctx.active) {
+      ctx.showSnackbar(ctx.t("sync.subtitleNotFound", { id }), "warning");
+    }
   }
 }
 

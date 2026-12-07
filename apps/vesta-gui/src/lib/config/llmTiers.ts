@@ -1,14 +1,14 @@
 /**
- * Helper condivisi per il sistema LLM a tier (Translate, Annotate/Refine, …).
+ * Shared helpers for the tiered LLM system (Translate, Annotate/Refine, …).
  *
- * Un solo punto di verità per:
- *  - costruire il payload `tiers` da passare ai comandi Tauri
- *    (risolvendo le API key referenziate per id);
- *  - verificare che almeno un endpoint sia utilizzabile prima di avviare
- *    un run (ping dei server locali inclusi).
+ * Single source of truth for:
+ *  - building the `tiers` payload passed to Tauri commands
+ *    (resolving referenced API keys by id);
+ *  - verifying that at least one endpoint is usable before starting a run
+ *    (including pinging local servers).
  *
- * I motivi di indisponibilità sono codici: ogni tab li mappa sulle proprie
- * stringhe i18n.
+ * Unavailability reasons are typed codes: each tab maps them to its own
+ * i18n strings.
  */
 
 import { supportsCapability, type ApiKeyConfig } from "$lib/config/apiKeys";
@@ -18,7 +18,7 @@ import { ocrModelsStore } from "$lib/stores/ocrModelsStore.svelte";
 import { fetchModelsFromEndpoint } from "$lib/services/modelDiscovery";
 import { t } from "$lib/i18n";
 
-/** Entry serializzata per i comandi Tauri (contratto serde con `vesta_translate::TierEntry`). */
+/** Serialized entry for Tauri commands (serde contract with `vesta_translate::TierEntry`). */
 export interface TierEntryPayload {
   provider: string;
   model: string;
@@ -29,8 +29,8 @@ export interface TierEntryPayload {
 }
 
 /**
- * Costruisce il payload a tier risolvendo le API key referenziate.
- * Ritorna `null` se nessuna entry è utilizzabile.
+ * Builds the tiered payload by resolving referenced API keys.
+ * Returns `null` if no entry is usable.
  */
 export function buildTiersPayload(
   tiers: Tier[],
@@ -63,7 +63,7 @@ export function buildTiersPayload(
       const provider = e.provider || key?.apiType || "google";
       const apiKeyVal = key?.apiKey?.trim() || null;
       const apiUrl = key?.apiUrl?.trim() || providers[provider]?.defaultApiUrl || null;
-      // Le entry remote senza key valida vengono saltate.
+      // Remote entries without a valid key are skipped.
       if (!apiKeyVal && provider !== "local" && provider !== "custom") continue;
       entries.push({
         provider,
@@ -79,7 +79,7 @@ export function buildTiersPayload(
   return out.length > 0 ? out : null;
 }
 
-/** Motivo per cui i tier non sono utilizzabili in questo momento. */
+/** Reason why tiers are currently unavailable. */
 export type TiersUnavailableReason =
   | "noneConfigured"
   | "localOffline"
@@ -92,9 +92,9 @@ export type TiersAvailability =
   | { available: false; reason: TiersUnavailableReason };
 
 /**
- * Verifica che almeno un endpoint dei tier sia utilizzabile:
- * i provider locali/custom vengono pingati (`/models`), quelli remoti
- * richiedono una key valida.
+ * Verifies that at least one tier endpoint is usable:
+ * local/custom providers are pinged (`/models`), while remote ones
+ * require a valid key.
  */
 export async function checkTiersAvailability(
   tiers: Tier[],
@@ -166,11 +166,11 @@ export async function checkTiersAvailability(
 }
 
 /**
- * Traduce un `TiersUnavailableReason` nel messaggio da mostrare in UI.
- * RefineTab e TranslateTab finivano per ripetere lo stesso switch statement
- * -- in pratica risolvono sulle stesse chiavi i18n, quindi la mappatura è
- * condivisa qui; solo il fallback del caso "unknown" resta per-chiamante
- * (ogni tab ha un messaggio d'errore generico diverso).
+ * Translates a `TiersUnavailableReason` into the UI message to display.
+ * RefineTab and TranslateTab were repeating the same switch statement —
+ * in practice they resolve to the same i18n keys, so the mapping is shared
+ * here; only the "unknown" case fallback stays per-caller (each tab has
+ * a different generic error message).
  */
 export function tiersUnavailableMessage(
   reason: TiersUnavailableReason,
@@ -190,7 +190,7 @@ export function tiersUnavailableMessage(
   }
 }
 
-/** Conteggi per il riepilogo nella UI ("N tier · M endpoint"). */
+/** Counts for the UI summary ("N tier · M endpoint"). */
 export function countTiersAndEndpoints(tiers: Tier[]): { tiers: number; endpoints: number } {
   const usable = tiers.filter((tier) => tier.entries.some((e) => e.model && e.model.trim()));
   return {

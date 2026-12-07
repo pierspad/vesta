@@ -1,6 +1,6 @@
 import * as vestaConfig from "$lib/config/vestaConfig";
 
-// Shortcut predefinite
+// Default shortcuts
 export interface ShortcutDefinition {
   id: string;
   action: string;
@@ -92,7 +92,7 @@ export function isReservedShortcut(key: string): boolean {
     || /^Alt\+Shift\+[1-6]$|^Ctrl\+Page(?:Up|Down)$/.test(key);
 }
 
-// Funzione per ottenere le shortcut (con override utente)
+// Get shortcuts (with user overrides)
 export function getShortcuts(): ShortcutDefinition[] {
   const overridesJson = vestaConfig.getItem("vesta-shortcut-overrides");
   if (!overridesJson) return defaultShortcuts;
@@ -116,7 +116,7 @@ export function getShortcuts(): ShortcutDefinition[] {
   }
 }
 
-// Funzione per salvare override shortcut
+// Save a shortcut override
 export function saveShortcutOverride(shortcutId: string, newKey: string): void {
   const target = defaultShortcuts.find((shortcut) => shortcut.id === shortcutId);
   if (!target || isReservedShortcut(newKey)) return;
@@ -142,7 +142,7 @@ export function saveShortcutOverride(shortcutId: string, newKey: string): void {
   }
 }
 
-// Funzione per resettare le shortcut
+// Reset all shortcuts
 export function resetShortcuts(): void {
   vestaConfig.removeItem("vesta-shortcut-overrides");
   if (typeof window !== "undefined") {
@@ -150,7 +150,7 @@ export function resetShortcuts(): void {
   }
 }
 
-// Funzione per resettare una singola shortcut con cascade dei conflitti
+// Reset a single shortcut with conflict cascading
 export function resetSingleShortcut(shortcutId: string): void {
   const overridesJson = vestaConfig.getItem("vesta-shortcut-overrides");
   let overrides: Record<string, string> = {};
@@ -170,15 +170,15 @@ export function resetSingleShortcut(shortcutId: string): void {
     if (processed.has(currentId)) continue;
     processed.add(currentId);
 
-    // Rimuovi l'override per far tornare la scorciatoia al valore predefinito
+    // Remove the override to restore the shortcut to its default value
     delete overrides[currentId];
 
-    // Trova il tasto predefinito di questa scorciatoia
+    // Find the default key for this shortcut
     const defaultDef = defaultShortcuts.find((s) => s.id === currentId);
     if (!defaultDef) continue;
     const revertedKey = defaultDef.defaultKey;
 
-    // Coda per il reset tutte le ALTRE scorciatoie che attualmente risolvono a revertedKey
+    // Queue all OTHER shortcuts currently resolving to revertedKey for reset
     for (const s of defaultShortcuts) {
       if (s.id === currentId || processed.has(s.id) || !shortcutsShareScope(s, defaultDef)) continue;
 

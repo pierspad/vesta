@@ -157,7 +157,7 @@
       </button>
     {/if}
 
-    <div class="grid grid-cols-2 gap-1.5 pl-1 border-l border-white/10">
+    <div class="grid grid-cols-2 gap-1.5 ps-1 border-s border-white/10">
       <button
         type="button"
         class="w-7 h-7 text-emerald-400 border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/20 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer disabled:grayscale disabled:opacity-50 disabled:cursor-not-allowed"

@@ -243,7 +243,7 @@
       </div>
     </div>
 
-    <div class="min-h-0 flex-1 overflow-y-auto pr-1 custom-scrollbar">
+    <div class="min-h-0 flex-1 overflow-y-auto pe-1 custom-scrollbar">
       <div class="mx-auto flex w-full max-w-4xl flex-col gap-3">
         <div
           data-testid="video-preview-stage"
@@ -295,7 +295,7 @@
         </div>
 
         <div class="flex items-center gap-4">
-          <span class="w-16 font-mono text-sm text-gray-400">{formatTimestamp(frameTimeMs ?? framePreview?.time_ms ?? 0)}</span>
+          <span dir="ltr" class="w-16 font-mono text-sm text-gray-400">{formatTimestamp(frameTimeMs ?? framePreview?.time_ms ?? 0)}</span>
           <input
             type="range"
             aria-label={t("extract.hardcodedPreviewFrame")}
@@ -309,7 +309,7 @@
             class="slider-playback flex-1 cursor-pointer disabled:cursor-not-allowed"
             style:--slider-progress={`${previewProgressPct.toFixed(2)}%`}
           />
-          <span class="w-16 font-mono text-sm text-gray-400 text-right">{formatTimestamp(framePreview?.duration_ms ?? 0)}</span>
+          <span dir="ltr" class="w-16 font-mono text-sm text-gray-400 text-end">{formatTimestamp(framePreview?.duration_ms ?? 0)}</span>
         </div>
 
         <div class="flex flex-wrap items-center justify-center gap-2.5">

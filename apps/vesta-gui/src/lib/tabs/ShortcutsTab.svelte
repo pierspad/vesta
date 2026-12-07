@@ -674,9 +674,9 @@
     {/each}
   </div>
 
-  <!-- Fixed Bottom Band: reset è distruttivo e raro, quindi piccolo e in un
-       angolo (con conferma) — stesso trattamento del bottone di Settings,
-       non più un bottone rosso gigante centrato. -->
+  <!-- Fixed Bottom Band: reset is destructive and rare, so keep it small in
+       a corner (with confirmation) — same treatment as the Settings button,
+       no longer a giant centered red button. -->
   <FooterActions justify="end">
     {#snippet right()}
       <button

@@ -223,7 +223,7 @@ it("opens Info modal with metadata, README markdown, and requested permissions",
 
   const infoBtn = target.querySelector('button[title="Plugin Details"]') as HTMLButtonElement;
   infoBtn.click();
-  await tick();
+  await vi.waitFor(() => expect(target.textContent).toContain("Plugin Details"));
 
   // Info modal should be visible
   expect(target.textContent).toContain("Demo Plugin");

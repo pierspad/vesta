@@ -2,7 +2,7 @@
   import { githubReleaseEndpoint, newerPluginRelease } from "$lib/services/pluginReleases";
   import { updateCheckerStore } from "$lib/stores/updateCheckerStore.svelte";
   import { snackbar } from "$lib/stores/snackbarStore.svelte";
-  import { onMount, untrack } from "svelte";
+  import { onMount, untrack, type Component } from "svelte";
   import { pluginsStore } from "$lib/stores/pluginsStore.svelte";
   import { getItem, setItem } from "$lib/config/vestaConfig";
   import { locale } from "$lib/i18n";
@@ -16,11 +16,7 @@
   import PluginIcon from "./plugins/PluginIcon.svelte";
   import PluginInstallCard from "./plugins/PluginInstallCard.svelte";
   import PluginListItem from "./plugins/PluginListItem.svelte";
-  import PluginInstallDialog from "./plugins/PluginInstallDialog.svelte";
-  import PluginInfoModal from "./plugins/PluginInfoModal.svelte";
-  import PluginSettingsModal from "./plugins/PluginSettingsModal.svelte";
   import PluginContextMenu from "./plugins/PluginContextMenu.svelte";
-  import PluginSdkModal from "./plugins/PluginSdkModal.svelte";
 
   interface Props {
     active?: boolean;
@@ -67,6 +63,56 @@
   let showSdkModal = $state(false);
   let contextMenuPlugin = $state<InstalledPlugin | null>(null);
   let contextMenuPos = $state<{ x: number; y: number } | null>(null);
+
+  type LazyComponent = Component<any>;
+  let pluginInstallDialog = $state<LazyComponent | null>(null);
+  let pluginSdkModal = $state<LazyComponent | null>(null);
+  let pluginInfoModal = $state<LazyComponent | null>(null);
+  let pluginSettingsModal = $state<LazyComponent | null>(null);
+
+  function loadLazyModal(
+    isOpen: boolean,
+    loaded: LazyComponent | null,
+    loader: () => Promise<{ default: LazyComponent }>,
+    assign: (component: LazyComponent) => void,
+    label: string,
+  ) {
+    if (!isOpen || loaded) return;
+    void loader()
+      .then(({ default: component }) => assign(component))
+      .catch((error) => console.error(`Failed to load ${label}`, error));
+  }
+
+  $effect(() => {
+    loadLazyModal(
+      Boolean(active && !selectedPluginId && inspectResult),
+      pluginInstallDialog,
+      () => import("./plugins/PluginInstallDialog.svelte"),
+      (c) => { pluginInstallDialog = c; },
+      "PluginInstallDialog",
+    );
+    loadLazyModal(
+      showSdkModal,
+      pluginSdkModal,
+      () => import("./plugins/PluginSdkModal.svelte"),
+      (c) => { pluginSdkModal = c; },
+      "PluginSdkModal",
+    );
+    loadLazyModal(
+      Boolean(showInfoModal && infoTarget),
+      pluginInfoModal,
+      () => import("./plugins/PluginInfoModal.svelte"),
+      (c) => { pluginInfoModal = c; },
+      "PluginInfoModal",
+    );
+    loadLazyModal(
+      Boolean(settingsTarget && settingsTarget.manifest.settings),
+      pluginSettingsModal,
+      () => import("./plugins/PluginSettingsModal.svelte"),
+      (c) => { pluginSettingsModal = c; },
+      "PluginSettingsModal",
+    );
+  });
 
   onMount(() => {
     if (!pluginsStore.initialized) void pluginsStore.init();
@@ -471,7 +517,8 @@
     </FooterActions>
   {/if}
 
-  {#if active && !selectedPluginId && inspectResult}
+  {#if active && !selectedPluginId && inspectResult && pluginInstallDialog}
+    {@const PluginInstallDialog = pluginInstallDialog}
     <PluginInstallDialog
       {inspectResult}
       {installing}
@@ -482,7 +529,8 @@
     />
   {/if}
 
-  {#if showSdkModal}
+  {#if showSdkModal && pluginSdkModal}
+    {@const PluginSdkModal = pluginSdkModal}
     <PluginSdkModal onClose={() => (showSdkModal = false)} />
   {/if}
 
@@ -501,7 +549,8 @@
     />
   {/if}
 
-  {#if showInfoModal && infoTarget}
+  {#if showInfoModal && infoTarget && pluginInfoModal}
+    {@const PluginInfoModal = pluginInfoModal}
     <PluginInfoModal plugin={infoTarget} onClose={() => { showInfoModal = false; infoTarget = null; }} />
   {/if}
 
@@ -518,7 +567,8 @@
     />
   {/if}
 
-  {#if settingsTarget && settingsTarget.manifest.settings}
+  {#if settingsTarget && settingsTarget.manifest.settings && pluginSettingsModal}
+    {@const PluginSettingsModal = pluginSettingsModal}
     <PluginSettingsModal
       plugin={settingsTarget}
       bind:values={editSettingsValues}

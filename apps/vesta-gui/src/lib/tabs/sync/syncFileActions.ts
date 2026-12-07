@@ -265,6 +265,7 @@ export async function processDroppedSyncPaths(
             path: filePath,
           }),
         );
+        ctx.resetLocalSessionState(false);
         await ctx.loadSubtitles();
         await ctx.loadAnchors();
         ctx.setWizardHistory([]);

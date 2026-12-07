@@ -28,20 +28,19 @@ for (const evt of ["dragenter", "dragover", "drop"] as const) {
 }
 
 try {
-  // Idrata la cache di vesta_config.json PRIMA di importare App.svelte.
-  // Molti store (aiStore, ankiStore, uiModeStore, i18n, ...) sono singleton
-  // costruiti a livello di modulo -- il loro `$state(vestaConfig.getItem(...))`
-  // gira nel momento in cui il modulo viene *importato*, non quando il
-  // componente viene montato. Con un `import App from "./App.svelte"` statico
-  // in cima al file, l'intero grafo di moduli di App verrebbe valutato prima
-  // di questo `await` (gli import statici vengono issati ed eseguiti prima
-  // del corpo del modulo corrente), leggendo la cache ancora vuota. L'import
-  // dinamico qui sotto garantisce che App e tutti i suoi store vengano
-  // valutati solo dopo che la cache è stata idratata.
+  // Hydrate the vesta_config.json cache BEFORE importing App.svelte.
+  // Many stores (aiStore, ankiStore, uiModeStore, i18n, ...) are module-level
+  // singletons -- their `$state(vestaConfig.getItem(...))` runs when the
+  // module is *imported*, not when the component mounts. With a static
+  // `import App from "./App.svelte"` at the top of the file, App's entire
+  // module graph would be evaluated before this `await` (static imports are
+  // hoisted and executed before the current module body), reading an empty
+  // cache. The dynamic import below ensures App and all its stores are
+  // evaluated only after the cache has been hydrated.
   await hydrateVestaConfig();
-  // Carica il dizionario della lingua iniziale (chunk on-demand) prima del
-  // mount, così il primo paint è già nella lingua giusta. L'import dinamico
-  // qui sotto valuta i18n DOPO l'idratazione della config (vedi sopra).
+  // Load the initial language dictionary (on-demand chunk) before mounting,
+  // so the first paint is already in the right language. The dynamic import
+  // below evaluates i18n AFTER config hydration (see above).
   const { initI18n } = await import("$lib/i18n");
   await initI18n();
   const { default: App } = await import("./App.svelte");

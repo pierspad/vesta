@@ -1,21 +1,21 @@
 import * as vestaConfig from "$lib/config/vestaConfig";
 
 /**
- * Definizione modelli AI disponibili per la traduzione
+ * Definition of AI models available for translation
  *
- * ARCHITETTURA:
- * - Local: per Ollama, LM Studio e altri server locali (API OpenAI-compatible)
- * - Google: API Google Gemini native (richiede chiave API Google AIza...)
- * - OpenRouter e altri provider remoti: API OpenAI-compatible
+ * ARCHITECTURE:
+ * - Local: for Ollama, LM Studio, and other local servers (OpenAI-compatible API)
+ * - Google: native Google Gemini API (requires Google AIza... API key)
+ * - OpenRouter and other remote providers: OpenAI-compatible API
  *
- * Estratto da models.ts (che restava un grab-bag di feature scollegate:
- * lingue, shortcut, tier di traduzione/trascrizione, note-type, ecc.) —
- * questo file contiene solo il catalogo statico provider/modelli LLM.
+ * Extracted from models.ts (which remained a grab-bag of unrelated features:
+ * languages, shortcuts, translation/transcription tiers, note types, etc.) —
+ * this file contains only the static LLM provider/model catalog.
  */
 
 export interface FamilyInfo {
   type: "proprietary" | "open-weights" | "open-source";
-  badge: string; // es: "Newest", "Open", "Stable", "Budget"
+  badge: string; // e.g., "Newest", "Open", "Stable", "Budget"
 }
 
 export interface ModelInfo {
@@ -38,17 +38,17 @@ export interface ProviderInfo {
   requiresApiKey: boolean;
   requiresApiUrl: boolean;
   defaultApiUrl?: string;
-  enabled: boolean; // Nuovo campo per abilitare/disabilitare provider
-  /** Pagina dove ottenere la API key (mostrata come link nella UI). */
+  enabled: boolean; // Field to enable/disable providers
+  /** Page where the API key can be obtained (shown as a link in the UI). */
   apiKeyUrl?: string;
-  /** Prefisso atteso della key (hint/validazione leggera, es: "AIza", "gsk_"). */
+  /** Expected key prefix (hint/lightweight validation, e.g., "AIza", "gsk_"). */
   keyPrefix?: string;
-  /** Placeholder per il campo key. */
+  /** Placeholder for the key field. */
   keyPlaceholder?: string;
   documentationUrl?: string;
 }
 
-// Catalogo condiviso: i provider ritirati/non implementati restano disabilitati.
+// Shared catalog: retired/unimplemented providers remain disabled.
 export const providers: Record<string, ProviderInfo> = {
   local: {
     id: "local",
@@ -238,7 +238,7 @@ export const providers: Record<string, ProviderInfo> = {
   },
 };
 
-// Provider selezionabili per la modalità a tier / aggiunta key (in ordine).
+// Selectable providers for tier mode / adding a key (in order).
 export const providerOrder = [
   "google",
   "groq",
@@ -251,7 +251,7 @@ export const providerOrder = [
   "custom",
 ];
 
-// Modelli per provider
+// Models by provider
 export const modelsByProvider: Record<string, ModelInfo[]> = {
   // Local models are discovered from the configured server, never assumed installed.
   local: [],
@@ -277,7 +277,7 @@ export const modelsByProvider: Record<string, ModelInfo[]> = {
       family: "Gemini 4",
       familyInfo: { type: "proprietary", badge: "Stable" },
     },
-    // --- Serie Gemini 3 ---
+    // --- Gemini 3 Series ---
     {
       id: "gemini-3.8-flash",
       name: "Gemini 3.8 Flash",
@@ -299,8 +299,8 @@ export const modelsByProvider: Record<string, ModelInfo[]> = {
       description: "Modello Pro di qualità elevata; endpoint preview soggetto a cambiamenti.",
     },
 
-    // --- Serie Gemma 3 (Modelli Open Weights) ---
-    // Nota: Gemma 3 supporta nativamente 128k di contesto
+    // --- Gemma 3 Series (Open Weights Models) ---
+    // Note: Gemma 3 natively supports a 128k context window
     {
       id: "gemma-3-27b-it",
       name: "Gemma 3 27B",
@@ -347,7 +347,7 @@ export const modelsByProvider: Record<string, ModelInfo[]> = {
       description: "Nano modello per la massima velocità di inferenza.",
     },
 
-    // --- Serie Gemini 2.5 (Stabile & Efficiente) ---
+    // --- Gemini 2.5 Series (Stable & Efficient) ---
     {
       id: "gemini-2.5-flash",
       name: "Gemini 2.5 Flash",
@@ -470,7 +470,7 @@ export const modelsByProvider: Record<string, ModelInfo[]> = {
     },
   ],
 
-  // Groq API - Inferenza ultra-veloce su hardware LPU
+  // Groq API - Ultra-fast inference on LPU hardware
   groq: [
     {
       id: "qwen/qwen3.8-27b",
@@ -501,7 +501,7 @@ export const modelsByProvider: Record<string, ModelInfo[]> = {
     },
   ],
 
-  // OpenRouter - un'unica key per centinaia di modelli (id "vendor/model")
+  // OpenRouter - a single key for hundreds of models ("vendor/model" ids)
   openrouter: [
     {
       id: "google/gemini-2.5-flash",
@@ -554,7 +554,7 @@ export const modelsByProvider: Record<string, ModelInfo[]> = {
     },
   ],
 
-  // Mistral AI - La Plateforme (API nativa OpenAI-compatible)
+  // Mistral AI - La Plateforme (native OpenAI-compatible API)
   mistral: [
     {
       id: "mistral-large-latest",
@@ -618,24 +618,24 @@ export const modelsByProvider: Record<string, ModelInfo[]> = {
   ],
 };
 
-// Modelli personalizzati (salvati in localStorage)
+// Custom models (saved in localStorage)
 export interface CustomModel {
   id: string;
   name: string;
   provider: string;
-  apiModelId: string; // ID usato nelle chiamate API
+  apiModelId: string; // ID used in API calls
   description?: string;
 }
 
-// ApiProviderId/ApiKeyConfig sono in models.ts: sono condivisi con le
-// funzionalità di trascrizione (deepgram/assemblyai/local_whisper/...),
-// non specifici del solo catalogo LLM.
+// ApiProviderId/ApiKeyConfig are in models.ts: they are shared with
+// transcription features (deepgram/assemblyai/local_whisper/...),
+// not specific to the LLM catalog alone.
 
-// Funzione per ottenere tutti i modelli di un provider (inclusi custom)
+// Helper to get all models for a provider (including custom ones)
 export function getModelsForProvider(providerId: string): ModelInfo[] {
   const defaultModels = modelsByProvider[providerId] || [];
 
-  // Carica modelli personalizzati
+  // Load custom models
   const customModelsJson = vestaConfig.getItem("vesta-custom-models");
   if (customModelsJson) {
     try {

@@ -4,6 +4,7 @@
   import { loadSetupResources, installSetupResource } from "$lib/services/setup";
   import { saveVadSelection } from "$lib/config/vadSelection";
   import { onMount } from "svelte";
+  import { focusTrap } from "$lib/actions/focusTrap";
   import { availableUILanguages, currentLanguage, loadLanguage, translateForLanguage } from "$lib/i18n";
   import { languages, languageFlagUrl } from "$lib/config/languages";
   import SetupLanguageField from "$lib/components/SetupLanguageField.svelte";
@@ -186,10 +187,24 @@
   }
 </script>
 
-<div class="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/80 p-4" role="dialog" aria-modal="true">
-  <div class="flex h-[830px] max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-visible rounded-2xl border border-indigo-400/30 bg-gray-900 p-7 shadow-2xl">
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/80 p-4"
+  onclick={(e) => {
+    if (e.target === e.currentTarget && preview && onClose) onClose();
+  }}
+>
+  <div
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="first-run-setup-title"
+    tabindex="-1"
+    use:focusTrap={{ enabled: true, onEscape: preview && onClose ? onClose : undefined }}
+    class="flex h-[830px] max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-visible rounded-2xl border border-indigo-400/30 bg-gray-900 p-7 shadow-2xl"
+  >
     <div class="flex items-start justify-between gap-5">
-      <div><p class="text-xs font-bold uppercase tracking-[0.2em] text-indigo-300">Vesta</p><h1 class="mt-2 text-2xl font-bold text-white">{setupT("setup.setUpYourExperience")}</h1></div>
+      <div><p class="text-xs font-bold uppercase tracking-[0.2em] text-indigo-300">Vesta</p><h1 id="first-run-setup-title" class="mt-2 text-2xl font-bold text-white">{setupT("setup.setUpYourExperience")}</h1></div>
       {#if preview}<button type="button" class="btn-secondary px-4 py-2" onclick={onClose}>{setupT("common.close")}</button>{/if}
       {#if mode && step !== "installing" && step !== "complete"}<span class="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-3 py-1 text-xs text-indigo-200">{mode === "quick" ? (setupT("setup.quick")) : setupT("setup.expert")}{#if mode === "custom"} · {step === "review" ? 4 : customStepNumber}/4{/if}</span>{/if}
     </div>
@@ -198,11 +213,11 @@
     {#if mode === null}
       <div class="flex h-full items-center">
       <div class="grid w-full gap-4 sm:grid-cols-2">
-        <button class="rounded-xl border border-indigo-400/30 bg-indigo-500/10 p-5 text-left hover:bg-indigo-500/20" onclick={() => { mode = "custom"; step = "languages"; }}>
+        <button class="rounded-xl border border-indigo-400/30 bg-indigo-500/10 p-5 text-start hover:bg-indigo-500/20" onclick={() => { mode = "custom"; step = "languages"; }}>
           <span class="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-400/15 text-indigo-200"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 7h10M18 7h2M4 17h2m4 0h10M14 5v4M8 15v4M4 12h4m4 0h8M10 10v4" /></svg></span>
           <strong class="text-white">{setupT("setup.customSetup")}</strong><p class="mt-2 text-xs text-gray-400">{setupT("setup.expertModeExportAudioAndLocalTranscription")}</p>
         </button>
-        <button class="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-5 text-left hover:bg-emerald-500/20" onclick={() => { mode = "quick"; step = "languages"; whisperModel = "small"; }}>
+        <button class="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-5 text-start hover:bg-emerald-500/20" onclick={() => { mode = "quick"; step = "languages"; whisperModel = "small"; }}>
           <span class="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-400/15 text-emerald-200"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13 2 4 14h7l-1 8 10-13h-7V2z" /></svg></span>
           <strong class="text-white">{setupT("setup.quickSetup")}</strong><p class="mt-2 text-xs text-gray-400">{setupT("setup.quickDescription")}</p>
         </button>
@@ -226,16 +241,16 @@
         <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
           <div class="mb-3 flex items-center gap-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-300"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 18V5l10-2v13M9 9l10-2M6 18a3 2 0 110 4 3 2 0 010-4zm10-2a3 2 0 110 4 3 2 0 010-4z"/></svg></span><p class="text-sm font-semibold text-white">{setupT("setup.audioFormat")}</p></div>
           <div class="relative grid grid-cols-2 rounded-lg bg-black/25 p-1">
-            <span class="absolute bottom-1 top-1 w-[calc(50%-4px)] rounded-md border border-cyan-400/40 bg-cyan-500/20 transition-transform duration-200 ease-out {compactAudio ? 'translate-x-[calc(100%+4px)]' : 'translate-x-0'}"></span>
-            <button class="relative z-10 px-3 py-2 text-left" aria-pressed={!compactAudio} onclick={() => compactAudio = false}><span class="block text-sm font-semibold {compactAudio ? 'text-gray-400' : 'text-cyan-100'}">MP3 · {setupT("setup.worksEverywhere")}</span><span class="block text-[10px] text-gray-500">128 kb/s · Anki Desktop, AnkiDroid, AnkiMobile</span></button>
-            <button class="relative z-10 px-3 py-2 text-left" aria-pressed={compactAudio} onclick={() => compactAudio = true}><span class="block text-sm font-semibold {compactAudio ? 'text-cyan-100' : 'text-gray-400'}">Opus · {setupT("setup.compressed")}</span><span class="block text-[10px] text-gray-500">64 kb/s · Anki Desktop, AnkiDroid · {setupT("setup.notIos")}</span></button>
+            <span class="absolute bottom-1 start-1 top-1 w-[calc(50%-4px)] rounded-md border border-cyan-400/40 bg-cyan-500/20 transition-transform duration-200 ease-out {compactAudio ? 'translate-x-full rtl:-translate-x-full' : 'translate-x-0'}"></span>
+            <button class="relative z-10 px-3 py-2 text-start" aria-pressed={!compactAudio} onclick={() => compactAudio = false}><span class="block text-sm font-semibold {compactAudio ? 'text-gray-400' : 'text-cyan-100'}">MP3 · {setupT("setup.worksEverywhere")}</span><span class="block text-[10px] text-gray-500">128 kb/s · Anki Desktop, AnkiDroid, AnkiMobile</span></button>
+            <button class="relative z-10 px-3 py-2 text-start" aria-pressed={compactAudio} onclick={() => compactAudio = true}><span class="block text-sm font-semibold {compactAudio ? 'text-cyan-100' : 'text-gray-400'}">Opus · {setupT("setup.compressed")}</span><span class="block text-[10px] text-gray-500">64 kb/s · Anki Desktop, AnkiDroid · {setupT("setup.notIos")}</span></button>
           </div>
         </div>
 
         <div class="mt-4 min-h-[238px] rounded-xl border border-white/10 bg-white/[0.03] p-4">
           <p class="mb-3 flex items-center gap-2 text-sm font-semibold text-white"><svg class="h-5 w-5 text-violet-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M4 7l8-4 8 4-8 4-8-4zm0 5 8 4 8-4m-16 5 8 4 8-4"/></svg>{setupT("setup.howDoYouWantToExportFlashcards")}</p>
           <div class="relative grid grid-cols-3 rounded-lg bg-black/20 p-1" role="group" aria-label={setupT("setup.howDoYouWantToExportFlashcards")}>
-            <span class="absolute bottom-1 top-1 w-[calc(33.333%-4px)] rounded-md border transition-transform duration-200 ease-out {exportFormat === 'apkg' ? 'border-emerald-400/40 bg-emerald-500/20' : exportFormat === 'tsv' ? 'border-violet-400/40 bg-violet-500/20' : 'border-cyan-400/40 bg-cyan-500/20'}" style="transform: translateX(calc({exportFormat === 'apkg' ? 0 : exportFormat === 'tsv' ? 100 : 200}% + {exportFormat === 'apkg' ? 0 : exportFormat === 'tsv' ? 4 : 8}px));"></span>
+            <span class="absolute bottom-1 start-1 top-1 w-[calc((100%-8px)/3)] rounded-md border transition-transform duration-200 ease-out {exportFormat === 'apkg' ? 'translate-x-0 border-emerald-400/40 bg-emerald-500/20' : exportFormat === 'tsv' ? 'translate-x-full rtl:-translate-x-full border-violet-400/40 bg-violet-500/20' : 'translate-x-[200%] rtl:-translate-x-[200%] border-cyan-400/40 bg-cyan-500/20'}"></span>
             <button class="relative z-10 flex items-center justify-center gap-2 px-3 py-3 text-sm font-semibold {exportFormat === 'apkg' ? 'text-emerald-200' : 'text-gray-400'}" aria-pressed={exportFormat === "apkg"} onclick={() => exportFormat = "apkg"}><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>APKG</button><button class="relative z-10 flex items-center justify-center gap-2 px-3 py-3 text-sm font-semibold {exportFormat === 'tsv' ? 'text-violet-200' : 'text-gray-400'}" aria-pressed={exportFormat === "tsv"} onclick={() => exportFormat = "tsv"}><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>TSV</button><button class="relative z-10 flex items-center justify-center gap-2 px-3 py-3 text-sm font-semibold {exportFormat === 'anki' ? 'text-cyan-200' : 'text-gray-400'}" aria-pressed={exportFormat === "anki"} onclick={() => exportFormat = "anki"}><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 3 4 14h7v7l9-11h-7V3z"/></svg>AnkiConnect</button>
           </div>
           <p class="mt-3 text-xs text-gray-400">{exportFormat === "apkg" ? (setupT("setup.completePackageRecommendedForMostPeople")) : exportFormat === "tsv" ? (setupT("setup.tabularFileAndMediaFolderForManualImport")) : (setupT("setup.sendDirectlyToAnkiUseTheFallbackIfAnkiIsClosed"))}</p>
@@ -248,11 +263,11 @@
     {:else if step === "transcription"}
       <div class="flex h-full flex-col">
         <div class="min-h-0 flex-1 overflow-y-auto py-3">
-        <div class="w-full rounded-xl border border-white/10 bg-white/[0.03] p-4"><div class="flex items-center justify-between gap-6"><div><p class="font-semibold text-white">{setupT("setup.localTranscription")}</p><p class="mt-1 text-xs text-gray-400">{setupT("setup.runWhisperOnThisDeviceExistingModelsWillNotBeDownloadedAgain")}</p></div><button aria-label={setupT("setup.toggleLocalTranscription")} aria-pressed={wantsTranscription} class="group flex h-10 min-w-24 shrink-0 items-center justify-between gap-2 rounded-full border px-2.5 transition-colors {wantsTranscription ? 'border-indigo-400/50 bg-indigo-500 text-white' : 'border-white/10 bg-gray-700 text-gray-300 hover:bg-gray-600'}" onclick={() => wantsTranscription = !wantsTranscription}><span class="pl-1 text-[10px] font-bold uppercase tracking-wider">{wantsTranscription ? setupT('common.on') : setupT('common.off')}</span><span class="relative h-6 w-11 rounded-full bg-black/25"><span class="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all {wantsTranscription ? 'left-5.5' : 'left-0.5'}"></span></span></button></div>
+        <div class="w-full rounded-xl border border-white/10 bg-white/[0.03] p-4"><div class="flex items-center justify-between gap-6"><div><p class="font-semibold text-white">{setupT("setup.localTranscription")}</p><p class="mt-1 text-xs text-gray-400">{setupT("setup.runWhisperOnThisDeviceExistingModelsWillNotBeDownloadedAgain")}</p></div><button aria-label={setupT("setup.toggleLocalTranscription")} aria-pressed={wantsTranscription} class="group flex h-10 min-w-24 shrink-0 items-center justify-between gap-2 rounded-full border px-2.5 transition-colors {wantsTranscription ? 'border-indigo-400/50 bg-indigo-500 text-white' : 'border-white/10 bg-gray-700 text-gray-300 hover:bg-gray-600'}" onclick={() => wantsTranscription = !wantsTranscription}><span class="ps-1 text-[10px] font-bold uppercase tracking-wider">{wantsTranscription ? setupT('common.on') : setupT('common.off')}</span><span class="relative h-6 w-11 rounded-full bg-black/25"><span class="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all {wantsTranscription ? 'start-5.5' : 'start-0.5'}"></span></span></button></div>
           <div class="mt-4 {wantsTranscription ? '' : 'pointer-events-none opacity-45'}"><p class="mb-2 text-xs font-semibold text-gray-300">{setupT("settings.whisper.modelLabel")}</p><WhisperModelSelector models={whisperModelsStore.whisperModels} value={whisperModel} disabled={!wantsTranscription} onselect={(model) => whisperModel = model.id} /></div>
           <div class="mt-3 grid grid-cols-2 gap-3 {wantsTranscription ? '' : 'pointer-events-none opacity-45'}">
-            <button disabled={!wantsTranscription} class="rounded-xl border p-3.5 text-left {useVad && vadChoice === 'silero' ? 'border-emerald-400/40 bg-emerald-500/10' : 'border-white/10 bg-white/[0.03]'}" onclick={() => { useVad = true; vadChoice = 'silero'; }}><p class="flex items-center gap-2 text-sm font-semibold text-white"><svg class="h-4 w-4 text-emerald-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 12h3l2-5 4 10 2-5h5"/></svg>Silero Voice Activity Detection 6.2.0</p><p class="mt-1 text-[11px] {sileroDownloaded ? 'text-emerald-400' : 'text-gray-400'}">{sileroDownloaded ? (setupT("setup.downloadedReady")) : (setupT("setup.willDownloadWhenSetupFinishes"))}</p></button>
-            <button disabled={!wantsTranscription} class="rounded-xl border p-3.5 text-left {useVad && vadChoice === 'custom' ? 'border-sky-400/40 bg-sky-500/10' : 'border-white/10 bg-white/[0.03]'}" onclick={async () => { await whisperModelsStore.pickCustomVad(); if (whisperModelsStore.vadCustomValid) { useVad = true; vadChoice = 'custom'; } }}><p class="flex items-center gap-2 text-sm font-semibold text-white"><svg class="h-4 w-4 text-sky-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 16V4m0 0-4 4m4-4 4 4M5 15v4h14v-4"/></svg>{setupT("setup.customVoiceActivityDetectionModel")}</p><p class="mt-1 truncate text-[11px] text-gray-400">{whisperModelsStore.vadSelection.customPath ?? (setupT("setup.loadABinFile"))}</p></button>
+            <button disabled={!wantsTranscription} class="rounded-xl border p-3.5 text-start {useVad && vadChoice === 'silero' ? 'border-emerald-400/40 bg-emerald-500/10' : 'border-white/10 bg-white/[0.03]'}" onclick={() => { useVad = true; vadChoice = 'silero'; }}><p class="flex items-center gap-2 text-sm font-semibold text-white"><svg class="h-4 w-4 text-emerald-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 12h3l2-5 4 10 2-5h5"/></svg>Silero Voice Activity Detection 6.2.0</p><p class="mt-1 text-[11px] {sileroDownloaded ? 'text-emerald-400' : 'text-gray-400'}">{sileroDownloaded ? (setupT("setup.downloadedReady")) : (setupT("setup.willDownloadWhenSetupFinishes"))}</p></button>
+            <button disabled={!wantsTranscription} class="rounded-xl border p-3.5 text-start {useVad && vadChoice === 'custom' ? 'border-sky-400/40 bg-sky-500/10' : 'border-white/10 bg-white/[0.03]'}" onclick={async () => { await whisperModelsStore.pickCustomVad(); if (whisperModelsStore.vadCustomValid) { useVad = true; vadChoice = 'custom'; } }}><p class="flex items-center gap-2 text-sm font-semibold text-white"><svg class="h-4 w-4 text-sky-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 16V4m0 0-4 4m4-4 4 4M5 15v4h14v-4"/></svg>{setupT("setup.customVoiceActivityDetectionModel")}</p><p class="mt-1 truncate text-[11px] text-gray-400">{whisperModelsStore.vadSelection.customPath ?? (setupT("setup.loadABinFile"))}</p></button>
           </div>
           <button disabled={!wantsTranscription} aria-pressed={!useVad} class="mt-2.5 text-xs text-gray-400 hover:text-white disabled:opacity-50" onclick={() => useVad = !useVad}>{useVad ? setupT("setup.disableVad") : setupT("setup.enableVad")}</button>
         </div>
@@ -262,13 +277,13 @@
               <p class="font-semibold text-white">{setupT("setup.localOcr")}</p>
               <p class="mt-1 text-xs text-gray-400">{setupT("setup.localOcrDesc")}</p>
             </div>
-            <button aria-label={setupT("setup.localOcr")} aria-pressed={wantsOcr} class="group flex h-10 min-w-24 shrink-0 items-center justify-between gap-2 rounded-full border px-2.5 transition-colors {wantsOcr ? 'border-cyan-400/50 bg-cyan-500 text-white' : 'border-white/10 bg-gray-700 text-gray-300 hover:bg-gray-600'}" onclick={() => wantsOcr = !wantsOcr}><span class="pl-1 text-[10px] font-bold uppercase tracking-wider">{wantsOcr ? setupT('common.on') : setupT('common.off')}</span><span class="relative h-6 w-11 rounded-full bg-black/25"><span class="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all {wantsOcr ? 'left-5.5' : 'left-0.5'}"></span></span></button>
+            <button aria-label={setupT("setup.localOcr")} aria-pressed={wantsOcr} class="group flex h-10 min-w-24 shrink-0 items-center justify-between gap-2 rounded-full border px-2.5 transition-colors {wantsOcr ? 'border-cyan-400/50 bg-cyan-500 text-white' : 'border-white/10 bg-gray-700 text-gray-300 hover:bg-gray-600'}" onclick={() => wantsOcr = !wantsOcr}><span class="ps-1 text-[10px] font-bold uppercase tracking-wider">{wantsOcr ? setupT('common.on') : setupT('common.off')}</span><span class="relative h-6 w-11 rounded-full bg-black/25"><span class="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all {wantsOcr ? 'start-5.5' : 'start-0.5'}"></span></span></button>
           </div>
           <div class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3 {wantsOcr ? '' : 'pointer-events-none opacity-45'}" role="radiogroup" aria-label={setupT("setup.localOcr")}>
             {#each ocrModelsStore.ocrModels as model (model.id)}
               {@const isSuggested = model.id === suggestedOcrModel}
               {@const visual = ocrModelVisual(model.id)}
-              <button type="button" role="radio" aria-checked={ocrModel === model.id} disabled={!wantsOcr} onclick={() => { ocrModel = model.id; ocrModelManuallyChosen = true; }} class="flex items-start gap-3 rounded-xl border p-3 text-left transition-colors {ocrModel === model.id ? 'border-cyan-400/60 bg-cyan-500/15 text-white' : 'border-white/10 bg-white/[0.035] text-gray-300 hover:border-white/20 hover:bg-white/[0.07]'}">
+              <button type="button" role="radio" aria-checked={ocrModel === model.id} disabled={!wantsOcr} onclick={() => { ocrModel = model.id; ocrModelManuallyChosen = true; }} class="flex items-start gap-3 rounded-xl border p-3 text-start transition-colors {ocrModel === model.id ? 'border-cyan-400/60 bg-cyan-500/15 text-white' : 'border-white/10 bg-white/[0.035] text-gray-300 hover:border-white/20 hover:bg-white/[0.07]'}">
                 <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 {visual.accent}" aria-hidden="true">
                   <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d={visual.iconPath} />
@@ -294,14 +309,14 @@
       </div>
     {:else if step === "review" || step === "installing"}
       <div class="flex h-full min-h-0 flex-col pt-6">
-        <div class="min-h-0 flex-1 overflow-y-auto pr-1">
+        <div class="min-h-0 flex-1 overflow-y-auto pe-1">
           <h2 class="text-xl font-semibold text-white">{setupT(step === "review" ? "setup.reviewTitle" : "setup.installTitle")}</h2>
           {#if step === "installing"}<p class="mt-2 text-sm text-gray-400">{setupT("setup.installDescription")}</p>{/if}
           {#if step === "review" && mode === "custom"}
             <dl class="review-preferences">
               <div><dt><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M5 21a7 7 0 0 1 14 0"/></svg>{setupT("setup.yourNativeLanguage")}</dt><dd><button type="button" class="language-badge cursor-pointer transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/15" onclick={() => step = "languages"}>{#if languageFlagUrl(nativeLanguage)}<img src={languageFlagUrl(nativeLanguage) ?? ""} alt="" class="h-4 w-5 rounded-[2px] object-cover" />{/if} {languages.find(language => language.code === nativeLanguage)?.name ?? nativeLanguage}</button></dd></div>
               <div><dt><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 9-3 9 3-9 3-9-3m3 2v8l6 3 6-3V8m3-2v9"/></svg>{setupT("setup.studyLanguage")}</dt><dd><button type="button" class="language-badge cursor-pointer transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/15" onclick={() => step = "languages"}>{#if languageFlagUrl(studyLanguage)}<img src={languageFlagUrl(studyLanguage) ?? ""} alt="" class="h-4 w-5 rounded-[2px] object-cover" />{/if} {languages.find(language => language.code === studyLanguage)?.name ?? studyLanguage}</button></dd></div>
-              <div><dt><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l10-2v13M9 9l10-2M9 18a3 2 0 1 1-3-2 3 2 0 0 1 3 2m10-2a3 2 0 1 1-3-2 3 2 0 0 1 3 2"/></svg>{setupT("setup.audioFormat")}</dt><dd><button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 -mx-2 -my-1 text-left cursor-pointer transition-colors hover:border-indigo-400/40 hover:bg-indigo-500/10" onclick={() => step = "export"}>{compactAudio ? "Opus · 64 kb/s" : "MP3 · 128 kb/s"} · {exportFormat === "anki" ? "AnkiConnect" : exportFormat.toUpperCase()}</button></dd></div>
+              <div><dt><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l10-2v13M9 9l10-2M9 18a3 2 0 1 1-3-2 3 2 0 0 1 3 2m10-2a3 2 0 1 1-3-2 3 2 0 0 1 3 2"/></svg>{setupT("setup.audioFormat")}</dt><dd><button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 -mx-2 -my-1 text-start cursor-pointer transition-colors hover:border-indigo-400/40 hover:bg-indigo-500/10" onclick={() => step = "export"}>{compactAudio ? "Opus · 64 kb/s" : "MP3 · 128 kb/s"} · {exportFormat === "anki" ? "AnkiConnect" : exportFormat.toUpperCase()}</button></dd></div>
             </dl>
           {/if}
           {#if discoveryError && step === "review"}
@@ -313,7 +328,7 @@
               {@const targetStep = step === "review" ? reviewTaskTargetStep(task.kind) : null}
               <li class="rounded-xl border border-white/10 bg-white/[0.03] transition-colors {targetStep ? 'hover:border-indigo-400/40 hover:bg-white/[0.06]' : ''}">
                 {#if targetStep}
-                  <button type="button" class="flex w-full items-center justify-between gap-4 px-4 py-3 text-left cursor-pointer" onclick={() => step = targetStep}>
+                  <button type="button" class="flex w-full items-center justify-between gap-4 px-4 py-3 text-start cursor-pointer" onclick={() => step = targetStep}>
                     <div class="flex min-w-0 items-center gap-3">
                       <span class="component-icon" aria-hidden="true">
                         <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">

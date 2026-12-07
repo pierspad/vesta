@@ -1,23 +1,18 @@
 <script lang="ts">
   import { settledScroll } from "$lib/utils/settledScroll";
-  import { onMount } from "svelte";
+  import { createTabLoader } from "$lib/utils/tabLoader";
+  import { onMount, type Component } from "svelte";
   import { diagnosticsStore } from "$lib/stores/diagnosticsStore.svelte";
   import { listen } from "@tauri-apps/api/event";
   import ConfirmDialog from "$lib/modals/ConfirmDialog.svelte";
   import FooterActions from "$lib/components/FooterActions.svelte";
-  import ShortcutsTab from "$lib/tabs/ShortcutsTab.svelte";
-  import AddApiKeyModal from "$lib/modals/AddApiKeyModal.svelte";
   import { apiKeyEditorStore } from "$lib/stores/apiKeyEditorStore.svelte";
-  import AnkiSettingsPanel from "$lib/panels/AnkiSettingsPanel.svelte";
   import { ankiTemplateStore } from "$lib/stores/ankiTemplateStore.svelte";
-  import WhisperSettingsPanel from "$lib/panels/WhisperSettingsPanel.svelte";
-  import IttSettingsPanel from "$lib/panels/IttSettingsPanel.svelte";
   import { whisperModelsStore } from "$lib/stores/whisperModelsStore.svelte";
   import { ocrModelsStore } from "$lib/stores/ocrModelsStore.svelte";
   import { ITT_TIERS_UPDATED_EVENT, loadIttTiers, saveIttTiers } from "$lib/config/ittTiers";
   import { buildTiersPayload } from "$lib/config/llmTiers";
   import OverviewSettingsPanel from "$lib/panels/OverviewSettingsPanel.svelte";
-  import DiagnosticsSettingsPanel from "$lib/panels/DiagnosticsSettingsPanel.svelte";
   import { cpuRamStore } from "$lib/stores/cpuRamStore.svelte";
   import { exportFormatStore } from "$lib/stores/exportFormatStore.svelte";
   import { updateCheckerStore } from "$lib/stores/updateCheckerStore.svelte";
@@ -36,8 +31,6 @@
   import { SmartMatchingRulesDraft } from "$lib/workflows/smartMatchingRulesDraft.svelte";
   import { validateAndApplyApiKey } from "./settings/apiKeyValidation";
   import DefaultLanguagesCard from "./settings/DefaultLanguagesCard.svelte";
-  import LanguageSettingsPanel from "./settings/LanguageSettingsPanel.svelte";
-  import LlmSettingsPanel from "./settings/LlmSettingsPanel.svelte";
 
   type SettingsSection = "overview" | "llm" | "whisper" | "itt" | "language" | "anki" | "diagnostics" | "shortcuts";
   let {
@@ -66,6 +59,31 @@
   let apiKeys = $state<ApiKeyConfig[]>([]);
   let tiers = $state<Tier[]>([]);
   let ittTiers = $state<Tier[]>(loadIttTiers());
+  type LazySettingsSection = Exclude<SettingsSection, "overview">;
+  type LazyComponent = Component<any>;
+  const sectionLoaders: Record<LazySettingsSection, () => Promise<{ default: LazyComponent }>> = {
+    llm: () => import("./settings/LlmSettingsPanel.svelte"),
+    whisper: () => import("$lib/panels/WhisperSettingsPanel.svelte"),
+    itt: () => import("$lib/panels/IttSettingsPanel.svelte"),
+    language: () => import("./settings/LanguageSettingsPanel.svelte"),
+    anki: () => import("$lib/panels/AnkiSettingsPanel.svelte"),
+    diagnostics: () => import("$lib/panels/DiagnosticsSettingsPanel.svelte"),
+    shortcuts: () => import("$lib/tabs/ShortcutsTab.svelte"),
+  };
+  let loadedSections = $state<Partial<Record<LazySettingsSection, LazyComponent>>>({});
+  let sectionLoadErrors = $state<Partial<Record<LazySettingsSection, string>>>({});
+  const ensureSectionLoaded = createTabLoader<LazySettingsSection, LazyComponent>({
+    loaders: sectionLoaders,
+    getLoaded: () => loadedSections,
+    setLoaded: (section, component) => { loadedSections[section] = component; },
+    clearError: (section) => { delete sectionLoadErrors[section]; },
+    setError: (section, message) => { sectionLoadErrors[section] = message; },
+    onError: (section, error) => console.error(`Failed to load the ${section} settings section`, error),
+  });
+
+  let addApiKeyModal = $state<LazyComponent | null>(null);
+  let addApiKeyModalLoading = $state(false);
+
   let activeSettingsSection = $state<SettingsSection>("overview");
   let lastRequestedSection = $state<SettingsSection>("overview");
   let defaultTargetLanguage = $state(loadStoredValue(DEFAULT_TARGET_LANGUAGE_KEY, "en"));
@@ -117,6 +135,28 @@
     if (requestedSection && requestedSection !== lastRequestedSection) {
       activeSettingsSection = requestedSection;
       lastRequestedSection = requestedSection;
+    }
+  });
+
+  $effect(() => {
+    if (activeSettingsSection !== "overview") {
+      void ensureSectionLoaded(activeSettingsSection);
+    }
+  });
+
+  $effect(() => {
+    if (apiKeyEditorStore.showAddKey && !addApiKeyModal && !addApiKeyModalLoading) {
+      addApiKeyModalLoading = true;
+      void import("$lib/modals/AddApiKeyModal.svelte")
+        .then(({ default: component }) => {
+          addApiKeyModal = component;
+        })
+        .catch((error) => {
+          console.error("Failed to load AddApiKeyModal", error);
+        })
+        .finally(() => {
+          addApiKeyModalLoading = false;
+        });
     }
   });
 
@@ -272,6 +312,7 @@
   let highlightedModelId = $state<string | null>(null);
   $effect(() => {
     if (!highlightItemId) return;
+    if (activeSettingsSection !== "overview" && !loadedSections[activeSettingsSection]) return;
     highlightedModelId = highlightItemId;
     const targetId =
       highlightItemId === "notification-whisper"
@@ -387,7 +428,19 @@
 
 <div class="h-full flex flex-col bg-gray-900 overflow-hidden">
   {#if activeSettingsSection === "shortcuts"}
-    <div class="flex-1 flex flex-col min-h-0"><ShortcutsTab active={active && activeSettingsSection === "shortcuts"} /></div>
+    <div class="flex-1 flex flex-col min-h-0">
+      {#if loadedSections.shortcuts}
+        {@const ShortcutsTab = loadedSections.shortcuts}
+        <ShortcutsTab active={active && activeSettingsSection === "shortcuts"} />
+      {:else if sectionLoadErrors.shortcuts}
+        <div class="flex-1 flex flex-col items-center justify-center gap-3 text-sm text-gray-500">
+          <p>{t("common.loadFailed")}</p>
+          <button class="btn-secondary px-4 py-2" onclick={() => void ensureSectionLoaded("shortcuts")}>{t("common.retry")}</button>
+        </div>
+      {:else}
+        <div class="flex-1 flex items-center justify-center text-sm text-gray-500">{t("common.loading")}</div>
+      {/if}
+    </div>
   {:else}
     <div use:settledScroll data-dense={activeSettingsSection === "llm" || activeSettingsSection === "whisper" || activeSettingsSection === "itt"} class="settings-scroll stable-settings-layout flex-1 min-h-0 overflow-y-auto p-6">
       {#snippet defaultLanguagesCard()}
@@ -410,52 +463,112 @@
       {#if activeSettingsSection === "overview"}
         <OverviewSettingsPanel {defaultLanguagesCard} />
       {:else if activeSettingsSection === "language"}
-        <LanguageSettingsPanel
-          {defaultLanguagesCard}
-          {smartMatchingEnabled}
-          bind:rulesDraftValue={smartMatchingRulesDraft.value}
-          rulesDraftError={smartMatchingRulesDraft.error}
-          onToggleSmartMatching={() => smartMatchingRulesDraft.toggle()}
-          onSaveSmartMatchingRules={() => smartMatchingRulesDraft.save()}
-        />
+        {#if loadedSections.language}
+          {@const LanguageSettingsPanel = loadedSections.language}
+          <LanguageSettingsPanel
+            {defaultLanguagesCard}
+            {smartMatchingEnabled}
+            bind:rulesDraftValue={smartMatchingRulesDraft.value}
+            rulesDraftError={smartMatchingRulesDraft.error}
+            onToggleSmartMatching={() => smartMatchingRulesDraft.toggle()}
+            onSaveSmartMatchingRules={() => smartMatchingRulesDraft.save()}
+          />
+        {:else if sectionLoadErrors.language}
+          <div class="flex flex-col items-center justify-center gap-3 py-12 text-sm text-gray-500">
+            <p>{t("common.loadFailed")}</p>
+            <button class="btn-secondary px-4 py-2" onclick={() => void ensureSectionLoaded("language")}>{t("common.retry")}</button>
+          </div>
+        {:else}
+          <div class="flex items-center justify-center py-12 text-sm text-gray-500">{t("common.loading")}</div>
+        {/if}
       {:else if activeSettingsSection === "llm" && !aiStore.killSwitchActive}
-        <LlmSettingsPanel
-          {active}
-          {apiKeys}
-          {highlightedModelId}
-          bind:defaultRefinementPrompt
-          onAddKey={openAddKeyModal}
-          onEditKey={openEditKeyModal}
-          onDeleteKey={askDeleteApiKey}
-          onSetDefault={setDefaultKey}
-          onPersistPrompt={persistRefinementPrompt}
-        />
+        {#if loadedSections.llm}
+          {@const LlmSettingsPanel = loadedSections.llm}
+          <LlmSettingsPanel
+            {active}
+            {apiKeys}
+            {highlightedModelId}
+            bind:defaultRefinementPrompt
+            onAddKey={openAddKeyModal}
+            onEditKey={openEditKeyModal}
+            onDeleteKey={askDeleteApiKey}
+            onSetDefault={setDefaultKey}
+            onPersistPrompt={persistRefinementPrompt}
+          />
+        {:else if sectionLoadErrors.llm}
+          <div class="flex flex-col items-center justify-center gap-3 py-12 text-sm text-gray-500">
+            <p>{t("common.loadFailed")}</p>
+            <button class="btn-secondary px-4 py-2" onclick={() => void ensureSectionLoaded("llm")}>{t("common.retry")}</button>
+          </div>
+        {:else}
+          <div class="flex items-center justify-center py-12 text-sm text-gray-500">{t("common.loading")}</div>
+        {/if}
       {:else if activeSettingsSection === "whisper" && !aiStore.killSwitchActive}
-        <WhisperSettingsPanel
-          {s}
-          apiKeys={apiKeys.filter((key) => supportsCapability(key, "stt"))}
-          onAddKey={openAddKeyModal}
-          onEditKey={openEditKeyModal}
-          onDeleteKey={askDeleteApiKey}
-          onSetDefault={setDefaultKey}
-          {highlightedModelId}
-          {whisperEngine}
-        />
+        {#if loadedSections.whisper}
+          {@const WhisperSettingsPanel = loadedSections.whisper}
+          <WhisperSettingsPanel
+            {s}
+            apiKeys={apiKeys.filter((key) => supportsCapability(key, "stt"))}
+            onAddKey={openAddKeyModal}
+            onEditKey={openEditKeyModal}
+            onDeleteKey={askDeleteApiKey}
+            onSetDefault={setDefaultKey}
+            {highlightedModelId}
+            {whisperEngine}
+          />
+        {:else if sectionLoadErrors.whisper}
+          <div class="flex flex-col items-center justify-center gap-3 py-12 text-sm text-gray-500">
+            <p>{t("common.loadFailed")}</p>
+            <button class="btn-secondary px-4 py-2" onclick={() => void ensureSectionLoaded("whisper")}>{t("common.retry")}</button>
+          </div>
+        {:else}
+          <div class="flex items-center justify-center py-12 text-sm text-gray-500">{t("common.loading")}</div>
+        {/if}
       {:else if activeSettingsSection === "itt" && !aiStore.killSwitchActive}
-        <IttSettingsPanel
-          {active}
-          {s}
-          apiKeys={apiKeys.filter((key) => supportsCapability(key, "itt"))}
-          onAddKey={openAddKeyModal}
-          onEditKey={openEditKeyModal}
-          onDeleteKey={askDeleteApiKey}
-          onSetDefault={setDefaultKey}
-          {highlightedModelId}
-        />
+        {#if loadedSections.itt}
+          {@const IttSettingsPanel = loadedSections.itt}
+          <IttSettingsPanel
+            {active}
+            {s}
+            apiKeys={apiKeys.filter((key) => supportsCapability(key, "itt"))}
+            onAddKey={openAddKeyModal}
+            onEditKey={openEditKeyModal}
+            onDeleteKey={askDeleteApiKey}
+            onSetDefault={setDefaultKey}
+            {highlightedModelId}
+          />
+        {:else if sectionLoadErrors.itt}
+          <div class="flex flex-col items-center justify-center gap-3 py-12 text-sm text-gray-500">
+            <p>{t("common.loadFailed")}</p>
+            <button class="btn-secondary px-4 py-2" onclick={() => void ensureSectionLoaded("itt")}>{t("common.retry")}</button>
+          </div>
+        {:else}
+          <div class="flex items-center justify-center py-12 text-sm text-gray-500">{t("common.loading")}</div>
+        {/if}
       {:else if activeSettingsSection === "anki"}
-        <AnkiSettingsPanel {s} />
+        {#if loadedSections.anki}
+          {@const AnkiSettingsPanel = loadedSections.anki}
+          <AnkiSettingsPanel {s} />
+        {:else if sectionLoadErrors.anki}
+          <div class="flex flex-col items-center justify-center gap-3 py-12 text-sm text-gray-500">
+            <p>{t("common.loadFailed")}</p>
+            <button class="btn-secondary px-4 py-2" onclick={() => void ensureSectionLoaded("anki")}>{t("common.retry")}</button>
+          </div>
+        {:else}
+          <div class="flex items-center justify-center py-12 text-sm text-gray-500">{t("common.loading")}</div>
+        {/if}
       {:else if activeSettingsSection === "diagnostics"}
-        <DiagnosticsSettingsPanel />
+        {#if loadedSections.diagnostics}
+          {@const DiagnosticsSettingsPanel = loadedSections.diagnostics}
+          <DiagnosticsSettingsPanel />
+        {:else if sectionLoadErrors.diagnostics}
+          <div class="flex flex-col items-center justify-center gap-3 py-12 text-sm text-gray-500">
+            <p>{t("common.loadFailed")}</p>
+            <button class="btn-secondary px-4 py-2" onclick={() => void ensureSectionLoaded("diagnostics")}>{t("common.retry")}</button>
+          </div>
+        {:else}
+          <div class="flex items-center justify-center py-12 text-sm text-gray-500">{t("common.loading")}</div>
+        {/if}
       {/if}
     </div>
 
@@ -510,7 +623,10 @@
     }}
   />
 
-  <AddApiKeyModal onSave={addApiKey} onDelete={askDeleteApiKey} />
+  {#if apiKeyEditorStore.showAddKey && addApiKeyModal}
+    {@const AddApiKeyModal = addApiKeyModal}
+    <AddApiKeyModal onSave={addApiKey} onDelete={askDeleteApiKey} />
+  {/if}
 
   <ConfirmDialog
     show={!!deleteConfirmId}

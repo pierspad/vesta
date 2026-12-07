@@ -2,8 +2,8 @@
   import brandAssets from "$lib/config/providerBrandAssets.json";
   import { providers } from "$lib/config/llmProviders";
 
-  // Icona provider riutilizzabile: quadrato arrotondato con gradiente del provider
-  // e un glifo dedicato (o lettermark quando non c'è un marchio semplice).
+  // Reusable provider icon: rounded square with provider gradient
+  // and a dedicated glyph (or lettermark when there is no simple mark).
   let {
     provider,
     size = "w-8 h-8",
@@ -19,7 +19,7 @@
   let brand = $derived((brandAssets as Record<string, {file: string; background?: string}>)[provider]);
   let brandAsset = $derived(brand?.file);
   let color = $derived(providers[provider]?.color || "from-gray-500 to-gray-600");
-  // Lettermark di fallback per i provider senza glifo dedicato.
+  // Fallback lettermark for providers without a dedicated glyph.
   let letter = $derived(
     provider === "openrouter"
       ? "OR"

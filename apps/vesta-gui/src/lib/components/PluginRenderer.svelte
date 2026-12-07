@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount, untrack, type Snippet } from "svelte";
+  import { onDestroy, onMount, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
   import {
     pluginRender,
@@ -183,31 +183,39 @@
     if (patch) applyPatch(root ? { values: patch.values } : patch);
   }
 
+  let disposed = false;
+
+  onDestroy(() => {
+    disposed = true;
+  });
+
   async function loadScreen(targetScreen = currentScreen): Promise<boolean> {
-    if (!pluginId || loading || actionLoading !== null) return false;
+    if (disposed || !pluginId || loading || actionLoading !== null) return false;
     loading = true;
     error = null;
     try {
       const res = await pluginRender(pluginId, targetScreen, {}, get(currentLanguage), uiMode.expertMode);
+      if (disposed) return false;
       triggerPluginSnackbar(res);
       if (!res?.root) return false;
       currentScreen = targetScreen;
       applyRootAndFooter(res.root, res.footer);
       return true;
     } catch (e: any) {
+      if (disposed) return false;
       error = e?.message || String(e);
       if (uiRoot) snackbar.show(error ?? "", "error");
       return false;
     } finally {
-      loading = false;
+      if (!disposed) loading = false;
     }
   }
 
   async function goBack() {
-    if (loading || actionLoading !== null) return;
+    if (disposed || loading || actionLoading !== null) return;
     const previous = previousScreens.at(-1);
     if (!previous) onExit?.();
-    else if (await loadScreen(previous)) previousScreens = previousScreens.slice(0, -1);
+    else if (await loadScreen(previous) && !disposed) previousScreens = previousScreens.slice(0, -1);
   }
 
   const acceptsFileDrop = $derived(hasFileDrop(uiRoot) || footerNodes(uiFooter).some(hasFileDrop));
@@ -258,7 +266,7 @@
   }
 
   export async function handleAction(widgetId: string, eventType: string = "click"): Promise<void> {
-    if (loading || actionLoading !== null) return;
+    if (disposed || loading || actionLoading !== null) return;
     const button = findButton(uiRoot, uiFooter, widgetId);
     if (button && (button.disabled || isMissingRequiredInput(button, values))) return;
     actionLoading = widgetId;
@@ -276,6 +284,7 @@
         get(currentLanguage),
         uiMode.expertMode
       );
+      if (disposed) return;
       if (res) {
         triggerPluginSnackbar(res);
         if (res.root && typeof res.screen === "string" && res.screen.trim() && res.screen !== currentScreen) {
@@ -286,11 +295,12 @@
         if (res.root && res.scrollTop) scrollContainer?.scrollTo?.({ top: 0, behavior: "smooth" });
       }
     } catch (e: any) {
+      if (disposed) return;
       const msg = e?.message || String(e);
       error = msg;
       snackbar.show(msg, "error");
     } finally {
-      actionLoading = null;
+      if (!disposed) actionLoading = null;
     }
   }
 
@@ -300,6 +310,7 @@
 
   onMount(() => {
     const handleUpdate = (e: Event) => {
+      if (disposed) return;
       const detail = (e as CustomEvent).detail;
       if (detail && detail.pluginId === pluginId && (!detail.screen || detail.screen === currentScreen)) {
         applyRootAndFooter(detail.root, detail.footer, detail.patch);

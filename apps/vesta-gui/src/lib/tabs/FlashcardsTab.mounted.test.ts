@@ -43,7 +43,7 @@ vi.mock("$lib/stores/snackbarStore.svelte", async () => {
 });
 
 import FlashcardsTab from "./FlashcardsTab.svelte";
-import { HandoffBox } from "./flashcardsHandoffState.svelte";
+import { HandoffBox } from "$lib/test/fixtures/flashcardsHandoffState.svelte";
 import { generationStore } from "$lib/stores/generationStore.svelte";
 import { uiMode } from "$lib/stores/uiModeStore.svelte";
 import { currentLanguage, loadLanguage, translateForLanguage } from "$lib/i18n";
@@ -311,7 +311,7 @@ describe("FlashcardsTab i18n hints, busy drag-drop guard, and episode editor", (
     expect(target.textContent).toContain("Ep1.mkv");
 
     target.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click();
-    await settle();
+    await vi.waitFor(() => expect(target.querySelector('[role="dialog"]')).not.toBeNull());
 
     const dialog = target.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog).not.toBeNull();

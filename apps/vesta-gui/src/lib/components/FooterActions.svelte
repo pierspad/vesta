@@ -2,21 +2,21 @@
   import type { Snippet } from "svelte";
 
   /**
-   * Banda fissa in fondo al tab. Il contratto visivo (h-[92px], bordo
-   * superiore, sfondo gray-900) è già identico in FlashcardsTab, SyncTab,
-   * RefineTab, TranscribeTab, TranslateTab e AlignTab — qui è solo estratto
-   * per evitare che ogni tab lo riscriva a mano (e diverga, come successo
-   * per il bottone "Reset to Defaults" di Settings).
+   * Fixed bottom bar for tabs. The visual contract (h-[92px], top border,
+   * gray-900 background) is already identical in FlashcardsTab, SyncTab,
+   * RefineTab, TranscribeTab, TranslateTab, and AlignTab — extracted here
+   * so each tab doesn't rewrite it by hand (and diverge, as happened with
+   * Settings' "Reset to Defaults" button).
    */
   interface Props {
-    /** "between" (default, azione secondaria a sx + primaria a dx), "end" o "center". */
+    /** "between" (default, secondary action on left + primary on right), "end", or "center". */
     justify?: "between" | "end" | "center";
     wrap?: boolean;
     left?: Snippet;
     right?: Snippet;
-    /** Terzo gruppo centrale (es. Autosync in SyncTab). Se presente, left/right/center diventano 3 colonne flex-1 (start/center/end) invece di condividere `justify`. */
+    /** Third centered group (e.g., Autosync in SyncTab). When present, left/right/center become 3 flex-1 columns (start/center/end) instead of sharing `justify`. */
     center?: Snippet;
-    /** Layer assoluto dietro a left/right, es. l'overlay di progresso animato di Transcribe/Translate. */
+    /** Absolute layer behind left/right, e.g., the animated progress overlay in Transcribe/Translate. */
     background?: Snippet;
   }
 

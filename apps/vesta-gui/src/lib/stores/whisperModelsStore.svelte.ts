@@ -27,8 +27,8 @@ import {
   type VadModel,
 } from "$lib/services/transcribe";
 
-// Ri-esportati per compatibilità: i tipi vivono ora in services/transcribe.ts
-// (è il modulo che conosce la forma dei dati restituiti da Rust).
+// Re-exported for compatibility: the types now live in services/transcribe.ts
+// (which is the module that knows the shape of the data returned by Rust).
 export type { WhisperModel, VadModel };
 
 export type WhisperContextMenu = {

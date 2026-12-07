@@ -1,21 +1,21 @@
 import { invokeCommand } from "$lib/services/tauriClient";
 
 /**
- * Drop-in replacement per `localStorage`, ma persistito da Rust in un file
- * `vesta_config.json` (fuori dalla cache del Webview) invece che nello
- * storage del Webview stesso.
+ * Drop-in replacement for `localStorage`, persisted by Rust in a
+ * `vesta_config.json` file (outside the Webview cache) rather than in the
+ * Webview's own storage.
  *
- * Perché: `localStorage` vive nella cache del Webview -- una pulizia della
- * cache o un aggiornamento di sistema può cancellarla silenziosamente,
- * perdendo chiavi API e impostazioni personalizzate. Vedi `commands/config.rs`
- * lato Rust per lo storage vero e proprio (scrittura atomica, tmp+rename).
+ * Why: `localStorage` lives in the Webview cache -- a cache wipe or OS update
+ * can silently clear it, losing API keys and custom settings. See
+ * `commands/config.rs` on the Rust side for the actual storage (atomic
+ * write, tmp+rename).
  *
- * Come funziona: all'avvio `hydrate()` legge l'intero file via
- * `config_load_all` e popola una cache in-memory. Da lì in poi `getItem` è
- * sincrono (legge dalla cache), mentre `setItem`/`removeItem` aggiornano la
- * cache subito e persistono su disco in background (fire-and-forget) --
- * esattamente come si userebbe `localStorage`, quindi i call site esistenti
- * cambiano solo il nome dell'import.
+ * How it works: at startup `hydrate()` reads the whole file via
+ * `config_load_all` and populates an in-memory cache. From then on `getItem`
+ * is synchronous (reads from cache), while `setItem`/`removeItem` update the
+ * cache immediately and persist to disk in the background (fire-and-forget)
+ * -- identical to using `localStorage`, so existing call sites only change
+ * the import name.
  */
 
 const cache = new Map<string, string>();
@@ -59,7 +59,7 @@ function parseLoadResult(raw: ConfigLoadResult | Record<string, string>): Config
   return { entries: raw as Record<string, string>, recovered_backup_path: null };
 }
 
-/** Deve essere chiamata (e attesa) una sola volta, prima del mount di App. */
+/** Must be called (and awaited) once, before mounting App. */
 export async function hydrate(): Promise<void> {
   if (hydrated) return;
   try {
@@ -92,10 +92,10 @@ export function isNewInstallation(): boolean {
   return newInstallation;
 }
 
-// Migrazione una tantum: le installazioni esistenti hanno le impostazioni in
-// localStorage. Le importiamo nel config store di Rust al primo avvio dopo
-// l'aggiornamento, così nessuno perde chiavi API o note types. Diventa un
-// no-op non appena il flag è salvato atomicamente insieme ai valori importati.
+// One-time migration: existing installations have settings in localStorage.
+// Import them into the Rust config store on first launch after updating so
+// nobody loses API keys or note types. Becomes a no-op once the flag is
+// atomically saved alongside the imported values.
 const MIGRATION_FLAG_KEY = "__vesta_config_migrated_from_local_storage__";
 
 async function migrateFromLocalStorage(): Promise<void> {

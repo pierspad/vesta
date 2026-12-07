@@ -226,10 +226,14 @@ export async function openEpisodeMediaSettingsFlow({
   onTrackError: (error: unknown, fileName: string) => void;
 }): Promise<void> {
   episodeMediaEditorStore.begin(idx, episode, episodeDefaults);
+  const startedEpisode = episodeMediaEditorStore.episode;
 
   if (episode.mediaType === "video") {
     const tracks = await listAudioTracksForEpisode(episode, onTrackError);
-    if (episodeMediaEditorStore.episodeIndex === idx) {
+    if (
+      episodeMediaEditorStore.episodeIndex === idx &&
+      (episodeMediaEditorStore.episode === episode || episodeMediaEditorStore.episode === startedEpisode)
+    ) {
       episodeMediaEditorStore.setAudioTracks(tracks);
       if (episodeMediaEditorStore.overrides && episode.mediaOverrides?.audioTrackIndex === undefined) {
         episodeMediaEditorStore.update(
@@ -237,10 +241,11 @@ export async function openEpisodeMediaSettingsFlow({
           pickBestAudioTrackIndex(tracks, preferredLanguage),
         );
       }
+      episodeMediaEditorStore.captureBaseline();
     }
+  } else {
+    episodeMediaEditorStore.captureBaseline();
   }
-
-  episodeMediaEditorStore.captureBaseline();
 }
 
 /** Computes the episode media override diff, persists active note type changes, and closes the editor. */

@@ -68,8 +68,10 @@ it("confirms deletion from the provider editor and closes the deleted configurat
   const key={id:"delete-test",apiType:"openai" as const,name:"Delete me",apiKey:"example"};
   config.setItem("vesta-api-keys",JSON.stringify([key]));
   const target=document.createElement("div");document.body.append(target);
-  mounted.push(mount(SettingsTab,{target,props:{requestedSection:"llm"}}));await tick();await tick();
-  apiKeyEditorStore.openEdit(key,"llm");await tick();
+  mounted.push(mount(SettingsTab,{target,props:{requestedSection:"llm"}}));
+  await vi.waitFor(()=>expect(target.querySelector('#notification-llm')).not.toBeNull());
+  apiKeyEditorStore.openEdit(key,"llm");
+  await vi.waitFor(()=>expect(target.querySelector('[data-provider-action="delete"]')).not.toBeNull());
   target.querySelector<HTMLButtonElement>('[data-provider-action="delete"]')!.click();await tick();
   expect(JSON.parse(config.getItem("vesta-api-keys")!)).toContainEqual(key);
   target.querySelector<HTMLButtonElement>(".confirm-btn-cancel")!.click();await tick();
@@ -85,14 +87,16 @@ it("selects an existing sole provider by default and transfers selection to anot
   const first={id:"first-openai",apiType:"openai",name:"First API",apiKey:"example"};
   config.setItem("vesta-api-keys",JSON.stringify([first]));
   const target=document.createElement("div");document.body.append(target);
-  mounted.push(mount(SettingsTab,{target,props:{requestedSection:"llm"}}));await tick();await tick();
+  mounted.push(mount(SettingsTab,{target,props:{requestedSection:"llm"}}));
+  await vi.waitFor(()=>expect(target.querySelector('[data-key-default="first-openai"]')).not.toBeNull());
   expect(target.querySelector('[data-key-default="first-openai"]')?.getAttribute("aria-pressed")).toBe("true");
   // The selected configuration stays selected; choosing another changes it.
   target.querySelector<HTMLButtonElement>('[data-key-default="first-openai"]')!.click();await tick();
   expect(target.querySelector('[data-key-default="first-openai"]')?.getAttribute("aria-pressed")).toBe("true");
   const {apiKeyEditorStore}=await import("$lib/stores/apiKeyEditorStore.svelte");
   apiKeyEditorStore.openAdd("llm","openai");
-  apiKeyEditorStore.newKeyName="Second API";apiKeyEditorStore.newKeyValue="example";await tick();
+  apiKeyEditorStore.newKeyName="Second API";apiKeyEditorStore.newKeyValue="example";
+  await vi.waitFor(()=>expect(target.querySelector('[aria-labelledby="provider-dialog-title"] button.bg-indigo-500')).not.toBeNull());
   target.querySelector<HTMLButtonElement>('[aria-labelledby="provider-dialog-title"] button.bg-indigo-500')!.click();await tick();
   const second=JSON.parse(config.getItem("vesta-api-keys")!).find((key:{name:string})=>key.name==="Second API");
   expect(target.querySelector(`[data-key-default="${second.id}"]`)?.getAttribute("aria-pressed")).toBe("false");
@@ -102,6 +106,7 @@ it("selects an existing sole provider by default and transfers selection to anot
 });
 
 it.each(["llm", "whisper"] as const)("highlights the notification target in %s for at most 1.5 seconds", async (section) => {
+  await (section === "llm" ? import("./settings/LlmSettingsPanel.svelte") : import("$lib/panels/WhisperSettingsPanel.svelte"));
   vi.useFakeTimers();
   const scroll = vi.fn();
   const originalScroll = HTMLElement.prototype.scrollIntoView;
@@ -109,7 +114,9 @@ it.each(["llm", "whisper"] as const)("highlights the notification target in %s f
   try {
     const target = document.createElement("div"); document.body.append(target);
     mounted.push(mount(SettingsTab, { target, props: { requestedSection: section, highlightItemId: `notification-${section}` } }));
-    await tick(); await tick();
+    for (let i = 0; i < 20 && !target.querySelector(".notification-target-pulse"); i++) {
+      await vi.advanceTimersByTimeAsync(0); await tick();
+    }
     expect(target.querySelector(".notification-target-pulse")).not.toBeNull();
     await vi.advanceTimersByTimeAsync(1499); await tick();
     expect(target.querySelector(".notification-target-pulse")).not.toBeNull();
@@ -126,13 +133,13 @@ it("renders the dedicated ITT section with ITT tiers and offline OCR models and 
   const target = document.createElement("div");
   document.body.append(target);
   mounted.push(mount(SettingsTab, { target, props: { requestedSection: "whisper" } }));
-  await tick(); await tick();
+  await vi.waitFor(() => expect(target.querySelector("#whisper-models")).not.toBeNull());
   expect(target.querySelector("#ocr-models")).toBeNull();
 
   const ittTarget = document.createElement("div");
   document.body.append(ittTarget);
   mounted.push(mount(SettingsTab, { target: ittTarget, props: { requestedSection: "itt" } }));
-  await tick(); await tick();
+  await vi.waitFor(() => expect(ittTarget.querySelector("#itt-tiers")).not.toBeNull());
   expect(ittTarget.querySelector("#itt-tiers")).not.toBeNull();
   expect(ittTarget.querySelector("#ocr-models")).not.toBeNull();
   expect(ittTarget.querySelector("#itt-endpoints")?.textContent).toContain("Local ITT server");

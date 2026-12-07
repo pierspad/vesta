@@ -1,5 +1,6 @@
 <script lang="ts">
   import { locale } from "$lib/i18n";
+  import { focusTrap } from "$lib/actions/focusTrap";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import MarkdownContent from "$lib/components/MarkdownContent.svelte";
   import type { InstalledPlugin } from "$lib/services/pluginClient";
@@ -21,9 +22,13 @@
 <div
   class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
   onclick={onClose}
-  onkeydown={(e) => { if (e.key === "Escape") onClose(); }}
 >
   <div
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="plugin-info-modal-title"
+    tabindex="-1"
+    use:focusTrap={{ enabled: true, onEscape: onClose }}
     class="w-full max-w-2xl max-h-[85vh] rounded-2xl border border-white/10 bg-gray-900 p-6 flex flex-col gap-5 shadow-2xl overflow-hidden"
     onclick={(e) => e.stopPropagation()}
   >
@@ -34,7 +39,7 @@
         </div>
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <h3 class="text-base font-bold text-white truncate">{plugin.name} — {t("plugins.info")}</h3>
+            <h3 id="plugin-info-modal-title" class="text-base font-bold text-white truncate">{plugin.name} — {t("plugins.info")}</h3>
             <span class="text-xs font-mono px-2 py-0.5 rounded bg-white/10 text-gray-300">v{plugin.version}</span>
             {#if plugin.enabled}
               <span class="px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">{t("plugins.enabled")}</span>
@@ -55,7 +60,7 @@
       </button>
     </div>
 
-    <div class="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-5 scrollbar-thin">
+    <div class="flex-1 min-h-0 overflow-y-auto pe-1 flex flex-col gap-5 scrollbar-thin">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl border border-white/5 bg-white/[0.02] text-xs">
         {#if plugin.author}
           <div class="flex flex-col gap-0.5">

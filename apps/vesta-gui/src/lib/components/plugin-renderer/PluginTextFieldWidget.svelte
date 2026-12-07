@@ -59,7 +59,7 @@
   {/if}
   <div class="relative w-full">
     {#if hasInlineIcon && node.icon}
-      <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+      <div class="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3 text-gray-400">
         <PluginWidgetIcon name={node.icon} class="w-4 h-4" />
       </div>
     {/if}
@@ -80,7 +80,7 @@
           onSubmit(node);
         }
       }}
-      class="h-10 px-3 {isPassword ? 'pr-10' : ''} {hasInlineIcon ? 'pl-9' : ''} rounded-xl border border-white/10 bg-white/5 text-sm text-gray-100 placeholder-gray-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-colors disabled:opacity-50 w-full"
+      class="h-10 px-3 {isPassword ? 'pe-10' : ''} {hasInlineIcon ? 'ps-9' : ''} rounded-xl border border-white/10 bg-white/5 text-sm text-gray-100 placeholder-gray-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-colors disabled:opacity-50 w-full"
     />
     {#if isPassword}
       <button
@@ -90,7 +90,7 @@
         aria-label={t("settings.toggleVisibility")}
         title={t("settings.toggleVisibility")}
         onclick={() => onToggleReveal?.()}
-        class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-200 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        class="absolute inset-y-0 end-0 flex items-center pe-3 text-gray-400 hover:text-gray-200 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <PluginWidgetIcon name="passwordToggle" {revealed} />
       </button>

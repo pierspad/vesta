@@ -1,6 +1,7 @@
 <script lang="ts">
   import { writeClipboard } from "$lib/utils/clipboard";
   import { locale } from "$lib/i18n";
+  import { focusTrap } from "$lib/actions/focusTrap";
   import { snackbar } from "$lib/stores/snackbarStore.svelte";
   import SearchableSelect from "$lib/components/SearchableSelect.svelte";
   import { hasProviderNameConflict, isBuiltinEndpointId, loadAndValidateApiKeys } from "$lib/config/apiKeys";
@@ -50,17 +51,16 @@
 {/snippet}
 
 {#if store.showAddKey}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
     role="dialog"
     aria-modal="true"
     aria-labelledby="provider-dialog-title"
     tabindex="-1"
+    use:focusTrap={{ enabled: true, onEscape: () => store.close() }}
     onmousedown={(e) => {
       if (e.target === e.currentTarget) store.close();
-    }}
-    onkeydown={(e) => {
-      if (e.key === "Escape") store.close();
     }}
   >
     <div
@@ -79,7 +79,7 @@
       </div>
 
       <div class="p-4 sm:p-5 flex-1 min-h-0 overflow-hidden flex flex-col">
-        <div class="space-y-4 overflow-y-auto custom-scrollbar pr-1 pb-1 min-h-0">
+        <div class="space-y-4 overflow-y-auto custom-scrollbar pe-1 pb-1 min-h-0">
         <div>
           <span
             class="flex items-center gap-2 text-xs font-semibold text-gray-400 mb-2"
@@ -100,7 +100,7 @@
                 type="button"
                 disabled={isBuiltinEndpointId(store.editKeyId) && ((store.editKeyId === "local" && pid !== "local") || (store.editKeyId !== "local" && pid !== "custom"))}
                 onclick={() => store.selectProvider(pid)}
-                class="flex items-center gap-2.5 p-2.5 rounded-lg transition-all duration-200 border text-left disabled:opacity-35 disabled:cursor-not-allowed
+                class="flex items-center gap-2.5 p-2.5 rounded-lg transition-all duration-200 border text-start disabled:opacity-35 disabled:cursor-not-allowed
                   {store.newKeyType === pid
                   ? 'bg-indigo-500/20 border-indigo-500/50 text-white'
                   : 'bg-white/5 hover:bg-white/10 border-transparent text-gray-400'}"
@@ -195,10 +195,10 @@
                     : (store.modalContext === "whisper"
                         ? transcribeProviders[store.newKeyType]?.keyPlaceholder
                         : providers[store.newKeyType]?.keyPlaceholder) || t("settings.modal.apiKey")}
-                  class="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 pr-20 text-sm text-white focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500/50 outline-none transition-all placeholder-gray-600 font-mono"
+                  class="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 pe-20 text-sm text-white focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500/50 outline-none transition-all placeholder-gray-600 font-mono"
                 />
                 <div
-                  class="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1"
+                  class="absolute end-2 top-1/2 -translate-y-1/2 flex gap-1"
                 >
                   <button
                     type="button"

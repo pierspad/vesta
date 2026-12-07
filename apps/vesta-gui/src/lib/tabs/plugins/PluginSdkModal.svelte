@@ -1,5 +1,6 @@
 <script lang="ts">
   import { locale } from "$lib/i18n";
+  import { focusTrap } from "$lib/actions/focusTrap";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import MarkdownContent from "$lib/components/MarkdownContent.svelte";
   import { SDK_GUIDE_MARKDOWN } from "./pluginHelpers";
@@ -17,15 +18,19 @@
 <div
   class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
   onclick={onClose}
-  onkeydown={(e) => { if (e.key === "Escape") onClose(); }}
 >
   <div
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="plugin-sdk-modal-title"
+    tabindex="-1"
+    use:focusTrap={{ enabled: true, onEscape: onClose }}
     class="w-full max-w-3xl max-h-[85vh] rounded-2xl border border-white/10 bg-gray-900 p-6 flex flex-col gap-4 shadow-2xl overflow-hidden"
     onclick={(e) => e.stopPropagation()}
   >
     <div class="flex items-center justify-between border-b border-white/10 pb-3 shrink-0">
       <div class="flex items-center gap-2.5">
-        <h3 class="text-base font-bold text-white">{t("plugins.developerDocs")}</h3>
+        <h3 id="plugin-sdk-modal-title" class="text-base font-bold text-white">{t("plugins.developerDocs")}</h3>
         <span class="text-xs font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">v1</span>
       </div>
       <div class="flex items-center gap-2">
@@ -48,7 +53,7 @@
         </button>
       </div>
     </div>
-    <div class="flex-1 min-h-0 overflow-y-auto pr-2 text-xs scrollbar-thin">
+    <div class="flex-1 min-h-0 overflow-y-auto pe-2 text-xs scrollbar-thin">
       <MarkdownContent text={SDK_GUIDE_MARKDOWN} />
     </div>
     <div class="flex justify-end pt-3 border-t border-white/10 shrink-0">

@@ -118,9 +118,9 @@ async function fetchModelsWithHeaders(
     method: "GET",
     headers,
     timeoutMs,
-    // `url` è sempre derivato dall'endpoint configurato dall'utente (provider
-    // local/custom o apiUrl personalizzato di una key), non un host cablato:
-    // la whitelist statica non si applica.
+    // `url` always comes from the user-configured endpoint (local/custom
+    // provider or a key's custom apiUrl), not a hardcoded host: the static
+    // whitelist does not apply.
     allowCustomHost: true,
   }, pagination);
   const models = extractModelsFromPayload(data);
@@ -147,13 +147,13 @@ export async function fetchModelsFromEndpoint(
 }
 
 /**
- * Scopre i modelli disponibili per un provider, gestendo le differenze di API:
- *  - Google Gemini: GET {base}/models con x-goog-api-key, filtra a generateContent, rimuove "models/".
- *  - Anthropic Claude: GET {base}/models con x-api-key e anthropic-version.
- *  - Tutto il resto (OpenAI-compatible): GET {base}/models con Bearer.
+ * Discovers available models for a provider, handling API differences:
+ *  - Google Gemini: GET {base}/models with x-goog-api-key, filters to generateContent, strips "models/".
+ *  - Anthropic Claude: GET {base}/models with x-api-key and anthropic-version.
+ *  - Everything else (OpenAI-compatible): GET {base}/models with Bearer.
  *
- * Pensata per essere chiamata a runtime così che nuovi modelli compaiano senza
- * dover aggiornare l'app.
+ * Designed to be called at runtime so new models appear without having to
+ * update the app.
  */
 export async function discoverModels(
   provider: string,
@@ -172,8 +172,8 @@ export async function discoverModels(
       method: "GET",
       headers: { Accept: "application/json", "x-goog-api-key": apiKey.trim() },
       timeoutMs,
-      // Come sopra: `base` può essere l'apiUrl personalizzato dell'utente
-      // per un proxy Gemini-compatible.
+      // As above: `base` may be the user's custom apiUrl for a
+      // Gemini-compatible proxy.
       allowCustomHost: true,
     }, "google");
     const models = extractGoogleModels(data);

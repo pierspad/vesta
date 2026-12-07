@@ -2,36 +2,35 @@ import { invokeCommand as invoke } from "$lib/services/tauriClient";
 import { recordSupportEvent } from "$lib/utils/supportLog";
 
 /**
- * Sostituto locale di `@tauri-apps/plugin-http`'s `fetch`, appoggiato al
- * comando Rust `http_fetch` (vedi apps/vesta-gui/src-tauri/src/commands/net.rs).
+ * Local replacement for `@tauri-apps/plugin-http`'s `fetch`, backed by the
+ * Rust `http_fetch` command (see apps/vesta-gui/src-tauri/src/commands/net.rs).
  *
- * Quel plugin porta con sé un secondo stack reqwest/hyper/rustls indipendente
- * da quello già linkato dal workspace (usato da vesta-translate): essendo
- * versioni major diverse cargo non le unifica, raddoppiando decine di crate
- * nel lockfile solo per queste poche richieste HTTP (controllo aggiornamenti,
- * discovery modelli LLM). Il comando Rust riusa il client del workspace e
- * applica la stessa allowlist di host che prima viveva in
+ * That plugin brings in a second independent reqwest/hyper/rustls stack
+ * alongside the one already linked by the workspace (used by vesta-translate):
+ * since they are different major versions, Cargo doesn't unify them, doubling
+ * dozens of crates in the lockfile just for these few HTTP requests (update
+ * checks, LLM model discovery). The Rust command reuses the workspace client
+ * and enforces the same host allowlist that previously lived in
  * `capabilities/default.json`.
  *
- * L'API ricalca il sottoinsieme della Fetch API già usato nel codice
- * (status/ok/url/headers.get/json/text), così i call site restano quasi
- * identici a prima.
+ * The API mirrors the subset of the Fetch API already used in the codebase
+ * (status/ok/url/headers.get/json/text), so call sites stay nearly identical
+ * to before.
  */
 
 export interface TauriFetchOptions {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
-  /** "follow" (default) oppure "manual" per leggere Location senza seguirlo. */
+  /** "follow" (default) or "manual" to read Location without following it. */
   redirect?: "follow" | "manual";
-  /** Timeout della richiesta in ms (default lato Rust: 15000). */
+  /** Request timeout in ms (Rust-side default: 15000). */
   timeoutMs?: number;
   /**
-   * Da impostare quando `url` proviene da una configurazione esplicita
-   * dell'utente (endpoint custom/locale in Settings) e non da un host
-   * cablato nel codice: bypassa la whitelist statica lato Rust (vedi
-   * `allow_custom_host` in net.rs). Lo schema resta comunque limitato a
-   * http/https.
+   * Set when `url` comes from an explicit user configuration (custom/local
+   * endpoint in Settings) rather than a hardcoded host: bypasses the static
+   * whitelist on the Rust side (see `allow_custom_host` in net.rs). Scheme
+   * remains restricted to http/https.
    */
   allowCustomHost?: boolean;
 }

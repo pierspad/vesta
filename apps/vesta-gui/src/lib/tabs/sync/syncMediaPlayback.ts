@@ -1,12 +1,16 @@
 import { invokeCommand as invoke } from "$lib/services/tauriClient";
 import { errorMessage } from "$lib/utils/errorMessage";
 
-let cachedMediaServerInfo: [number, string] | null = null;
+let mediaServerInfoPromise: Promise<[number, string]> | null = null;
 
 async function getMediaServerInfo(): Promise<[number, string]> {
-  if (cachedMediaServerInfo) return cachedMediaServerInfo;
-  cachedMediaServerInfo = await invoke<[number, string]>("get_media_server_info");
-  return cachedMediaServerInfo;
+  if (!mediaServerInfoPromise) {
+    mediaServerInfoPromise = invoke<[number, string]>("get_media_server_info").catch((error) => {
+      mediaServerInfoPromise = null;
+      throw error;
+    });
+  }
+  return mediaServerInfoPromise;
 }
 
 export async function prepareSyncMediaUrl(
@@ -35,7 +39,7 @@ export async function prepareSyncMediaUrl(
       path: filePath,
     });
     const [port, token] = await getMediaServerInfo();
-    return `http://127.0.0.1:${port}/media?path=${encodeURIComponent(playbackPath)}&token=${token}`;
+    return `http://127.0.0.1:${port}/media?path=${encodeURIComponent(playbackPath)}&token=${encodeURIComponent(token)}`;
   } catch (error) {
     setAudioError(`${t("sync.errorLoadingAudio")} ${errorMessage(error)}`);
     throw error;

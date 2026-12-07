@@ -54,7 +54,7 @@
   >
     <span
       aria-hidden="true"
-      class="pointer-events-none absolute bottom-1 top-1 left-1 w-[calc(50%-4px)] rounded-lg border transition-transform duration-200 ease-out {extractMode === 'embedded' ? 'translate-x-0 border-teal-400/30 bg-teal-500/15' : 'translate-x-[calc(100%+4px)] border-cyan-400/30 bg-cyan-500/15'}"
+      class="pointer-events-none absolute bottom-1 top-1 start-1 w-[calc(50%-4px)] rounded-lg border transition-transform duration-200 ease-out {extractMode === 'embedded' ? 'translate-x-0 border-teal-400/30 bg-teal-500/15' : 'translate-x-full rtl:-translate-x-full border-cyan-400/30 bg-cyan-500/15'}"
     ></span>
     <button
       type="button"

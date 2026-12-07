@@ -205,7 +205,7 @@ export async function executeAutoSync({
       showSnackbar(t("sync.autoSyncResult.cancelled"), "info");
       return;
     }
-    showSnackbar(`Auto-sync failed: ${errorMessage(e)}`, "error");
+    showSnackbar(`${t("sync.autoSync")}: ${errorMessage(e)}`, "error");
   } finally {
     run.finish();
     resource.finish();

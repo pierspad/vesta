@@ -4,15 +4,12 @@
   import { locale } from "$lib/i18n";
   let t = $derived($locale);
   import FlashcardsTabComponent from "$lib/tabs/FlashcardsTab.svelte";
-  import ExtractTabComponent from "$lib/tabs/ExtractTab.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, type Component } from "svelte";
   import { manageWindowSize } from "$lib/utils/windowLifecycle";
   import { createTabLoader } from "$lib/utils/tabLoader";
   import { ankiStore } from "$lib/stores/ankiStore.svelte";
   import { exportFormatStore } from "$lib/stores/exportFormatStore.svelte";
-  import { whisperModelsStore } from "$lib/stores/whisperModelsStore.svelte";
-  import { ocrModelsStore } from "$lib/stores/ocrModelsStore.svelte";
   import ShortcutOverlay from "$lib/components/ShortcutOverlay.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import AppContextMenu from "$lib/components/AppContextMenu.svelte";
@@ -36,15 +33,14 @@
     sync: () => import("$lib/tabs/SyncTab.svelte"),
     align: () => import("$lib/tabs/AlignTab.svelte"),
     transcribe: () => import("$lib/tabs/TranscribeTab.svelte"),
-    extract: () => Promise.resolve({ default: ExtractTabComponent }),
+    extract: () => import("$lib/tabs/ExtractTab.svelte"),
     experimental: () => import("$lib/tabs/ExperimentalTab.svelte"),
     settings: () => import("$lib/tabs/SettingsTab.svelte"),
     plugins: () => import("$lib/tabs/PluginsTab.svelte"),
   };
-  // Flashcards is ready at first paint, and extraction keeps its eager shell.
+  // Flashcards is ready at first paint.
   let loadedTabs = $state<Partial<Record<BuiltinTab, LazyComponent>>>({
     flashcards: FlashcardsTabComponent,
-    extract: ExtractTabComponent,
   });
   let tabLoadErrors = $state<Partial<Record<BuiltinTab, string>>>({});
   let firstRunSetupModal = $state<LazyComponent | null>(null);
@@ -102,6 +98,10 @@
     showFirstRunSetup = false;
     ankiStore.reinit();
     exportFormatStore.reinit();
+    const [{ whisperModelsStore }, { ocrModelsStore }] = await Promise.all([
+      import("$lib/stores/whisperModelsStore.svelte"),
+      import("$lib/stores/ocrModelsStore.svelte"),
+    ]);
     whisperModelsStore.reinit();
     ocrModelsStore.reinit();
     changeTab(destination);
@@ -405,7 +405,7 @@
     }
     void pluginsStore.init();
     const appWindow = getCurrentWindow();
-    const stopPreloading = preloadTabs<BuiltinTab>(["settings", "translate", "sync", "transcribe", "refine", "align", "experimental", "plugins"], ensureTabLoaded, (callback) => {
+    const stopPreloading = preloadTabs<BuiltinTab>(["extract", "settings", "translate", "sync", "transcribe", "refine", "align", "experimental", "plugins"], ensureTabLoaded, (callback) => {
       if ("requestIdleCallback" in window) {
         const id = window.requestIdleCallback(callback, { timeout: 200 });
         return () => window.cancelIdleCallback(id);

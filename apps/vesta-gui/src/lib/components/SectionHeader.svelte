@@ -2,14 +2,14 @@
   import type { Snippet } from "svelte";
 
   /**
-   * Header standard di una card: icona + titolo colorato (+ badge/status
-   * opzionale a destra) + sottotitolo opzionale. Ricalca esattamente il
-   * pattern già in uso in ExperimentalTab/FlashcardsTab, solo estratto in
-   * un componente così ogni tab non lo reimplementa a modo suo.
+   * Standard card header: icon + colored title (+ optional badge/status
+   * on the right) + optional subtitle. Mirrors the pattern already used in
+   * ExperimentalTab/FlashcardsTab, extracted into a component so each tab
+   * doesn't reimplement it differently.
    *
-   * `accent` sceglie il colore del titolo/icona fra le tinte già usate
-   * nell'app per distinguere le sezioni (ambra per filtri, blu
-   * cielo per AnkiConnect, ecc.).
+   * `accent` picks the title/icon color from the shades already used in
+   * the app to distinguish sections (amber for filters, sky blue for
+   * AnkiConnect, etc.).
    */
   type Accent = "amber" | "sky" | "emerald" | "violet" | "rose" | "indigo" | "gray";
 
@@ -17,9 +17,9 @@
     title: string;
     subtitle?: string;
     accent?: Accent;
-    /** Path SVG (24x24, stroke) per l'icona nel pallino a sinistra del titolo. */
+    /** SVG path (24x24, stroke) for the icon in the badge to the left of the title. */
     iconPath?: string;
-    /** Contenuto libero renderizzato a destra del titolo (badge di stato, ecc.). */
+    /** Free-form content rendered to the right of the title (status badge, etc.). */
     trailing?: Snippet;
   }
 

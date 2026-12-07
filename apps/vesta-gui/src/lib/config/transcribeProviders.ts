@@ -2,8 +2,8 @@ import * as vestaConfig from "$lib/config/vestaConfig";
 
 // ─── Cloud transcription providers (Whisper tab) ──────────────────────────────
 //
-// Motori di trascrizione cloud, in aggiunta a Whisper locale. Tutti vengono
-// normalizzati dal backend (vesta-transcribe/cloud.rs) in segmenti SRT.
+// Cloud transcription engines, in addition to local Whisper. All are
+// normalized into SRT segments by the backend (vesta-transcribe/cloud.rs).
 
 export interface TranscribeProviderInfo {
   id: string;
@@ -13,9 +13,9 @@ export interface TranscribeProviderInfo {
   defaultUrl?: string;
   apiKeyUrl?: string;
   keyPlaceholder?: string;
-  /** true per il provider "custom" che richiede l'URL. */
+  /** true for the "custom" provider that requires a URL. */
   requiresUrl?: boolean;
-  /** true se il provider ignora il campo modello (es. AssemblyAI). */
+  /** true if the provider ignores the model field (e.g., AssemblyAI). */
   modelOptional?: boolean;
   models: { id: string; name: string; recommended?: boolean }[];
 }
@@ -89,11 +89,11 @@ export const transcribeProviders: Record<string, TranscribeProviderInfo> = {
 export const transcribeProviderOrder = ["groq", "openai", "deepgram", "assemblyai", "custom"];
 
 export interface TranscribeCloudSettings {
-  /** "local" (Whisper locale) oppure un id provider cloud. */
+  /** "local" (local Whisper) or a cloud provider ID. */
   engine: string;
-  /** Modello cloud selezionato per l'engine corrente. */
+  /** Selected cloud model for the current engine. */
   model: string;
-  /** URL custom (solo per engine "custom"). */
+  /** Custom URL (only for the "custom" engine). */
   customUrl: string;
   /** API key per provider: { groq, openai, deepgram, assemblyai, custom }. */
   keys: Record<string, string>;

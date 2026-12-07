@@ -133,8 +133,8 @@
     const direction = e.deltaY;
     if (direction === 0) return;
 
-    // Se la textarea stessa può scorrere nella direzione dello scorrimento richiesto,
-    // lasciamo che l'evento avvenga nativamente senza bloccarlo.
+    // If the textarea itself can scroll in the requested direction,
+    // allow the event to proceed natively without blocking it.
     const textareaCanScroll = textarea.scrollHeight > textarea.clientHeight;
     if (textareaCanScroll) {
       if (direction > 0 && textarea.scrollTop + textarea.clientHeight < textarea.scrollHeight - 1) {
@@ -145,7 +145,7 @@
       }
     }
 
-    // Altrimenti, cerchiamo l'antenato scorrevole più vicino che ha spazio libero per scorrere nella direzione corretta.
+    // Otherwise, find the nearest scrollable ancestor with room to scroll in the requested direction.
     const findScrollableAncestor = (el: HTMLElement, dir: number): HTMLElement | null => {
       let parent = el.parentElement;
       while (parent) {
@@ -170,11 +170,11 @@
 
     const scrollContainer = findScrollableAncestor(textarea, direction);
     if (scrollContainer) {
-      // Normalizzazione del delta a seconda della modalità (fondamentale in ambienti WebKit/Tauri su Linux/Windows)
+      // Normalize delta based on mode (essential in WebKit/Tauri environments on Linux/Windows)
       let scrollAmount = e.deltaY;
-      if (e.deltaMode === 1) { // Modalità a righe
+      if (e.deltaMode === 1) { // Line mode
         scrollAmount *= 40;
-      } else if (e.deltaMode === 2) { // Modalità a pagine
+      } else if (e.deltaMode === 2) { // Page mode
         scrollAmount *= 800;
       }
 
@@ -536,8 +536,8 @@
     }
   });
   
-  // Array "a pettine" per iterare target/source fianco a fianco nella pagina
-  // corrente. Mostra righe vuote se non ci sono file caricati.
+  // Interleaved array to iterate target/source side by side on the current
+  // page. Shows empty rows when no files are loaded.
   let currentPageItems = $derived(
     isLoaded
       ? Array.from({ length: itemsPerPage }, (_, i) => {

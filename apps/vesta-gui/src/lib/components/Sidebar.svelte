@@ -165,17 +165,17 @@
         onclick={() => {
           onTabChange(lastActiveMainTab);
         }}
-        class="flex items-center gap-4 group cursor-pointer focus:outline-none {collapsed ? 'w-8 h-8 justify-center' : 'w-full text-left'}"
+        class="flex items-center gap-4 group cursor-pointer focus:outline-none {collapsed ? 'w-8 h-8 justify-center' : 'w-full text-start'}"
         title={collapsed ? t("nav.settings") : undefined}
         aria-label={collapsed ? t("nav.settings") : undefined}
       >
         <div class="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0 group-hover:bg-white/10 transition-all duration-100 ease-out border border-white/10">
-          <svg class="w-4.5 h-4.5 text-gray-400 group-hover:text-white transition-all duration-100 ease-out" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-4.5 h-4.5 text-gray-400 group-hover:text-white transition-all duration-100 ease-out rtl:-scale-x-100" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
           </svg>
         </div>
         {#if !collapsed}
-          <span class="text-lg font-bold text-gray-300 group-hover:text-white transition-all duration-100 ease-out ml-1">{t("nav.settings")}</span>
+          <span class="text-lg font-bold text-gray-300 group-hover:text-white transition-all duration-100 ease-out ms-1">{t("nav.settings")}</span>
         {/if}
       </button>
     {:else}
@@ -196,10 +196,10 @@
           <button
             type="button"
             onclick={handleLogoClick}
-            class="flex items-center gap-3 text-left select-none border border-transparent cursor-pointer bg-transparent p-0 focus:outline-none"
+            class="flex items-center gap-3 text-start select-none border border-transparent cursor-pointer bg-transparent p-0 focus:outline-none"
             aria-label={t("app.title")}
           >
-            <div class="w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 relative overflow-visible ml-2">
+            <div class="w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 relative overflow-visible ms-2">
               <div class="absolute -inset-1 bg-orange-500/20 rounded-full blur-md z-0 pointer-events-none"></div>
               <img src={fireplaceIcon} alt="vesta" class="w-14 h-14 drop-shadow-[0_0_8px_rgba(249,115,22,0.45)] relative z-10 select-none" />
             </div>
@@ -233,7 +233,7 @@
           </svg>
         </div>
         {#if !collapsed}
-          <div class="text-left flex-1 min-w-0 leading-tight">
+          <div class="text-start flex-1 min-w-0 leading-tight">
             <span class="block text-[15px] font-semibold">{t("settings.section.overview")}</span>
           </div>
         {/if}
@@ -254,11 +254,11 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3h6m-7 4h8a3 3 0 013 3v7a3 3 0 01-3 3H8a3 3 0 01-3-3v-7a3 3 0 01-3-3zm4 3v4m-2-2h4" />
             </svg>
             {#if needsLlmDot}
-              <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-gray-900"></span>
+              <span class="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-gray-900"></span>
             {/if}
           </div>
           {#if !collapsed}
-            <div class="text-left flex-1 min-w-0 leading-tight">
+            <div class="text-start flex-1 min-w-0 leading-tight">
               <span class="block text-[15px] font-semibold">{t("settings.section.llm")}</span>
             </div>
           {/if}
@@ -278,11 +278,11 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18a6 6 0 006-6V7a6 6 0 10-12 0v5a6 6 0 006 6zm0 0v3m-4 0h8" />
             </svg>
             {#if needsWhisperDot}
-              <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-gray-900"></span>
+              <span class="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-gray-900"></span>
             {/if}
           </div>
           {#if !collapsed}
-            <div class="text-left flex-1 min-w-0 leading-tight">
+            <div class="text-start flex-1 min-w-0 leading-tight">
               <span class="block text-[15px] font-semibold">{t("settings.section.whisper")}</span>
             </div>
           {/if}
@@ -302,11 +302,11 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5zm4 10h10M7 11h6m-4-4h.01" />
             </svg>
             {#if needsIttDot}
-              <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-gray-900"></span>
+              <span class="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-gray-900"></span>
             {/if}
           </div>
           {#if !collapsed}
-            <div class="text-left flex-1 min-w-0 leading-tight">
+            <div class="text-start flex-1 min-w-0 leading-tight">
               <span class="block text-[15px] font-semibold">{t("settings.section.itt")}</span>
             </div>
           {/if}
@@ -329,7 +329,7 @@
             </svg>
           </div>
           {#if !collapsed}
-            <div class="text-left flex-1 min-w-0 leading-tight">
+            <div class="text-start flex-1 min-w-0 leading-tight">
               <span class="block text-[15px] font-semibold">{t("settings.section.language")}</span>
             </div>
           {/if}
@@ -350,7 +350,7 @@
             </svg>
           </div>
           {#if !collapsed}
-            <div class="text-left flex-1 min-w-0 leading-tight">
+            <div class="text-start flex-1 min-w-0 leading-tight">
               <span class="block text-[15px] font-semibold">{t("settings.section.anki")}</span>
             </div>
           {/if}
@@ -372,7 +372,7 @@
           </svg>
         </div>
         {#if !collapsed}
-          <div class="text-left flex-1 min-w-0 leading-tight">
+          <div class="text-start flex-1 min-w-0 leading-tight">
             <span class="block text-[15px] font-semibold">{t("settings.section.diagnostics")}</span>
           </div>
         {/if}
@@ -393,7 +393,7 @@
           </svg>
         </div>
         {#if !collapsed}
-          <div class="text-left flex-1 min-w-0 leading-tight">
+          <div class="text-start flex-1 min-w-0 leading-tight">
             <span class="block text-[15px] font-semibold">{t("settings.section.shortcuts")}</span>
           </div>
         {/if}
@@ -426,7 +426,7 @@
           </svg>
         </div>
         {#if !collapsed}
-          <div class="text-left flex-1 min-w-0 leading-tight">
+          <div class="text-start flex-1 min-w-0 leading-tight">
             <span class="block text-[15px] font-semibold {activeTab === 'flashcards' ? 'text-white' : ''}">{t("nav.flashcards")}</span>
           </div>
         {/if}
@@ -460,7 +460,7 @@
             </svg>
           </div>
           {#if !collapsed}
-            <div class="text-left flex-1 min-w-0 leading-tight">
+            <div class="text-start flex-1 min-w-0 leading-tight">
               <span class="block text-[15px] font-semibold {activeTab === 'transcribe' ? 'text-white' : ''}">{t("nav.transcribe")}</span>
             </div>
           {/if}
@@ -495,7 +495,7 @@
             </svg>
           </div>
           {#if !collapsed}
-            <div class="text-left flex-1 min-w-0 leading-tight">
+            <div class="text-start flex-1 min-w-0 leading-tight">
               <span class="block text-[15px] font-semibold">{t("nav.translate")}</span>
             </div>
           {/if}
@@ -529,7 +529,7 @@
           </svg>
         </div>
         {#if !collapsed}
-          <div class="text-left flex-1 min-w-0 leading-tight">
+          <div class="text-start flex-1 min-w-0 leading-tight">
             <span class="block text-[15px] font-semibold">{t("nav.sync")}</span>
           </div>
         {/if}
@@ -552,7 +552,7 @@
           </svg>
         </div>
         {#if !collapsed}
-          <div class="text-left flex-1 min-w-0 leading-tight">
+          <div class="text-start flex-1 min-w-0 leading-tight">
             <span class="block text-[15px] font-semibold">{t("nav.revision")}</span>
           </div>
         {/if}
@@ -576,7 +576,7 @@
           </svg>
         </div>
         {#if !collapsed}
-          <div class="text-left flex-1 min-w-0 leading-tight">
+          <div class="text-start flex-1 min-w-0 leading-tight">
             <span class="block text-[15px] font-semibold {activeTab === 'refine' ? 'text-white' : ''}">{t("nav.refine")}</span>
           </div>
         {/if}
@@ -597,7 +597,7 @@
           </svg>
         </div>
         {#if !collapsed}
-          <div class="text-left flex-1 min-w-0 leading-tight">
+          <div class="text-start flex-1 min-w-0 leading-tight">
             <span class="block text-[15px] font-semibold">{t("nav.extract")}</span>
           </div>
         {/if}
@@ -617,7 +617,7 @@
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"/></svg>
         </div>
         {#if !collapsed}
-          <div class="text-left flex-1 min-w-0 leading-tight">
+          <div class="text-start flex-1 min-w-0 leading-tight">
             <span class="block text-[15px] font-semibold {(activeTab === 'plugins' || activeTab.startsWith('plugin:')) ? 'text-white' : ''}">{t("nav.plugins")}</span>
           </div>
         {/if}
@@ -641,7 +641,7 @@
             </svg>
           </div>
           {#if !collapsed}
-            <div class="text-left flex-1 min-w-0 leading-tight">
+            <div class="text-start flex-1 min-w-0 leading-tight">
               <span class="block text-[15px] font-semibold {activeTab === 'experimental' ? 'text-white' : ''}">{t("nav.experimental")}</span>
             </div>
           {/if}
@@ -656,7 +656,7 @@
         class="relative flex min-h-11 items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-semibold text-gray-300 transition-colors hover:border-indigo-400/30 hover:bg-indigo-500/10 hover:text-indigo-200 focus-visible:outline-2 focus-visible:outline-indigo-400 {collapsed ? 'justify-center' : ''}">
         <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 4h16v12l-4 4H8l-4-4V4zm0 10h5l2 3h2l2-3h5" /></svg>
         {#if !collapsed}<span>{t("notifications.title")}</span>{/if}
-        {#if inboxUnread}<span class="absolute right-2 top-2 h-2 w-2 rounded-full {hasSettingsActionNotification && !settingsNotificationRead ? 'bg-amber-400' : 'bg-indigo-400'} ring-2 ring-gray-900"><span class="sr-only">{t("notifications.unread")}</span></span>{/if}
+        {#if inboxUnread}<span class="absolute end-2 top-2 h-2 w-2 rounded-full {hasSettingsActionNotification && !settingsNotificationRead ? 'bg-amber-400' : 'bg-indigo-400'} ring-2 ring-gray-900"><span class="sr-only">{t("notifications.unread")}</span></span>{/if}
       </button>
       {#if supportLogStore.recording}
         <button type="button" onclick={() => { settingsSection = "diagnostics"; onTabChange("settings"); }} class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300 flex items-center justify-center gap-2" title={supportLogStore.path || t("supportLogs.recording")} aria-label={t("supportLogs.recording")}>
@@ -689,7 +689,7 @@
               <img src={authorIconUrl} alt="Pierpaolo Spadafora" class="w-9 h-9 rounded-full border border-white/10 shadow-sm" />
             </a>
             <div class="flex flex-col gap-1 min-w-0">
-              <button type="button" onclick={openInbox} class="text-left text-[15px] font-semibold text-gray-200 hover:text-indigo-400 transition-colors truncate leading-none">
+              <button type="button" onclick={openInbox} class="text-start text-[15px] font-semibold text-gray-200 hover:text-indigo-400 transition-colors truncate leading-none">
                 {appVersionNum || "…"}
               </button>
               <a href={licenseUrl} target="_blank" rel="noopener noreferrer" class="text-xs text-gray-400 hover:text-indigo-400 transition-colors leading-none">
