@@ -19,6 +19,8 @@ The launcher binary bundles CPU + Vulkan support (a single binary covering AMD, 
 
 Each variant reports wall-clock execution time, realtime factor, subtitle line count, and detected language; clicking **Download CSV** exports the benchmark table. The Whisper model, Silero VAD model, and a static build of FFmpeg (if not already found on PATH) are downloaded automatically on first launch.
 
+When a benchmark run completes, `whisper-bench` also atomically writes `whisper-bench-telemetry.json` (`schema_version: 1`, recording detected hardware flags, core/thread defaults, `gpu_backend`, `model`, `audio_seconds`, and `rows`) into Vesta's shared Whisper models cache directory (`vesta_transcribe::model::get_models_dir()`, e.g., `~/.cache/whisper/`). Vesta's desktop `transcribe_addons_status` command reads and validates that cached telemetry file (rejecting symlinks, oversized payloads, or invalid schemas) to power the **Hardware & Benchmark Recommendation** card in **Settings → STT** (`WhisperSettingsPanel.svelte`), where users can also import exported `.csv`/`.json` results manually, refresh from cache, or fall back to live `get_system_diagnostics` hardware probes.
+
 The top status bar continuously displays the current activity (hardware detection, asset/worker downloads, active variant and completion percentage) so that the UI never appears frozen or empty. The detail log below provides line-by-line output; if a variant encounters an error, it is recorded as `error` with the full diagnostic message, and benchmarking continues with subsequent variants (useful for identifying non-functional GPU configurations).
 
 ## Local Builds

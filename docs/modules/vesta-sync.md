@@ -30,12 +30,17 @@ The standalone CLI applies explicit manual anchors without the GUI:
 ```sh
 cargo run -p vesta-sync-cli -- --input movie.srt --output movie.synced.srt \
   --anchor 1:2500 --anchor 123:2467300
+cargo run -p vesta-sync-cli -- --input movie.srt --output movie.synced.srt \
+  --anchor 1:2500 --json
 ```
 
 Each anchor specifies a subtitle ID and its corrected start in milliseconds.
 The CLI validates IDs and time order before writing. One anchor shifts the whole
-file; multiple anchors interpolate drift. See the
-[CLI guide](../../cli/vesta-sync-cli/README.md) for validation and output semantics.
+file; multiple anchors interpolate drift. Pass `--json` to keep `stderr` quiet
+and emit JSON-Lines `progress` (`0.0` and `100.0`) and `result` events
+(`subtitle_count`, `anchor_count`, `average_offset_ms`, `anchors`) on `stdout`.
+See the [CLI guide](../../cli/vesta-sync-cli/README.md) and
+[`docs/CLI.md`](../CLI.md) for validation and output semantics.
 For automatic anchor discovery from media use the
 [`vesta-autosync`](vesta-autosync.md) CLI, which drives this engine end-to-end
 (`SRT + media → anchors → synced SRT`).

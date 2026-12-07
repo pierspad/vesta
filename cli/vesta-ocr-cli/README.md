@@ -31,11 +31,18 @@ cargo build --release -p vesta-ocr-cli
 - Cloud providers (`google`, `gemini`, `openai`, `anthropic`, `groq`,
   `openrouter`, `mistral`, `nvidia`) require `--api-key`.
 
-With `run --json`, stdout contains one `OcrProgress` JSON object per progress
-update followed by a single terminal object: `{"ok":true,"outcome":...}` on
-success, or `{"ok":false,"cancelled":false,"error":"..."}` on failure (exit 1).
-Ctrl+C emits `cancelled:true` and exits 130 while keeping stderr quiet so
-subprocess callers can parse stdout cleanly. Argument parsing errors still use
-clap's standard stderr output and exit 2.
+With `run --json`, stdout emits one JSON-Lines progress object (`OcrProgress`
+fields plus `"event":"progress"`) per update followed by a single terminal
+`result` object while keeping stderr quiet:
+
+```json
+{"event":"progress","stage":"ocr","message":"Recognizing cues...","percentage":50.0,"current":12,"total":24}
+{"event":"result","ok":true,"outcome":{"output_path":"movie.srt","subtitle_count":24}}
+```
+
+On failure, the terminal line is
+`{"event":"result","ok":false,"cancelled":false,"error":"..."}` (exit `1`).
+Ctrl+C emits `"cancelled":true` and exits `130`. Argument parsing errors still
+use clap's standard stderr output and exit `2`.
 
 See the [command-by-command CLI guide](../../docs/CLI.md) for usage examples.

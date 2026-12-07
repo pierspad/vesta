@@ -16,6 +16,15 @@ The alignment engine is provided by `vesta-autosync`; this package handles CLI a
 
 Successful runs write the synced SRT to `--output` and print a summary to stdout. Errors go to stderr and exit 1; invalid arguments exit 2. Ctrl+C cancels model download or analysis, does not write an output file, and exits 130. Existing output files are replaced only after a successful analysis. Suggested anchors are all applied before the output is written. Cancellation is checked immediately before the synchronous file save; once that save starts, it runs to completion.
 
+Pass `--json` to emit JSON-Lines `progress` (`AutoSyncProgress`) and terminal `result` events on stdout while keeping stderr quiet (implies `--quiet`):
+
+```json
+{"event":"progress","stage":"transcribing","message":"Transcribing sample 1/8...","percentage":25.0,"message_key":null,"params":null}
+{"event":"result","ok":true,"outcome":{"output_path":"synced.srt","anchors_created":6,"segments_analyzed":8,"suggestions":[]}}
+```
+
+On error or Ctrl+C in `--json` mode, stdout ends with `{"event":"result","ok":false,"cancelled":<bool>,"error":"..."}` and exits `1` or `130`.
+
 ```sh
 cargo test -p vesta-autosync-cli
 ```

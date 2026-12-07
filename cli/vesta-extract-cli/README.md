@@ -33,5 +33,20 @@ PATH, or supplied with `--ffmpeg /path/to/ffmpeg --ffprobe /path/to/ffprobe`.
 Bitmap tracks require OCR and cannot be exported as text by this tool. Failed
 extraction preserves an existing output; successful extraction replaces it atomically. Output files may not refer to the input file, including through a symlink or hard link.
 
+## JSON-Lines mode (`--json`)
+
+Pass `--json` with SRT formatting, `--list-tracks`, or `--track` to emit
+JSON-Lines `progress` and terminal `result` events on `stdout` while keeping
+`stderr` quiet:
+
+```json
+{"event":"progress","stage":"extracting","message":"Extracting subtitle track 8 from movie.mkv","percentage":0.0,"track":8}
+{"event":"result","ok":true,"outcome":{"track":8,"output":"movie_en_8.srt"}}
+```
+
+On runtime error or Ctrl+C, the terminal line is
+`{"event":"result","ok":false,"cancelled":<bool>,"error":"..."}` (exits `1` or
+`130`).
+
 See the [command-by-command CLI guide](../../docs/CLI.md) for examples, misuse
 corrections and the current GUI/library coverage boundaries.

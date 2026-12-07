@@ -10,6 +10,7 @@ cargo run -p vesta-refine-cli -- inspect --input deck.tsv
 cargo run -p vesta-refine-cli -- inspect --input deck.apkg --query verb --offset 0 --limit 25
 cargo run -p vesta-refine-cli -- edit --input deck.apkg --output deck.edited.apkg --id 42 --notes "Manual note"
 cargo run -p vesta-refine-cli -- enrich --input deck.tsv --output deck.annotated.tsv --config refine.json
+cargo run -p vesta-refine-cli -- enrich --input deck.tsv --output deck.annotated.tsv --config refine.json --json
 cargo run -p vesta-refine-cli -- ankiconnect ping
 cargo run -p vesta-refine-cli -- ankiconnect decks
 cargo run -p vesta-refine-cli -- ankiconnect import --apkg deck.apkg
@@ -21,7 +22,18 @@ and `notes`, while `--offset` and `--limit` paginate results). `edit` updates a
 single card's `notes` field by `--id` and writes a JSON confirmation (`{"ok":true,...}`);
 `edit` rejects choosing `--input` as `--output` (use a distinct output path).
 `enrich` writes a JSON object with `summary` and `output`; progress and safe errors
-go to stderr. `ankiconnect` delegates `ping`, `decks`, and `import --apkg <PATH>`
+go to stderr. With `enrich --json`, stderr stays quiet and stdout emits
+JSON-Lines `progress` (`stage`: `"card_done"`, `"card_failed"`, or `"info"`)
+and terminal `result` events:
+
+```json
+{"event":"progress","stage":"card_done","message":"Annotated 1/10","percentage":10.0,"id":"1","done":1,"total":10}
+{"event":"result","ok":true,"outcome":{"summary":{"done":10,"failed":0,"remaining":0,"poolExhausted":false,"cancelled":false},"output":"deck.annotated.tsv"}}
+```
+
+On incomplete runs, errors, or Ctrl+C in `--json` mode, the terminal line has
+`"ok":false` with `"cancelled":<bool>` and `"error":"..."`. `ankiconnect`
+delegates `ping`, `decks`, and `import --apkg <PATH>`
 (canonicalized after checking existence) to `vesta-ankiconnect` using `--url`
 (defaults to `http://127.0.0.1:8765`). Configuration for `enrich` is JSON:
 

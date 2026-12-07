@@ -59,7 +59,17 @@ events consumed by the support recorder.
 ```bash
 cargo build --release -p vesta-translate-cli
 ./target/release/vesta-translate --help
+./target/release/vesta-translate --language-list
+./target/release/vesta-translate --input movie.srt --language it --config config.toml --output movie.it.srt --json
+./target/release/vesta-translate --input movie.srt --check-missing movie.it.srt
 ```
+
+Pass `--json` to suppress `stderr` progress/retry diagnostics and emit
+JSON-Lines `progress` (batch progress `current_batch`, `total_batches`, and
+`eta_seconds`) and terminal `result` events on `stdout` (also supported with
+`--language-list` and `--check-missing`). See
+[`cli/vesta-translate-cli/README.md`](../../cli/vesta-translate-cli/README.md)
+and [`docs/CLI.md`](../CLI.md) for configuration and exit codes.
 
 ## Use as a Rust dependency
 

@@ -14,10 +14,10 @@ python3 build-scripts/quality_check.py --desktop --smoke
 
 | Command | Scope |
 |---|---|
-| `python3 build-scripts/quality_check.py` | Headless gate: Tauri version sync, release workflow tests, documentation/contract checks, Svelte/TypeScript type checking, AST pattern checks, Vitest suite, dev-CSS check, i18n audit, frontend production build, and Rust library/CLI tests (`--exclude vesta --exclude whisper-bench`). |
-| `python3 build-scripts/quality_check.py --desktop` | Adds desktop native Rust tests (`vesta` Tauri package). |
-| `python3 build-scripts/quality_check.py --desktop --smoke` | Adds the synthetic 20-second FFmpeg/APKG media generation smoke test (`quality_smoke.py`). |
-| `python3 build-scripts/check_doc_contracts.py` | Verifies documentation links/anchors, per-subcommand CLI flags, MCP tools, Tauri IPC commands, AST-extracted Plugin SDK builder parity, and full Rust public API signature/field hashes against [`docs/contracts_manifest.json`](contracts_manifest.json). Enforced locally in `quality_check.py` and in CI (`ci.yml`, `release.yml`). |
+| `python3 build-scripts/quality_check.py` | Headless gate: runs `test_quality_check.py`, `test_release_workflows.py`, `test_ci_apt.py`, `check_tauri_versions.py`, `test_tauri_versions.py`, `check_doc_contracts.py`, `test_doc_contracts.py`, `browser_ipc_contract.py --check`, `test_browser_ipc_contract.py`, `check_library_integration.py`, `generate_scorecard.py --check`, `scorecard_db.py check`, `test_scorecard.py`, and `test_git_hooks.py`; in `apps/vesta-gui`, runs `npm run check`, `npm run check:ui`, `npm test`, `npm run test:dev-css`, `npm run check:i18n`, `check_missing_translations.py --fail-on-issues`, and `npm run build`; then runs `cargo fmt --all --check`, strict `cargo clippy` (`-D warnings`), headless `cargo test --locked --workspace --exclude whisper-bench --exclude vesta`, and `check_internal_crate_versions.sh` (plus `scorecard_db.py impact --since origin/dev` when `origin/dev` is present, and optional `--prune-target` / `--prune-only`). |
+| `python3 build-scripts/quality_check.py --desktop` | Adds desktop native Rust tests (`vesta` Tauri package, including 109 registered IPC commands). |
+| `python3 build-scripts/quality_check.py --desktop --smoke` | Builds `vesta-flashcards-cli` + `vesta-cli` and adds the synthetic 20-second FFmpeg/APKG media generation smoke test (`quality_smoke.py`). |
+| `python3 build-scripts/check_doc_contracts.py` | Verifies documentation links/anchors, per-subcommand CLI flags, 24 MCP tools, 109 Tauri IPC commands, AST-extracted Plugin SDK builder parity, and full Rust public API signature/field hashes against [`docs/contracts_manifest.json`](contracts_manifest.json). Enforced locally in `quality_check.py` and in CI (`ci.yml`, `release.yml`). |
 | `cargo fmt --all --check` | Rust formatting check across the workspace. |
 | `cargo clippy --locked --workspace --all-targets -- -D warnings` | Strict lint gate across all workspace targets. |
 | `cargo test --locked --workspace` | Full workspace Rust test suite (including `vesta` and `whisper-bench`). |
@@ -139,7 +139,7 @@ python3 build-scripts/check_tauri_versions.py
 python3 build-scripts/test_tauri_versions.py
 ```
 
-- **Static AST pattern & UI contract checks (`npm run check:patterns` and `node scripts/check-ui-contracts.mjs` in `apps/vesta-gui`)**: Parse TypeScript and Svelte blocks to reject async `forEach` callbacks, async `Promise` executors, `debugger` statements, and layout/component contract violations; `python3 build-scripts/browser_ipc_contract.py --check` verifies Playwright mocked IPC payloads against Rust command signatures.
+- **Static AST pattern & UI contract checks (`npm run check:patterns` and `npm run check:ui` in `apps/vesta-gui`)**: Parse TypeScript and Svelte blocks to reject async `forEach` callbacks, async `Promise` executors, `debugger` statements, and layout/component contract violations; `python3 build-scripts/browser_ipc_contract.py --check` verifies Playwright mocked IPC payloads against all 109 registered Rust IPC commands (`test_browser_ipc_contract.py` unit-tests the checker).
 - **Development CSS check (`npm run test:dev-css` in `apps/vesta-gui`)**: Starts ephemeral Vite servers, requests component CSS before component JavaScript, verifies scoped style output, and shuts down cleanly.
 - **Mounted and workflow regression tests (`npm test` in `apps/vesta-gui`)**:
   - Persistent tab containers (`active` prop transitions without unmounting), keyboard shortcut scoping, and portal menu cleanup (`SpeechEngineSelector`, `SearchableSelect`, context menus).
@@ -147,7 +147,7 @@ python3 build-scripts/test_tauri_versions.py
   - Clipboard integration via Tauri's `clipboard-manager` text API with fallback to `navigator.clipboard` in browser previews.
   - Command registry verification (`commandRegistry.test.js`), ensuring every literal IPC command invoked by the frontend is registered in `apps/vesta-gui/src-tauri/src/main.rs`.
 
-### Localization Policy and Git Hooks
+### Localization Policy, Scorecard DB v3, and Git Hooks
 
 Install the tracked Git hooks once per repository clone:
 
@@ -155,8 +155,16 @@ Install the tracked Git hooks once per repository clone:
 bash build-scripts/install-hooks.sh
 ```
 
-- **Pre-commit / Pre-push hooks**: Check scorecard metrics and SQLite consistency as well as localization. Pre-commit reads the Git index and pre-push reads each outgoing commit snapshot, so unstaged source or dashboard fixes cannot hide stale commits. After changing source or tests, run `python3 build-scripts/generate_scorecard.py` and stage `docs/SCORECARD.md` together with the changes. After editing scorecard TOML, also run `python3 build-scripts/scorecard_db.py sync` and stage the database. Pre-push checks these artifacts before frontend/native gates (`python3 build-scripts/test_git_hooks.py`).
-- **Localization gate (`bash build-scripts/check-i18n.sh`)**: Verifies all 15 locale catalogs (`ar`, `de`, `en`, `es`, `fr`, `hi`, `it`, `ja`, `ko`, `nl`, `pl`, `pt`, `ru`, `tr`, `zh`). Blocks on missing keys, empty values, mismatched `{placeholder}` tokens, and untranslated English strings (`same_as_english`) outside the explicit technical-term allowlist.
+- **Pre-commit / Pre-push hooks**: Check scorecard metrics and SQLite consistency as well as localization. Pre-commit reads the Git index and pre-push reads each outgoing commit snapshot, so unstaged source or dashboard fixes cannot hide stale commits. After changing source or tests, run `python3 build-scripts/generate_scorecard.py` and stage `docs/SCORECARD.md` together with the changes. After editing `scorecard/*.toml`, also run `python3 build-scripts/scorecard_db.py sync` and stage [`scorecard/scorecard.db`](../scorecard/scorecard.db). Pre-push checks these artifacts before frontend/native gates (`python3 build-scripts/test_git_hooks.py`).
+- **Scorecard Relational DB v3 (`python3 build-scripts/scorecard_db.py`)**: Query [`scorecard/scorecard.db`](../scorecard/scorecard.db) instead of loading `scorecard/*.toml` directly:
+  - `brief` — Single-shot session bootstrap summary (active milestone, latest audit run, open queue counts, triage count, top 5 `next` actions, coverage gaps).
+  - `next` — Top unblocked open items ranked by priority and severity (`--limit`, `--kind bug|perf|debt|roadmap`).
+  - `triage` — Open bugs needing triage (`--area`) with missing fields highlighted.
+  - `roadmap` / `debt` / `history` — Inspect planned/active roadmap items, technical debt backlog, and recent `audit_runs` snapshots.
+  - `search "<query>"` — FTS5 full-text search across all scorecard tables (alongside `summary`, `open`, `gaps`, `show <ID>`, and read-only `query "<SQL>"`).
+  - `impact [--since origin/dev] [--run] [--playwright]` — Map modified files via [`scorecard/impact_map.toml`](../scorecard/impact_map.toml) to impacted features and targeted Cargo/Vitest/Playwright suites.
+  - `sync` / `check` — Rebuild or verify `scorecard/scorecard.db` against `scorecard/*` catalogs (`test_scorecard.py` validates the pipeline).
+- **Localization gate (`bash build-scripts/check-i18n.sh`)**: Verifies all 15 locale catalogs (`ar`, `de`, `en`, `es`, `fr`, `hi`, `it`, `ja`, `ko`, `nl`, `pl`, `pt`, `ru`, `tr`, `zh`; currently `1,456` keys in `en.json`). Blocks on missing keys, empty values, mismatched `{{placeholder}}` and `{placeholder}` tokens (`check-i18n.mjs` and `check_missing_translations.py`), and untranslated English strings (`same_as_english`) outside the explicit technical-term allowlist.
 
 ---
 

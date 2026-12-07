@@ -66,7 +66,8 @@ vesta-flashcards merge Ep01.apkg Ep02.apkg --output Detour.series.apkg
 | `--span-start` / `--span-end` | Restrict to a time window (ms). |
 | `--min-chars` / `--exclude-words` / … | Subtitle filters (see `--help`). |
 | `--ffmpeg` / `--ffprobe` | Override the binaries to invoke. |
-| `--json` / `--offset` / `--limit` | `preview` only: emit JSON summary counts and paginated `PreviewLine` rows. |
+| `--json` | Emit paginated JSON on `preview`, or JSON-Lines `progress` / `result` events on `generate` and `batch` (implies `--quiet`). |
+| `--offset` / `--limit` | `preview` only: zero-based row offset and maximum rows returned with `--json`. |
 | `--manifest` | `batch` only: path to JSON manifest (`output_dir`, optional `merge_output`, `defaults`, `episodes`). |
 
 Run `vesta-flashcards generate --help` for the full list of filters, context lines,
@@ -123,6 +124,11 @@ never creates the output directory. Successful generation (`generate`, `batch`,
 `merge`, `dueling`) prints its summary and output paths to stdout. Progress and
 errors use stderr; `--quiet` suppresses progress, but keeps the success summary and
 failures visible.
+
+With `generate --json` or `batch --json`, stderr stays quiet and stdout emits
+JSON-Lines `progress` (`stage`, `message`, `percentage`, `current`, `total`,
+`params`) and terminal `result` (`{"event":"result","ok":true,"outcome":...}` or
+`{"event":"result","ok":false,"cancelled":<bool>,"error":"..."}`) events.
 
 Exit codes are `0` for success, `1` for input/processing errors, `2` for invalid
 CLI arguments, and `130` when generation cooperatively returns an unsuccessful

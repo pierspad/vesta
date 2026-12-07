@@ -19,8 +19,8 @@ CLI configuration is isolated from desktop preferences: commands do not read the
 | Flashcards | Subtitle info, count or paginated JSON preview (`preview --json --offset --limit`), single-episode TSV/APKG generation (`generate --json`), manifest-driven multi-episode batch generation with optional merge (`batch --manifest --json`), APKG merging (`merge`), bilingual dueling export (`dueling`); filters, context lines, codecs, dimensions, audio padding/gain/normalization, audio track index, video padding/HW accel, note type, target language, dictionary lookup, font auto/embed toggles, and worker count | Interactive row selection/editing, media previews, and custom Anki note templates/field mapping |
 | Extract | SRT reports (`json`, `stats`, `summary`, `debug`); embedded stream discovery (`--list-tracks`), text-to-SRT track extraction (`--track`), and JSON-Lines progress/result output (`--json`) | Embedded-track preview and existing-output discovery; bitmap subtitle tracks use `ocr` |
 | OCR | Extract and OCR bitmap subtitle tracks or hardcoded video ROI regions (`run` with `--provider`, `--model`, `--track`, `--roi`, `--fps`, `--json`), local model catalog (`models`, `download`, `remove`) | Multi-tier provider failover and in-app bitmap/ROI subtitle preview |
-| Sync | Apply subtitle-ID/time anchor pairs (`--anchor ID:MS`) to an SRT file | Interactive playback, anchor sampling, session files, undo/redo stack, and side-by-side editing |
-| Auto-sync | Local Whisper or cloud STT (`--provider`, `--api-key`, `--api-url`) sample analysis, drift window (`--max-offset-secs`), and automatic application of all suggested anchors | Interactive review or selective acceptance of suggested anchors |
+| Sync | Apply subtitle-ID/time anchor pairs (`--anchor ID:MS`) to an SRT file and emit JSON-Lines progress/result events (`--json`) | Interactive playback, anchor sampling, session files, undo/redo stack, and side-by-side editing |
+| Auto-sync | Local Whisper or cloud STT (`--provider`, `--api-key`, `--api-url`) sample analysis, drift window (`--max-offset-secs`), automatic anchor application, and JSON-Lines progress/result output (`--json`) | Interactive review or selective acceptance of suggested anchors |
 | Transcribe | Single local or cloud endpoint per run; model list/download/removal; default Silero VAD, beam-search quality, segmentation, and JSON-Lines progress | Multi-tier provider failover, remote model discovery, and per-run custom VAD variant or model directory selection |
 | Translate | Tiered TOML provider pools, batch size, resume overlap, language list, completeness check, and JSON-Lines progress (`--json`) | Context preview/editing, interactive subtitle table editing, and remote model discovery |
 | Refine | Filtered/paginated JSON card inspection (`inspect --query --offset --limit`), direct single-card edits (`edit`), tiered LLM annotation (`enrich`, `enrich --json`) for TSV/APKG decks, and AnkiConnect (`ankiconnect ping\|decks\|import`) | Interactive card selection/editing, custom TSV column mapping, and GUI auto-run controls |
@@ -85,7 +85,7 @@ vesta-cli ocr run --input episode.mkv --track 2 --output episode.en.srt --provid
 - `run` extracts either an embedded bitmap subtitle track (`hdmv_pgs_subtitle`, `dvd_subtitle`, `dvb_subtitle`, `xsub`) by its `--track` stream index from `extract --list-tracks`, or burned-in subtitles from a normalized video region via `--roi X,Y,W,H` (`0.0..=1.0`, sampled at `--fps`, default `2.5`). `--track` and `--roi` are mutually exclusive.
 - `--provider local_ocr` / `paddle` runs offline pure-Rust PaddleOCR v4 ONNX inference using `~/.cache/vesta/ocr/` (defaulting to `paddleocr-v4-mobile-multi`). `--provider local` (default) targets an OpenAI-compatible Vision endpoint (such as Ollama at `http://localhost:11434/v1`). Cloud providers require `--api-key`; `--provider custom` requires `--api-url`.
 - `models`, `download`, and `remove` manage the local OCR model cache (`~/.cache/vesta/ocr/`).
-- Output path must not resolve to `--input`. `--json` emits JSON-Lines `OcrProgress` updates and a terminal `{"ok":...}` record.
+- Output path must not resolve to `--input`. `--json` emits JSON-Lines `{"event":"progress",...}` (`OcrProgress` fields: `stage`, `message`, `percentage`, `current`, `total`) updates followed by a terminal `{"event":"result","ok":...}` record while keeping `stderr` quiet.
 
 ### `sync`
 
@@ -93,11 +93,14 @@ vesta-cli ocr run --input episode.mkv --track 2 --output episode.en.srt --provid
 vesta-cli sync --input episode.srt --output episode.synced.srt --anchor 1:1500
 vesta-cli sync --input episode.srt --output episode.synced.srt \
   --anchor 1:1500 --anchor 100:305000
+vesta-cli sync --input episode.srt --output episode.synced.srt \
+  --anchor 1:1500 --json
 ```
 
 - Each `--anchor SUBTITLE_ID:CORRECTED_MS` pairs a 1-based subtitle ID from the input SRT with its target start timestamp in milliseconds.
 - A single anchor applies a constant offset; two or more anchors apply piecewise-linear drift interpolation.
 - Anchor IDs must exist in the input file, be unique, and have strictly increasing original and corrected timestamps.
+- `--json` emits JSON-Lines `progress` (`0.0` and `100.0`) and `result` events (`subtitle_count`, `anchor_count`, `average_offset_ms`, `anchors`) on `stdout` while keeping `stderr` quiet.
 
 ### `autosync`
 
@@ -108,6 +111,7 @@ vesta-cli autosync episode.srt episode.mkv --output episode.synced.srt \
   --provider groq --model whisper-large-v3-turbo --api-key "$GROQ_API_KEY"
 vesta-cli autosync episode.srt episode.mkv --output episode.synced.srt \
   --provider custom --model whisper-1 --api-url http://localhost:8000/v1
+vesta-cli autosync episode.srt episode.mkv --output episode.synced.srt --model base --json
 ```
 
 - Positional arguments are `<SRT> <MEDIA>`. Requires `ffmpeg` and `ffprobe`.
@@ -115,6 +119,7 @@ vesta-cli autosync episode.srt episode.mkv --output episode.synced.srt \
 - With cloud STT providers (`openai`, `groq`, `deepgram`, `assemblyai`, `custom`), local Whisper model download is skipped. Hosted cloud providers require `--api-key`; `--provider custom` requires `--api-url` and accepts anonymous endpoints without `--api-key`.
 - `--max-offset-secs <N>` overrides the default 120-second drift search radius.
 - `--quick` reduces the number and duration of audio samples. All matched anchors are applied before writing `--output`.
+- `--json` emits JSON-Lines `progress` (`AutoSyncProgress`) and `result` events (`output_path`, `anchors_created`, `segments_analyzed`, `suggestions`) on `stdout` and implies `--quiet` on `stderr`.
 
 ### `transcribe` (`run`, `models`, `download`, `remove`)
 
@@ -175,21 +180,21 @@ vesta-cli refine ankiconnect import --apkg deck.apkg
 |---|---|---|
 | `flashcards` | Summary counts and output paths (single paginated JSON object with `preview --json`, or JSON-Lines stream with `generate --json` / `batch --json`) | Progress and errors (`-q, --quiet` or `--json` hides progress; `--json` keeps `stderr` empty on runtime errors) |
 | `extract` | Formatted SRT report, `--list-tracks` JSON, or JSON-Lines stream with `--json` | Status messages and errors (`--json` suppresses `stderr` status/errors) |
-| `ocr` | Final summary (or JSON-Lines stream with `--json`) | Progress and errors (`-q, --quiet` or `--json` hides progress) |
-| `sync` | Empty | Completion summary and errors |
-| `autosync` | Alignment summary | Progress and errors (`--quiet` hides progress) |
-| `transcribe` | Final output path, or JSON-Lines stream with `--json` | Progress and errors (`-q, --quiet` or `--json` hides progress) |
+| `ocr` | Final summary (or JSON-Lines stream with `run --json`) | Progress and errors (`-q, --quiet` or `--json` hides progress; `--json` suppresses `stderr`) |
+| `sync` | Empty (or JSON-Lines stream with `--json`) | Completion summary and errors (`--json` suppresses `stderr`) |
+| `autosync` | Alignment summary (or JSON-Lines stream with `--json`) | Progress and errors (`--quiet` or `--json` hides progress; `--json` suppresses `stderr`) |
+| `transcribe` | Final output path, or JSON-Lines stream with `run --json` | Progress and errors (`-q, --quiet` or `--json` hides progress; `--json` suppresses `stderr`) |
 | `translate` | Progress, summary, `--check-missing` report, or JSON-Lines stream with `--json` | Errors and cancellation notice (`--json` suppresses `stderr`) |
 | `refine` | `inspect` card JSON, `edit` confirmation JSON, `enrich` summary JSON (or JSON-Lines stream with `enrich --json`), or `ankiconnect` JSON output | Progress and errors (`enrich --json` suppresses `stderr`) |
 | `mcp` | JSON-RPC 2.0 MCP protocol stream (owned exclusively by `rmcp`) | Server startup/shutdown errors |
 
 ### Unified JSON-Lines Schema (`--json`)
 
-Streaming `--json` commands (`flashcards generate`, `flashcards batch`, `extract`, `translate`, `refine enrich`) write one `\n`-terminated JSON object per line to `stdout` and keep `stderr` completely empty on runtime and cancellation outcomes:
+All eight processing CLIs (`flashcards generate`, `flashcards batch`, `extract`, `ocr run`, `sync`, `autosync`, `transcribe run`, `translate`, `refine enrich`) accept `--json` to write one `\n`-terminated JSON object per line to `stdout` while keeping `stderr` quiet on runtime and cancellation outcomes (`flashcards preview --json` emits a single paginated JSON object instead):
 
-- **Progress event**: `{ "event": "progress", "stage": "<stage>", "message": "<text>", "percentage": <0.0..100.0>, ... }` (may include engine-specific fields such as `current`, `total`, `params`, `current_batch`, `total_batches`, `eta_seconds`, `id`, `done`, `track`, or `subtitle_count`).
+- **Progress event**: `{ "event": "progress", "stage": "<stage>", "message": "<text>", "percentage": <0.0..100.0>, ... }` (may include engine-specific fields such as `current`, `total`, `params`, `current_batch`, `total_batches`, `eta_seconds`, `id`, `done`, `error`, `track`, `subtitle_count`, or `message_key`).
 - **Success terminal event (exit `0`)**: `{ "event": "result", "ok": true, "outcome": { ... } }`.
-- **Error or cancelled terminal event (exit `1` or `130`)**: `{ "event": "result", "ok": false, "cancelled": <bool>, "error": "<message>" }`.
+- **Error or cancelled terminal event (exit `1` or `130`)**: `{ "event": "result", "ok": false, "cancelled": <bool>, "error": "<message>" }` (some commands such as `translate` and `refine enrich` also include `"outcome"` when partial run metrics are available).
 
 - `0`: Completed without error.
 - `1`: Validation, I/O, or runtime processing error (including partial refinement with `--allow-partial`).

@@ -56,7 +56,7 @@ package managers or the GitHub Releases page.
 A `tauri dev` build does not use the installed-app updater flow.
 
 To test updates, install a previous stable release in a VM, open **Settings →
-Overview → Check for updates**, then install the offered update. Verify that the
+General → Check for updates**, then install the offered update. Verify that the
 installer does not launch if download or checksum verification fails. Development
 prereleases are installed from the release page; the in-app check offers stable
 releases only.
@@ -68,7 +68,7 @@ contain an ad-hoc signed bundle unless signed with a Developer ID and notarized.
 
 ## Check Anki word lookup in custom templates
 
-Word lookup is enabled by default (**Settings → Anki → Word lookup**) and opens
+Word lookup is enabled by default (**Settings → Anki Templates → Word lookup**) and opens
 English Wiktionary when clicking a word in the target expression. Built-in templates
 wire this automatically using the deck's note-type language; custom templates must
 retain the `.expression` element class for word links to activate. Internet access

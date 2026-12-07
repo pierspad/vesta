@@ -19,10 +19,24 @@ Node.js 22.12+ is required. Install the native dependencies listed in the
 `src/App.svelte` loads tabs lazily and keeps them mounted. `src/lib/stores`
 holds workflow state; `src/lib/services` wraps native IPC/HTTP (`pluginClient.ts`
 for declarative plugins, `tauriHttp.ts` for HTTP); `src/lib/config`
-holds provider catalogs and persisted preferences. `src-tauri/src/commands`
-adapts GUI requests to the workspace libraries and plugin runtime (`PluginsTab.svelte`
-and `PluginRenderer.svelte`). The desktop process also owns
-loopback media streaming and opening exported files through system associations.
+holds provider catalogs and persisted preferences. Tab-specific subpanels and
+helpers live under modular subdirectories (`src/lib/tabs/extract/`,
+`src/lib/tabs/flashcards/`, `src/lib/tabs/sync/`, `src/lib/tabs/plugins/`,
+`src/lib/tabs/refine/`, `src/lib/tabs/settings/`, `src/lib/tabs/transcribe/`,
+`src/lib/tabs/translate/`), and declarative plugin widget renderers/runtime live
+under `src/lib/components/plugin-renderer/` alongside `PluginRenderer.svelte` and
+`PluginsTab.svelte`. `src-tauri/src/commands` adapts GUI requests across 109
+registered Tauri IPC commands to the workspace libraries and plugin runtime. The
+desktop process also owns loopback media streaming and opening exported files
+through system associations.
+
+In **Settings → STT** (`WhisperSettingsPanel.svelte`), `whisperModelsStore.svelte.ts`
+consumes `transcribe_addons_status` to display the **Hardware & Benchmark
+Recommendation** card (`whisperBenchRecommendation.ts`): it automatically reads
+`whisper-bench-telemetry.json` (`schema_version: 1`) cached by `whisper-bench` in
+Vesta's Whisper models directory, supports manual `.csv`/`.json` benchmark import
+(stored under `whisper-bench-telemetry` with clear support), and falls back to
+live `get_system_diagnostics` hardware detection when no benchmark data is present.
 
 Use **Extract subtitles** for text tracks embedded in MKV/MP4 containers, or to preview and OCR bitmap subtitle tracks (PGS, VobSub, DVB, XSUB) and burned-in video ROI regions (`#hardcoded-roi-panel`) via downloaded offline PaddleOCR v4 ONNX models (`ocrModelsStore`) and/or configured Vision LLM tiers (Vision LLM tiers respect the AI Kill Switch, while cached local OCR models keep offline OCR available).
 The onboarding wizard awaits durable persistence before reloading. Generation

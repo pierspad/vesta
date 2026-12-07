@@ -59,7 +59,15 @@ cargo build --release -p vesta-transcribe-cli
   --model small --vad --quality                        # VAD + beam search (pass --no-gpu to force CPU)
 ./target/release/vesta-transcribe run movie.mp4 -o movie.srt \
   --provider groq --model whisper-large-v3 --api-key $GROQ_API_KEY
+./target/release/vesta-transcribe run movie.mp4 -o movie.srt \
+  --model base --json
 ```
+
+With `run --json`, `stderr` stays quiet and `stdout` emits JSON-Lines
+`progress` (`ProgressUpdate` fields plus `"event": "progress"`) and terminal
+`result` (`TranscriptionOutcome`, or `"ok": false` with `"cancelled"` and
+`"error"`) events; see [`cli/vesta-transcribe-cli/README.md`](../../cli/vesta-transcribe-cli/README.md)
+and [`docs/CLI.md`](../CLI.md).
 
 On Arch Linux, the portable GPU build is:
 

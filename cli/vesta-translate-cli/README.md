@@ -30,7 +30,23 @@ vesta-translate -i movie.srt --check-missing movie.it.srt
 
 # List supported language codes
 vesta-translate --language-list
+
+# Emit JSON-Lines progress and completion events on stdout (quiet stderr)
+vesta-translate -i movie.srt -l it -c config.toml -o movie.it.srt --json
 ```
+
+With `--json`, stderr progress and retry diagnostics are suppressed and stdout
+emits JSON-Lines `progress` (`stage`: `"translating"`, `current_batch`,
+`total_batches`, `eta_seconds`) and terminal `result` events (also supported
+with `--language-list` and `--check-missing`):
+
+```json
+{"event":"progress","stage":"translating","message":"Batch 1/4","percentage":25.0,"current_batch":1,"total_batches":4,"eta_seconds":12.5}
+{"event":"result","ok":true,"outcome":{"output":"movie.it.srt","total_subtitles":100,"translated_subtitles":100,"missing_ids":[]}}
+```
+
+On failure or Ctrl+C in `--json` mode, the terminal event sets `"ok":false`
+with `"cancelled":<bool>` and `"error":"..."`.
 
 Ctrl+C stops in-flight requests, exits 130, and leaves the last completed
 translation batches at the output path so a later run can resume. Choose an

@@ -30,17 +30,29 @@ Errors are user-presentable `String`s, mirroring `vesta-flashcards`.
 ## Use as a CLI
 
 ```sh
-cargo run -p vesta-refine-cli -- inspect --input deck.tsv
-cargo run -p vesta-refine-cli -- enrich --input deck.tsv --output deck.refined.tsv --config refine.json
+cargo run -p vesta-refine-cli -- inspect --input deck.tsv --query verb --offset 0 --limit 25
+cargo run -p vesta-refine-cli -- edit --input deck.apkg --output deck.edited.apkg --id 42 --notes "Manual note"
+cargo run -p vesta-refine-cli -- enrich --input deck.tsv --output deck.refined.tsv --config refine.json --json
+cargo run -p vesta-refine-cli -- ankiconnect ping
+cargo run -p vesta-refine-cli -- ankiconnect decks
+cargo run -p vesta-refine-cli -- ankiconnect import --apkg deck.apkg
 ```
 
-Inspection prints JSON without contacting a provider. Enrichment uses
-`refine_cards_tiered` with the shared provider pool, cancellation and card
-serialization. It saves only complete success by default; `--allow-partial`
-explicitly permits successful annotations alongside unchanged failed cards and
-still exits nonzero. Ctrl+C cancels active work and prevents publication.
-See the [CLI guide](../../cli/vesta-refine-cli/README.md) for the configuration
-schema, JSON summary, supported output conversions and exit codes.
+`inspect` prints filtered/paginated card JSON without contacting a provider, and
+`edit` updates a single card's `notes` field by `--id` into a distinct `--output`
+deck. `ankiconnect` delegates `ping`, `decks`, and `import --apkg` to a running
+Anki instance (`--url`, default `http://127.0.0.1:8765`).
+
+`enrich` uses `refine_cards_tiered` with the shared provider pool, cancellation
+and card serialization. It saves only complete success by default;
+`--allow-partial` explicitly permits successful annotations alongside unchanged
+failed cards and still exits nonzero. Ctrl+C cancels active work and prevents
+publication. Pass `--json` to `enrich` to suppress `stderr` progress/retry logs
+and emit JSON-Lines `progress` (`card_done`, `card_failed`, `info`) and terminal
+`result` (`summary`, `output`) events on `stdout`. See the
+[CLI guide](../../cli/vesta-refine-cli/README.md) and [`docs/CLI.md`](../CLI.md)
+for the configuration schema, JSON summary, supported output conversions and
+exit codes.
 
 ## Use as a Rust dependency
 

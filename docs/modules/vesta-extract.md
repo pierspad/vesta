@@ -17,7 +17,10 @@ debug dumps, and aggregate statistics (count, duration, and text lengths).
 ```bash
 cargo build --release -p vesta-extract-cli
 ./target/release/vesta-extract --input movie.srt --format json
+./target/release/vesta-extract --input movie.srt --format stats --json
 ```
+
+Pass `--json` (across SRT formatting, `--list-tracks`, and `--track`) to keep `stderr` quiet and emit JSON-Lines `progress` (`parsing`, `formatting`, `probing`, `extracting`) and terminal `result` events on `stdout` (see [`docs/CLI.md`](../CLI.md)).
 
 ## Use as a Rust dependency
 
@@ -58,6 +61,7 @@ by [`vesta-ocr`](vesta-ocr.md). This API is used by the desktop Extract tab and 
 ```bash
 vesta-extract --input film.mkv --list-tracks
 vesta-extract --input film.mkv --track 8 --output film_en_8.srt
+vesta-extract --input film.mkv --track 8 --output film_en_8.srt --json
 ```
 
 `--track` uses the absolute stream index returned by `--list-tracks`, requires

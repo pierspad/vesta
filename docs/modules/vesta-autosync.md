@@ -29,11 +29,13 @@ The result is a list of `AnchorSuggestion`s; feeding them to
 cargo build --release -p vesta-autosync-cli
 ./target/release/vesta-autosync movie.srt movie.mp4 -o movie.synced.srt \
   --model base --language en --quick
+./target/release/vesta-autosync movie.srt movie.mp4 -o movie.synced.srt \
+  --provider groq --model whisper-large-v3-turbo --api-key "$GROQ_API_KEY" --max-offset-secs 180
+./target/release/vesta-autosync movie.srt movie.mp4 -o movie.synced.srt \
+  --provider custom --model whisper-1 --api-url http://localhost:8000/v1 --json
 ```
 
-The model is downloaded on demand (Hugging Face, cached in
-`~/.cache/whisper/`). Requires `ffmpeg`/`ffprobe` on PATH (or via `--ffmpeg` /
-`--ffprobe`).
+With local providers (`--provider local` / `whisper` / `local_whisper`), the Whisper model is downloaded on demand (Hugging Face, cached in `~/.cache/whisper/`). With cloud STT providers (`openai`, `groq`, `deepgram`, `assemblyai`, `custom`), local model download is skipped; hosted providers require `--api-key` and `--provider custom` requires `--api-url`. Requires `ffmpeg`/`ffprobe` on PATH (or via `--ffmpeg` / `--ffprobe`). Pass `--json` to emit JSON-Lines `progress` (`AutoSyncProgress`) and terminal `result` events (`output_path`, `anchors_created`, `segments_analyzed`, `suggestions`) on `stdout` while suppressing `stderr` (implies `--quiet`; see [`docs/CLI.md`](../CLI.md)).
 
 ## Use as a Rust dependency
 

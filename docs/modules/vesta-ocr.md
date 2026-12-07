@@ -27,12 +27,14 @@ cargo build --release -p vesta-ocr-cli
 ./target/release/vesta-ocr download paddleocr-v4-mobile-multi
 ./target/release/vesta-ocr run --input movie.mkv --track 2 --output movie.en.srt --provider local --model llava
 ./target/release/vesta-ocr run --input movie.mp4 --roi 0.08,0.74,0.84,0.20 --fps 2.5 --output movie.hardcoded.srt --provider paddle
-./target/release/vesta-ocr run --input movie.mkv --track 2 --output movie.en.srt --provider google --model gemini-3.8-flash --api-key "$GEMINI_API_KEY"
+./target/release/vesta-ocr run --input movie.mkv --track 2 --output movie.en.srt --provider google --model gemini-3.8-flash --api-key "$GEMINI_API_KEY" --json
 ```
 
-See the [CLI guide](../../cli/vesta-ocr-cli/README.md) and
-[`docs/CLI.md`](../CLI.md#ocr-run-models-download-remove) for `--json` output,
-provider rules, `--roi` / `--fps`, and exit codes.
+With `run --json`, `stderr` stays quiet and `stdout` emits JSON-Lines `progress`
+(`OcrProgress` fields plus `"event": "progress"`) and terminal `result`
+(`{"event": "result", "ok": true, "outcome": ...}` or `"ok": false` with
+`"cancelled"` / `"error"`) events. See the [CLI guide](../../cli/vesta-ocr-cli/README.md)
+and [`docs/CLI.md`](../CLI.md) for provider rules, `--roi` / `--fps`, and exit codes.
 
 ## Use as a Rust dependency
 

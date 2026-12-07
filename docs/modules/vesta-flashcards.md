@@ -43,10 +43,18 @@ cargo build --release -p vesta-flashcards-cli
   --video movie.mp4 --output out --format apkg --deck "Detour"
 
 ./target/release/vesta-flashcards info movie-en.srt
-./target/release/vesta-flashcards preview --target movie-en.srt --native movie-it.srt
+./target/release/vesta-flashcards preview --target movie-en.srt --native movie-it.srt --json --offset 0 --limit 25
+./target/release/vesta-flashcards batch --manifest series.json --json
 ./target/release/vesta-flashcards dueling --target movie-en.srt --native movie-it.srt --dueling-format ass --output movie.dueling.ass
 ./target/release/vesta-flashcards merge ep1.apkg ep2.apkg --output series.apkg
 ```
+
+`preview --json` emits a single paginated JSON object (`--offset`, `--limit`),
+whereas `generate --json` and `batch --json` suppress `stderr` and emit
+JSON-Lines `progress` (`FlashcardProgressEvent`) and terminal `result` events
+(`FlashcardResult`, or `episodes` + `merged_output` for `batch`) on `stdout`.
+See [`cli/vesta-flashcards-cli/README.md`](../../cli/vesta-flashcards-cli/README.md)
+and [`docs/CLI.md`](../CLI.md).
 
 Run `vesta-flashcards generate --help` for the full option list (filters,
 context, media/video-padding parameters, `--note-type`, `--target-language`,
