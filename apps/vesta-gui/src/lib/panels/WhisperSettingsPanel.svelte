@@ -478,7 +478,7 @@
               type="button"
               onclick={(e) => { e.stopPropagation(); void store.downloadVad(model.id); }}
               disabled={store.busy}
-              class="relative z-10 shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 transition-colors cursor-pointer"
+              class="relative z-10 shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 transition-colors cursor-pointer"
             >
               {t("settings.download")}
             </button>
@@ -511,7 +511,7 @@
         <button
           type="button"
           onclick={() => void store.pickCustomVad()}
-          class="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-cyan-600 hover:bg-cyan-500 transition-colors cursor-pointer"
+          class="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-cyan-700 hover:bg-cyan-600 transition-colors cursor-pointer"
         >
           {t("settings.whisper.vadCustomPick")}
         </button>

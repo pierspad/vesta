@@ -105,7 +105,7 @@ describe("Flashcards panels", () => {
     await tick();
 
     expect(target.innerHTML).toContain("/exports/deck");
-    const addBtn = target.querySelector<HTMLButtonElement>("button.bg-cyan-600")!;
+    const addBtn = target.querySelector<HTMLButtonElement>("button.bg-cyan-700")!;
     addBtn.click();
     expect(onAddFiles).toHaveBeenCalledOnce();
   });

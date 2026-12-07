@@ -180,7 +180,7 @@ paths = [
 ]
 rust_crates = ["vesta"]
 vitest_filters = ["Plugin", "App.pluginFlashcards"]
-playwright_specs = ["extended-workflows.spec.mjs", "settings-and-modals.spec.mjs"]
+playwright_specs = ["extended-workflows.spec.mjs", "settings-and-modals.spec.mjs", "visual-rtl-plugins.spec.mjs"]
 
 [[rule]]
 id = "IMP-CLI-MCP"
@@ -239,7 +239,7 @@ paths = [
 ]
 rust_crates = ["vesta"]
 vitest_filters = ["catalogs", "i18nScanner", "Settings", "ShortcutsTab", "vestaConfig", "aiStore"]
-playwright_specs = ["settings-and-modals.spec.mjs", "layout.spec.mjs", "workflows.spec.mjs", "ipc-coverage.spec.mjs", "notifications.spec.mjs"]
+playwright_specs = ["settings-and-modals.spec.mjs", "layout.spec.mjs", "workflows.spec.mjs", "ipc-coverage.spec.mjs", "notifications.spec.mjs", "visual-rtl-plugins.spec.mjs"]
 
 [[rule]]
 id = "IMP-MEDIA-SECURITY"

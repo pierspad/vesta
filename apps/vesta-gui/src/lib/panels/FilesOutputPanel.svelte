@@ -100,7 +100,7 @@
     <div class="flex items-center gap-2">
       <button
         onclick={onAddFiles}
-        class="px-5 py-2.5 min-w-40 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-cyan-950/20 flex items-center justify-center gap-2 shrink-0 enabled:hover:scale-[1.02] enabled:active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 cursor-pointer"
+        class="px-5 py-2.5 min-w-40 bg-cyan-700 hover:bg-cyan-600 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-cyan-950/20 flex items-center justify-center gap-2 shrink-0 enabled:hover:scale-[1.02] enabled:active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 cursor-pointer"
       >
         <svg
           class="w-4 h-4"

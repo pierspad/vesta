@@ -115,7 +115,7 @@
         <button
           onclick={() => onSaveAs("tsv")}
           disabled={operationBusy || !hasCards}
-          class="min-w-[135px] justify-center px-3 py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:bg-cyan-600/40 disabled:opacity-50 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-cyan-950/20 disabled:shadow-none flex items-center gap-2 enabled:hover:scale-[1.02] enabled:active:scale-[0.98] disabled:cursor-not-allowed border border-cyan-500/20 disabled:border-white/10 {tsvBlocked ? 'pointer-events-none saturate-75' : 'cursor-pointer'}"
+          class="min-w-[135px] justify-center px-3 py-2.5 bg-cyan-700 hover:bg-cyan-600 disabled:bg-cyan-700/40 disabled:opacity-50 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-cyan-950/20 disabled:shadow-none flex items-center gap-2 enabled:hover:scale-[1.02] enabled:active:scale-[0.98] disabled:cursor-not-allowed border border-cyan-500/20 disabled:border-white/10 {tsvBlocked ? 'pointer-events-none saturate-75' : 'cursor-pointer'}"
         >
           {#if isSaving}
             <svg class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
@@ -130,7 +130,7 @@
             {t("refine.action.saveAsTsv")}
           {/if}
         </button>
-        <div class="pointer-events-none absolute bottom-full right-0 z-50 mb-3 rounded-xl border border-cyan-500/30 bg-gray-950/95 p-3 text-center text-xs text-cyan-300 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-all duration-150 delay-0 group-hover:delay-300 opacity-0 group-hover:opacity-100 group-hover:translate-y-0 translate-y-1 whitespace-normal w-72">
+        <div class="pointer-events-none absolute bottom-full end-0 z-50 mb-3 rounded-xl border border-cyan-500/30 bg-gray-950/95 p-3 text-center text-xs text-cyan-300 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-all duration-150 delay-0 group-hover:delay-300 opacity-0 group-hover:opacity-100 group-hover:translate-y-0 translate-y-1 whitespace-normal w-72">
           {t("refine.action.tooltipSaveAsTsv")}
         </div>
       </div>

@@ -215,7 +215,7 @@
               type="button"
               onclick={() => fontStore.downloadAllFonts()}
               disabled={fontStore.isDownloading || !fontStore.fonts.some((font) => !font.downloaded)}
-              class="px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              class="px-3 py-2 rounded-lg bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {fontStore.downloadingAll ? t("settings.anki.downloadingAllFonts") : t("settings.anki.downloadAllFonts")}
             </button>

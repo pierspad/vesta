@@ -15,7 +15,7 @@
 | Playwright mock handlers (`vesta-mock.mjs`) | 109/109 | `apps/vesta-gui/browser-tests/vesta-mock.mjs` |
 | IPC names referenced in Playwright specs | 109/109 | `apps/vesta-gui/browser-tests/*.spec.mjs` |
 | Vitest files / cases | 151 / 714 | `apps/vesta-gui/src/**/*.test.*` |
-| Playwright spec files / `test()` decls | 7 / 43 | `apps/vesta-gui/browser-tests/*.spec.mjs` |
+| Playwright spec files / `test()` decls | 8 / 48 | `apps/vesta-gui/browser-tests/*.spec.mjs` |
 | MCP tools (`vesta-mcp`) | 24 | `cli/vesta-mcp/src/lib.rs` |
 | Unified `vesta-cli` workflows | 9 | `cli/vesta-cli/src/lib.rs` |
 | Plugin SDK widget primitives | 26 | `PluginRenderer.svelte` |

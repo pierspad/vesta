@@ -123,7 +123,7 @@
         type="button"
         onclick={() => exportFormatStore.setExportFormat("apkg")}
         aria-pressed={exportFormatStore.exportFormat === "apkg"}
-        class="flex-1 text-start p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-4 cursor-pointer"
+        class="flex-1 min-w-0 text-start p-2.5 sm:p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-2 sm:gap-4 cursor-pointer"
       >
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -141,7 +141,7 @@
         </div>
 
         <!-- Anki Package / File Zip SVG Icon on the right -->
-        <svg class="w-8 h-8 transition-colors duration-200 shrink-0 {exportFormatStore.exportFormat === 'apkg' ? 'text-emerald-400' : 'text-gray-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="hidden sm:block w-8 h-8 transition-colors duration-200 shrink-0 {exportFormatStore.exportFormat === 'apkg' ? 'text-emerald-400' : 'text-gray-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
         </svg>
       </button>
@@ -151,7 +151,7 @@
         type="button"
         onclick={() => exportFormatStore.setExportFormat("tsv")}
         aria-pressed={exportFormatStore.exportFormat === "tsv"}
-        class="flex-1 text-start p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-4 cursor-pointer"
+        class="flex-1 min-w-0 text-start p-2.5 sm:p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-2 sm:gap-4 cursor-pointer"
       >
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -169,7 +169,7 @@
         </div>
 
         <!-- Folder SVG Icon on the right -->
-        <svg class="w-8 h-8 transition-colors duration-200 shrink-0 {exportFormatStore.exportFormat === 'tsv' ? 'text-violet-400' : 'text-gray-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="hidden sm:block w-8 h-8 transition-colors duration-200 shrink-0 {exportFormatStore.exportFormat === 'tsv' ? 'text-violet-400' : 'text-gray-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
         </svg>
       </button>
@@ -179,7 +179,7 @@
         type="button"
         onclick={() => exportFormatStore.setExportFormat("anki")}
         aria-pressed={exportFormatStore.exportFormat === "anki"}
-        class="flex-1 text-start p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-4 cursor-pointer"
+        class="flex-1 min-w-0 text-start p-2.5 sm:p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-2 sm:gap-4 cursor-pointer"
       >
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -206,7 +206,7 @@
         </div>
 
         <!-- Anki Connect/Flash SVG Icon on the right -->
-        <svg class="w-8 h-8 transition-colors duration-200 shrink-0 {exportFormatStore.exportFormat === 'anki' ? 'text-cyan-400' : 'text-gray-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="hidden sm:block w-8 h-8 transition-colors duration-200 shrink-0 {exportFormatStore.exportFormat === 'anki' ? 'text-cyan-400' : 'text-gray-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z" />
         </svg>
       </button>

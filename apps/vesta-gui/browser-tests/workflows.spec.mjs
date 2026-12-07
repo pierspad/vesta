@@ -360,7 +360,7 @@ test("First-run setup suggests an OCR model and jumps back from review items", a
   const latinOcrCard = dialog.getByRole("radio", { name: /PaddleOCR v4 Mobile \(Latin\)/ });
   await expect(latinOcrCard).toContainText("Suggested");
   const box = await latinOcrCard.boundingBox();
-  const dialogBox = await dialog.locator("> div").boundingBox();
+  const dialogBox = await dialog.boundingBox();
   expect(box && dialogBox && box.y + box.height <= dialogBox.y + dialogBox.height).toBe(true);
 
   await dialog.getByRole("button", { name: "Continue", exact: true }).click();

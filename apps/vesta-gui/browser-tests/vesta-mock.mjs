@@ -53,6 +53,25 @@ let vadModelsState = [
   { id: "v6.2.0", size: "~0.9 MB", downloaded: true },
   { id: "webrtc", size: "", downloaded: true },
 ];
+let transcribeAddonsState = {
+  gpu_supported: false,
+  gpu_backend: null,
+  bench_telemetry: null,
+};
+let systemDiagnosticsState = {
+  os: "linux",
+  arch: "x86_64",
+  compute_backend: "cpu",
+  gpu_compiled: false,
+  gpu_device: null,
+  ffmpeg_available: true,
+  video_encoder: "libx264",
+  hardware_video_encoder: false,
+  gstreamer_available: true,
+  gstreamer_h264: true,
+  gstreamer_h265: true,
+};
+const textFiles = new Map();
 let subtitleTracks = [
   {
     index: 2,
@@ -75,6 +94,8 @@ let installedPlugins = [];
 const downloadedFonts = new Set(["noto-sans-jp"]);
 let demoPluginCheckRan = false;
 let pluginViewOverride = null;
+let pluginScreens = null;
+let pluginDispatchHandler = null;
 let refineCards = [
   { id: "card-1", expression: "こんにちは", meaning: "Hello", notes: "" },
   { id: "card-2", expression: "ありがとう", meaning: "Thank you", notes: "Existing note" },
@@ -448,19 +469,7 @@ mockIPC((command, args) => {
       finishOcr = null;
       return true;
     case "get_system_diagnostics":
-      return {
-        os: "linux",
-        arch: "x86_64",
-        compute_backend: "cpu",
-        gpu_compiled: false,
-        gpu_device: null,
-        ffmpeg_available: true,
-        video_encoder: "libx264",
-        hardware_video_encoder: false,
-        gstreamer_available: true,
-        gstreamer_h264: true,
-        gstreamer_h265: true,
-      };
+      return { ...systemDiagnosticsState };
     case "support_log_status":
       return { path: supportLogPath, recording: supportLogRecording };
     case "support_log_start":
@@ -477,7 +486,17 @@ mockIPC((command, args) => {
     case "setup_media_status":
       return { ready: true, download_bytes: null };
     case "transcribe_addons_status":
-      return { vad_models: vadModelsState.map((m) => ({ ...m })), gpu_supported: false };
+      return {
+        vad_models: vadModelsState.map((m) => ({ ...m })),
+        gpu_supported: transcribeAddonsState.gpu_supported,
+        gpu_backend: transcribeAddonsState.gpu_backend,
+        bench_telemetry: transcribeAddonsState.bench_telemetry,
+      };
+    case "plugin:fs|read_text_file": {
+      const filePath = String(args?.path ?? "");
+      if (!textFiles.has(filePath)) throw new Error(`File not found: ${filePath}`);
+      return Array.from(new TextEncoder().encode(textFiles.get(filePath)));
+    }
     case "plugin:dialog|open":
       if (args.options.directory) return output;
       if (nextFile) {
@@ -538,11 +557,26 @@ mockIPC((command, args) => {
     case "plugin_save_settings":
       installedPlugins = installedPlugins.map((p) => (p.id === args.id ? { ...p, settings: { ...args.settings } } : p));
       return null;
-    case "plugin_render":
+    case "plugin_render": {
+      const screen = args?.screen || "main";
+      if (pluginScreens && Object.prototype.hasOwnProperty.call(pluginScreens, screen)) {
+        const entry = pluginScreens[screen];
+        return typeof entry === "function" ? entry(args) : entry;
+      }
       return pluginViewOverride ?? demoPluginView();
-    case "plugin_dispatch_event":
+    }
+    case "plugin_dispatch_event": {
+      if (pluginDispatchHandler) {
+        return pluginDispatchHandler(args, { screens: pluginScreens, emit });
+      }
       if (args.event?.widgetId === "run_check") demoPluginCheckRan = true;
+      const screen = args.event?.screen || "main";
+      if (pluginScreens && Object.prototype.hasOwnProperty.call(pluginScreens, screen)) {
+        const entry = pluginScreens[screen];
+        return typeof entry === "function" ? entry(args) : entry;
+      }
       return demoPluginView();
+    }
     case "refine_load_file":
       return refineCards.map((c) => ({ ...c }));
     case "refine_card_llm_tiered":
@@ -703,6 +737,22 @@ mockIPC((command, args) => {
 window.browserFixture = {
   calls,
   setPluginView: (view) => { pluginViewOverride = view; },
+  setPluginScreens: (mapByScreen) => { pluginScreens = mapByScreen ?? null; },
+  setPluginDispatchHandler: (fn) => { pluginDispatchHandler = typeof fn === "function" ? fn : null; },
+  setSystemDiagnostics: (patch) => {
+    if (patch && typeof patch === "object") {
+      systemDiagnosticsState = { ...systemDiagnosticsState, ...patch };
+    }
+  },
+  setTranscribeAddons: (patch) => {
+    if (patch && typeof patch === "object") {
+      if ("vad_models" in patch && Array.isArray(patch.vad_models)) {
+        vadModelsState = patch.vad_models.map((m) => ({ ...m }));
+      }
+      transcribeAddonsState = { ...transcribeAddonsState, ...patch };
+    }
+  },
+  setTextFile: (path, content) => { textFiles.set(String(path), String(content)); },
   emitPluginSynchronize: (payload) => emit("plugin:openInSynchronize", payload),
   emitPluginFlashcards: (payload) => emit("plugin:openInFlashcards", payload),
   selectFile: (path) => { nextFile = path; },

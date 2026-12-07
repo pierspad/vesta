@@ -44,14 +44,14 @@
     <div class="relative group">
       <button
         onclick={onLoadSession}
-        class="px-4 2xl:px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-cyan-950/20 flex items-center gap-2 whitespace-nowrap enabled:hover:scale-[1.02] enabled:active:scale-[0.98] cursor-pointer"
+        class="px-4 2xl:px-5 py-2.5 bg-cyan-700 hover:bg-cyan-600 text-white rounded-xl font-bold text-sm transition-all shadow-lg shadow-cyan-950/20 flex items-center gap-2 whitespace-nowrap enabled:hover:scale-[1.02] enabled:active:scale-[0.98] cursor-pointer"
       >
         <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
         </svg>
         {t("sync.loadSession")}
       </button>
-      <div class="pointer-events-none absolute bottom-full left-0 z-50 mb-3 rounded-xl border border-cyan-500/30 bg-gray-950/95 p-3 text-center text-xs text-cyan-300 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-all duration-150 delay-0 group-hover:delay-300 opacity-0 group-hover:opacity-100 group-hover:translate-y-0 translate-y-1 whitespace-normal w-72">
+      <div class="pointer-events-none absolute bottom-full start-0 z-50 mb-3 rounded-xl border border-cyan-500/30 bg-gray-950/95 p-3 text-center text-xs text-cyan-300 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-all duration-150 delay-0 group-hover:delay-300 opacity-0 group-hover:opacity-100 group-hover:translate-y-0 translate-y-1 whitespace-normal w-72">
         {t("sync.tooltipLoadSession")}
       </div>
     </div>
@@ -105,7 +105,7 @@
         </svg>
         {t("sync.saveFile")}
       </button>
-      <div class="pointer-events-none absolute bottom-full right-0 z-50 mb-3 rounded-xl border border-green-500/30 bg-gray-950/95 p-3 text-center text-xs text-green-300 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-all duration-150 delay-0 group-hover:delay-300 opacity-0 group-hover:opacity-100 group-hover:translate-y-0 translate-y-1 whitespace-normal w-72">
+      <div class="pointer-events-none absolute bottom-full end-0 z-50 mb-3 rounded-xl border border-green-500/30 bg-gray-950/95 p-3 text-center text-xs text-green-300 shadow-2xl shadow-black/40 ring-1 ring-white/10 transition-all duration-150 delay-0 group-hover:delay-300 opacity-0 group-hover:opacity-100 group-hover:translate-y-0 translate-y-1 whitespace-normal w-72">
         {t("sync.tooltipSaveFile")}
       </div>
     </div>
