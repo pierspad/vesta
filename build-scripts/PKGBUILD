@@ -29,6 +29,7 @@ depends=(
     'gst-libav'
     'vulkan-icd-loader'
 )
+optdepends=('ffmpeg: media extraction, flashcards, sync, and transcription')
 
 provides=("${_pkgname}")
 conflicts=("${_pkgname}")
@@ -43,16 +44,17 @@ sha256sums=('0000000000000000000000000000000000000000000000000000000000000000'
 package() {
     bsdtar -O -xf "${srcdir}/${_pkgname}-${pkgver}.deb" data.tar* | bsdtar -C "${pkgdir}" -xvf -
 
-    # Se Tauri installa in /usr/local, sposta in /usr
+    # If Tauri installs into /usr/local, move files to /usr
     if [ -d "${pkgdir}/usr/local" ]; then
         cp -r "${pkgdir}/usr/local/"* "${pkgdir}/usr/"
         rm -rf "${pkgdir}/usr/local"
     fi
 
-    # Installa .desktop
+    # Install .desktop entry (and drop duplicate vesta.desktop from the .deb)
+    rm -f "${pkgdir}/usr/share/applications/vesta.desktop"
     cat <<EOF > "${srcdir}/${_appid}.desktop"
 [Desktop Entry]
-Version=${pkgver}
+Version=1.0
 Type=Application
 Name=vesta
 Comment=${pkgdesc}
@@ -66,6 +68,6 @@ StartupWMClass=${_pkgname}
 EOF
     install -Dm644 "${srcdir}/${_appid}.desktop" "${pkgdir}/usr/share/applications/${_appid}.desktop"
 
-    # Licenza
+    # License
     install -Dm644 "${srcdir}/LICENSE-${pkgver}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

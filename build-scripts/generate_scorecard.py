@@ -48,7 +48,10 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
 LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 STRING_LITERAL_RE = re.compile(r'"(?:\\.|[^"\\])*"')
-CFG_TEST_RE = re.compile(r"^\s*#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]", re.M)
+CFG_TEST_RE = re.compile(
+    r"^\s*#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\](?:\s*(?:#\s*\[[^\]]*\]|//[^\n]*))*\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+[a-zA-Z_][a-zA-Z0-9_]*\b",
+    re.M,
+)
 RUST_TEST_ATTR_RE = re.compile(r"#\s*\[\s*(?:tokio::)?test(?:\s*\([^\]]*\))?\s*\]")
 
 
@@ -185,7 +188,7 @@ def compute_metrics(repo_root: pathlib.Path) -> CodebaseMetrics:
 
     renderer = repo_root / "apps/vesta-gui/src/lib/components/PluginRenderer.svelte"
     plugin_widgets = (
-        len(set(re.findall(r"""node\.type\s*===\s*['"]([a-zA-Z0-9_]+)['"]""", renderer.read_text(encoding="utf-8"))))
+        len(set(re.findall(r"""node\.type\s*===\s*['"]([a-zA-Z0-9_-]+)['"]""", renderer.read_text(encoding="utf-8"))))
         if renderer.exists()
         else 0
     )
@@ -544,7 +547,7 @@ def load_and_validate(repo_root: pathlib.Path) -> tuple[dict[str, dict[str, Any]
         _require_enum(item, "priority", PRIORITY_VALUES, ctx, errors)
         _optional_enum(item, "effort", EFFORT_VALUES, ctx, errors, "M")
         mid = _optional_str(item, "milestone_id", ctx, errors, default="")
-        if mid and milestone_ids and mid not in milestone_ids:
+        if mid and mid not in milestone_ids:
             errors.append(f"{ctx}: unknown milestone_id '{mid}'")
         deps = _optional_str_list(item, "depends_on", ctx, errors)
         if rmid:
@@ -843,6 +846,7 @@ def render_scorecard_md(parsed: dict[str, dict[str, Any]], m: CodebaseMetrics) -
             lines.append("")
         active_rm = [r for r in roadmap if r["status"] not in {"shipped", "dropped"}]
         shipped_rm = sum(1 for r in roadmap if r["status"] == "shipped")
+        dropped_rm = sum(1 for r in roadmap if r["status"] == "dropped")
         if active_rm:
             lines.extend(
                 [
@@ -857,7 +861,14 @@ def render_scorecard_md(parsed: dict[str, dict[str, Any]], m: CodebaseMetrics) -
                     f"| {AREA_LABELS[r['area']]} | {_md_escape(r['title'])} | {ms_ref} |"
                 )
         elif roadmap:
-            lines.append(f"_All {shipped_rm} roadmap items shipped._")
+            if dropped_rm == 0:
+                lines.append(f"_All {shipped_rm} roadmap items shipped._")
+            elif shipped_rm == 0:
+                lines.append(f"_All {dropped_rm} roadmap items dropped._")
+            else:
+                lines.append(
+                    f"_No active roadmap items ({shipped_rm} shipped, {dropped_rm} dropped)._"
+                )
 
     if tech_debt:
         open_debt = [d for d in tech_debt if d["status"] not in {"fixed", "wontfix"}]

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Regression tests for pruning Cargo build output without touching source files."""
+import argparse
 import os
 from pathlib import Path
+import sys
 import tempfile
 import time
 import unittest
 
-from quality_check import prune_stale_target
+from quality_check import build_commands, prune_stale_target
 
 
 class PruneTargetTests(unittest.TestCase):
@@ -47,6 +49,23 @@ class PruneTargetTests(unittest.TestCase):
             self.assertEqual((outside / 'source').read_text(), 'keep')
             self.assertTrue((build / 'linked').is_symlink())
             self.assertTrue((build / 'example' / 'unrecognized').exists())
+
+    def test_build_commands_desktop_includes_whisper_bench_and_avoids_redundant_check_ui(self):
+        out_path = Path('/tmp/example/i18n.json')
+        headless_cmds = [cmd for _, cmd in build_commands(argparse.Namespace(desktop=False, browser=False, smoke=False), out_path)]
+        desktop_cmds = [cmd for _, cmd in build_commands(argparse.Namespace(desktop=True, browser=False, smoke=True), out_path)]
+
+        self.assertNotIn(['npm', 'run', 'check:ui'], headless_cmds)
+        self.assertTrue(any(cmd[0] == sys.executable for cmd in headless_cmds))
+        self.assertFalse(any(cmd[0] == 'python3' for cmd in desktop_cmds))
+        self.assertTrue(any(str(out_path) in cmd for cmd in headless_cmds))
+
+        headless_rust = [cmd for cmd in headless_cmds if cmd[:2] in (['cargo', 'test'], ['cargo', 'clippy'])]
+        self.assertTrue(all('--exclude' in cmd and 'whisper-bench' in cmd and 'vesta' in cmd for cmd in headless_rust))
+
+        desktop_rust = [cmd for cmd in desktop_cmds if cmd[:2] in (['cargo', 'test'], ['cargo', 'clippy'])]
+        self.assertEqual(len(desktop_rust), 2)
+        self.assertTrue(all('--exclude' not in cmd for cmd in desktop_rust))
 
 
 if __name__ == '__main__':

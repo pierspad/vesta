@@ -6,8 +6,9 @@ import os
 import re
 import shutil
 import subprocess
-import time
+import sys
 import tempfile
+import time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TARGET_WARN_GIB = 40.0
@@ -111,6 +112,52 @@ def check_target_footprint(prune: bool, max_age_days: int) -> None:
             'Run `python3 build-scripts/quality_check.py --prune-only` or remove stale `target/debug/incremental` / `target/integration`.'
         )
 
+def build_commands(args: argparse.Namespace, i18n_output: Path) -> list[tuple[Path, list[str]]]:
+    """Build the ordered list of verification commands for the requested gate flags."""
+    rust = ['cargo', 'test', '--locked', '--workspace']
+    if not args.desktop:
+        rust += ['--exclude', 'whisper-bench', '--exclude', 'vesta']
+    clippy = ['cargo', 'clippy', '--locked', '--workspace', '--all-targets']
+    if not args.desktop:
+        clippy += ['--exclude', 'whisper-bench', '--exclude', 'vesta']
+    clippy += ['--', '-D', 'warnings']
+    py = sys.executable
+    commands = [
+        (ROOT, [py, 'build-scripts/test_quality_check.py']),
+        (ROOT, [py, 'build-scripts/test_release_workflows.py']),
+        (ROOT, [py, 'build-scripts/test_ci_apt.py']),
+        (ROOT, [py, 'build-scripts/check_tauri_versions.py']),
+        (ROOT, [py, 'build-scripts/test_tauri_versions.py']),
+        (ROOT, [py, 'build-scripts/check_doc_contracts.py']),
+        (ROOT, [py, 'build-scripts/test_doc_contracts.py']),
+        (ROOT, [py, 'build-scripts/browser_ipc_contract.py', '--check']),
+        (ROOT, [py, 'build-scripts/test_browser_ipc_contract.py']),
+        (ROOT, [py, 'build-scripts/check_library_integration.py']),
+        (ROOT, [py, 'build-scripts/generate_scorecard.py', '--check']),
+        (ROOT, [py, 'build-scripts/scorecard_db.py', 'check']),
+        (ROOT, [py, 'build-scripts/test_scorecard.py']),
+        (ROOT, [py, 'build-scripts/test_git_hooks.py']),
+        (ROOT / 'apps/vesta-gui', ['npm', 'run', 'check']),
+        (ROOT / 'apps/vesta-gui', ['npm', 'test']),
+        (ROOT / 'apps/vesta-gui', ['npm', 'run', 'test:dev-css']),
+        (ROOT / 'apps/vesta-gui', ['npm', 'run', 'check:i18n']),
+        (ROOT / 'apps/vesta-gui', [py, 'scripts/check_missing_translations.py', '--fail-on-issues', '--output', str(i18n_output)]),
+        (ROOT / 'apps/vesta-gui', ['npm', 'run', 'build']),
+        (ROOT, ['cargo', 'fmt', '--all', '--check']),
+        (ROOT, clippy),
+        (ROOT, rust),
+        (ROOT, ['bash', 'build-scripts/check_internal_crate_versions.sh']),
+    ]
+    if args.browser:
+        commands.append((ROOT / 'apps/vesta-gui', ['npm', 'run', 'test:browser']))
+    if args.smoke:
+        commands += [
+            (ROOT, ['cargo', 'build', '--locked', '-p', 'vesta-flashcards-cli', '-p', 'vesta-cli']),
+            (ROOT, [py, 'build-scripts/quality_smoke.py']),
+        ]
+    return commands
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--desktop', action='store_true', help='Include native Vesta tests; requires Tauri/Vulkan build dependencies')
@@ -125,48 +172,16 @@ def main():
     if args.prune_only:
         check_target_footprint(prune=True, max_age_days=args.prune_days)
         return
-    rust = ['cargo', 'test', '--locked', '--workspace', '--exclude', 'whisper-bench']
-    if not args.desktop: rust += ['--exclude', 'vesta']
-    clippy = ['cargo', 'clippy', '--locked', '--workspace', '--all-targets', '--exclude', 'whisper-bench']
-    if not args.desktop: clippy += ['--exclude', 'vesta']
-    clippy += ['--', '-D', 'warnings']
-    commands = [(ROOT, ['python3', 'build-scripts/test_quality_check.py']),
-                (ROOT, ['python3', 'build-scripts/test_release_workflows.py']),
-                (ROOT, ['python3', 'build-scripts/test_ci_apt.py']),
-                (ROOT, ['python3', 'build-scripts/check_tauri_versions.py']),
-                (ROOT, ['python3', 'build-scripts/test_tauri_versions.py']),
-                (ROOT, ['python3', 'build-scripts/check_doc_contracts.py']),
-                (ROOT, ['python3', 'build-scripts/test_doc_contracts.py']),
-                (ROOT, ['python3', 'build-scripts/browser_ipc_contract.py', '--check']),
-                (ROOT, ['python3', 'build-scripts/test_browser_ipc_contract.py']),
-                (ROOT, ['python3', 'build-scripts/check_library_integration.py']),
-                (ROOT, ['python3', 'build-scripts/generate_scorecard.py', '--check']),
-                (ROOT, ['python3', 'build-scripts/scorecard_db.py', 'check']),
-                (ROOT, ['python3', 'build-scripts/test_scorecard.py']),
-                (ROOT, ['python3', 'build-scripts/test_git_hooks.py']),
-                (ROOT / 'apps/vesta-gui', ['npm', 'run', 'check']),
-                (ROOT / 'apps/vesta-gui', ['npm', 'run', 'check:ui']),
-                (ROOT / 'apps/vesta-gui', ['npm', 'test']),
-                (ROOT / 'apps/vesta-gui', ['npm', 'run', 'test:dev-css']),
-                (ROOT / 'apps/vesta-gui', ['npm', 'run', 'check:i18n']),
-                (ROOT / 'apps/vesta-gui', ['python3', 'scripts/check_missing_translations.py', '--fail-on-issues', '--output', str(Path(tempfile.gettempdir()) / 'vesta-quality-i18n.json')]),
-                (ROOT / 'apps/vesta-gui', ['npm', 'run', 'build']),
-                (ROOT, ['cargo', 'fmt', '--all', '--check']),
-                (ROOT, clippy),
-                (ROOT, rust), (ROOT, ['bash', 'build-scripts/check_internal_crate_versions.sh'])]
-    if args.browser:
-        commands.append((ROOT / 'apps/vesta-gui', ['npm', 'run', 'test:browser']))
-    if args.smoke:
-        commands += [(ROOT, ['cargo', 'build', '--locked', '-p', 'vesta-flashcards-cli', '-p', 'vesta-cli']),
-                     (ROOT, ['python3', 'build-scripts/quality_smoke.py'])]
     timings = []
-    for cwd, command in commands:
-        start = time.monotonic()
-        subprocess.run(command, cwd=cwd, check=True)
-        timings.append({'command': command, 'seconds': round(time.monotonic() - start, 3)})
+    with tempfile.TemporaryDirectory(prefix='vesta-quality-') as tmp_dir:
+        commands = build_commands(args, Path(tmp_dir) / 'i18n-report.json')
+        for cwd, command in commands:
+            start = time.monotonic()
+            subprocess.run(command, cwd=cwd, check=True)
+            timings.append({'command': command, 'seconds': round(time.monotonic() - start, 3)})
     print(json.dumps({'checks': timings}, indent=2))
     if subprocess.run(['git', 'rev-parse', '--verify', '--quiet', 'origin/dev'], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-        subprocess.run(['python3', 'build-scripts/scorecard_db.py', 'impact', '--since', 'origin/dev'], cwd=ROOT, check=False)
+        subprocess.run([sys.executable, 'build-scripts/scorecard_db.py', 'impact', '--since', 'origin/dev'], cwd=ROOT, check=False)
     check_target_footprint(prune=args.prune_target, max_age_days=args.prune_days)
 
 if __name__ == '__main__': main()

@@ -1,9 +1,9 @@
 #!/bin/bash
 # ===========================================================================
 # update_project_info.sh
-# Legge le informazioni dal PKGBUILD (Single Source of Truth) e le propaga
-# in tutto il progetto: tauri.conf.json, Cargo.toml, package.json, .desktop,
-# flatpak manifest, ecc.
+# Reads metadata from PKGBUILD (Single Source of Truth) and propagates it
+# across the project: tauri.conf.json, Cargo.toml, package.json, .desktop,
+# flatpak manifest, etc.
 # ===========================================================================
 
 set -euo pipefail
@@ -15,17 +15,17 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-# ── Rileva root del progetto ──────────────────────────────────
+# ── Resolve project root ──────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
 PKGBUILD="$SCRIPT_DIR/PKGBUILD"
 if [ ! -f "$PKGBUILD" ]; then
-    echo -e "${RED}❌ PKGBUILD non trovato in $SCRIPT_DIR${NC}"
+    echo -e "${RED}❌ PKGBUILD not found in $SCRIPT_DIR${NC}"
     exit 1
 fi
 
-# ── Leggi campi dal PKGBUILD ──────────────────────────────────
+# ── Read fields from PKGBUILD ─────────────────────────────────
 read_pkgbuild() {
     grep -Po "^${1}=\\K.*" "$PKGBUILD" | tr -d "'" | tr -d '"'
 }
@@ -41,23 +41,23 @@ BINARY_NAME="vesta"
 echo -e "${BLUE}══════════════════════════════════════════════${NC}"
 echo -e "${BLUE}  vesta - Update Project Info${NC}"
 echo -e "${BLUE}══════════════════════════════════════════════${NC}"
-echo -e "  Versione:     ${GREEN}${VERSION}${NC}"
-echo -e "  Descrizione:  ${GREEN}${PKGDESC}${NC}"
+echo -e "  Version:      ${GREEN}${VERSION}${NC}"
+echo -e "  Description:  ${GREEN}${PKGDESC}${NC}"
 echo -e "  URL:          ${GREEN}${URL}${NC}"
-echo -e "  Licenza:      ${GREEN}${LICENSE}${NC}"
+echo -e "  License:      ${GREEN}${LICENSE}${NC}"
 echo -e "${BLUE}══════════════════════════════════════════════${NC}"
 echo ""
 
 ERRORS=0
 
-# ── Helper: aggiorna un file e logga il risultato ─────────────
+# ── Helper: log file update result ────────────────────────────
 update_file() {
     local file="$1"
     local description="$2"
     local relative="${file#$PROJECT_ROOT/}"
 
     if [ ! -f "$file" ]; then
-        echo -e "  ${YELLOW}⚠ $relative non trovato, skip${NC}"
+        echo -e "  ${YELLOW}⚠ $relative not found, skipping${NC}"
         return
     fi
     echo -e "  ${GREEN}✓${NC} $relative — $description"
@@ -68,16 +68,16 @@ update_file() {
 # ===========================================================
 TAURI_CONF="$PROJECT_ROOT/apps/vesta-gui/src-tauri/tauri.conf.json"
 if [ -f "$TAURI_CONF" ]; then
-    # Aggiorna productName
+    # Update productName
     sed -i "s/\"productName\": \".*\"/\"productName\": \"${APP_NAME}\"/" "$TAURI_CONF"
-    # Aggiorna version
+    # Update version
     sed -i "s/\"version\": \".*\"/\"version\": \"${VERSION}\"/" "$TAURI_CONF"
-    # Aggiorna identifier
+    # Update identifier
     sed -i "s/\"identifier\": \".*\"/\"identifier\": \"${APP_ID}\"/" "$TAURI_CONF"
     update_file "$TAURI_CONF" "productName, version, identifier"
 else
-    echo -e "  ${RED}✗ tauri.conf.json non trovato${NC}"
-    ((ERRORS++))
+    echo -e "  ${RED}✗ tauri.conf.json not found${NC}"
+    ERRORS=$((ERRORS + 1))
 fi
 
 # ===========================================================
@@ -92,8 +92,8 @@ if [ -f "$TAURI_CARGO" ]; then
     sed -i "s/^license = \".*\"/license = \"${LICENSE}\"/" "$TAURI_CARGO"
     update_file "$TAURI_CARGO" "version, description, license"
 else
-    echo -e "  ${RED}✗ src-tauri/Cargo.toml non trovato${NC}"
-    ((ERRORS++))
+    echo -e "  ${RED}✗ src-tauri/Cargo.toml not found${NC}"
+    ERRORS=$((ERRORS + 1))
 fi
 
 # ===========================================================
@@ -101,12 +101,12 @@ fi
 # ===========================================================
 PKG_JSON="$PROJECT_ROOT/apps/vesta-gui/package.json"
 if [ -f "$PKG_JSON" ]; then
-    # Usa un approccio che funziona senza jq
+    # Update without requiring jq
     sed -i "s/\"version\": \".*\"/\"version\": \"${VERSION}\"/" "$PKG_JSON"
     update_file "$PKG_JSON" "version"
 else
-    echo -e "  ${RED}✗ package.json non trovato${NC}"
-    ((ERRORS++))
+    echo -e "  ${RED}✗ package.json not found${NC}"
+    ERRORS=$((ERRORS + 1))
 fi
 
 # ===========================================================
@@ -147,7 +147,7 @@ fi
 # ===========================================================
 WORKSPACE_CARGO="$PROJECT_ROOT/Cargo.toml"
 if [ -f "$WORKSPACE_CARGO" ]; then
-    # Aggiorna solo le versioni delle internal crates (righe con path =)
+    # Update only internal crate versions (lines with path =)
     sed -i "/path = /s/version = \"[^\"]*\"/version = \"${VERSION}\"/" "$WORKSPACE_CARGO"
     update_file "$WORKSPACE_CARGO" "internal crate versions"
 fi
@@ -155,20 +155,19 @@ fi
 # ===========================================================
 # 7. Internal crate Cargo.toml package versions (core/lib/cli)
 # ===========================================================
-# cli/ è incluso qui perché check_internal_crate_versions.sh lo verifica: se
-# uno dei due elenchi diverge dall'altro, il bump di release lascia le CLI
-# indietro senza che nessun gate se ne accorga (è già successo).
+# cli/ is included here because check_internal_crate_versions.sh checks it;
+# keeping both lists aligned ensures release bumps do not leave CLIs behind.
 while IFS= read -r crate_toml; do
-    # Aggiorna la prima occorrenza di version nel file (sezione [package])
+    # Update the first occurrence of version in the file ([package] section)
     sed -i "0,/^version = \".*\"/s//version = \"${VERSION}\"/" "$crate_toml"
     update_file "$crate_toml" "package version"
 done < <(find "$PROJECT_ROOT/core" "$PROJECT_ROOT/lib" "$PROJECT_ROOT/cli" -mindepth 2 -maxdepth 2 -name Cargo.toml | sort)
 
 # ===========================================================
-# 8. Sincronizza Cargo.lock
+# 8. Sync Cargo.lock
 # ===========================================================
 if [ -f "$PROJECT_ROOT/Cargo.lock" ]; then
-    echo -e "${YELLOW}Sincronizzo Cargo.lock (cargo update --workspace)...${NC}"
+    echo -e "${YELLOW}Syncing Cargo.lock (cargo update --workspace)...${NC}"
     (
         cd "$PROJECT_ROOT"
         cargo update --workspace
@@ -176,16 +175,16 @@ if [ -f "$PROJECT_ROOT/Cargo.lock" ]; then
 fi
 
 # ===========================================================
-# 9. Verifica coerenza versioni interne
+# 9. Verify internal version consistency
 # ===========================================================
 echo ""
-echo -e "${YELLOW}🔎 Verifica coerenza versioni crate interni...${NC}"
+echo -e "${YELLOW}🔎 Checking internal crate version consistency...${NC}"
 bash "$SCRIPT_DIR/check_internal_crate_versions.sh"
 
 echo ""
 if [ $ERRORS -gt 0 ]; then
-    echo -e "${RED}⚠ Completato con $ERRORS errori${NC}"
+    echo -e "${RED}⚠ Completed with $ERRORS errors${NC}"
     exit 1
 else
-    echo -e "${GREEN}✅ Tutte le informazioni aggiornate alla versione ${VERSION}${NC}"
+    echo -e "${GREEN}✅ All project metadata updated to version ${VERSION}${NC}"
 fi

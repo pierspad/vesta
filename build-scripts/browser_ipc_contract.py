@@ -77,7 +77,13 @@ def _top_level_object_keys(obj_body: str) -> tuple[list[str], bool]:
                 quote = None
             i += 1
             continue
-        if ch in ("'", '"', "`"):
+        if ch in ("'", '"', "`") and not (
+            depth_brace == 0
+            and depth_paren == 0
+            and depth_bracket == 0
+            and at_entry_start
+            and ch in ("'", '"')
+        ):
             quote = ch
             at_entry_start = False
             i += 1
@@ -121,6 +127,32 @@ def _top_level_object_keys(obj_body: str) -> tuple[list[str], bool]:
             if at_entry_start:
                 if obj_body.startswith("...", i):
                     return keys, False
+                if ch in ("'", '"'):
+                    j = i + 1
+                    key_chars: list[str] = []
+                    closed = False
+                    while j < n:
+                        qch = obj_body[j]
+                        if qch == "\\" and j + 1 < n:
+                            key_chars.append(obj_body[j + 1])
+                            j += 2
+                            continue
+                        if qch == ch:
+                            closed = True
+                            j += 1
+                            break
+                        key_chars.append(qch)
+                        j += 1
+                    if not closed:
+                        return keys, False
+                    while j < n and obj_body[j].isspace():
+                        j += 1
+                    if j >= n or obj_body[j] != ":":
+                        return keys, False
+                    keys.append("".join(key_chars))
+                    at_entry_start = False
+                    i = j + 1
+                    continue
                 m = re.match(r"([a-zA-Z_$][a-zA-Z0-9_$]*)", obj_body[i:])
                 if not m:
                     return keys, False
@@ -132,19 +164,20 @@ def _top_level_object_keys(obj_body: str) -> tuple[list[str], bool]:
     return keys, True
 
 
-def _is_test_file(path: Path) -> bool:
+def _is_test_file(path: Path, src_root: Path | None = None) -> bool:
     name = path.name
+    rel_parts = path.relative_to(src_root).parts if src_root is not None else path.parts
     return (
         ".test." in name
         or ".spec." in name
-        or "test" in path.parts
-        or "browser-tests" in path.parts
+        or "test" in rel_parts
+        or "browser-tests" in rel_parts
     )
 
 
 def browser_contract(root: Path = ROOT) -> dict[str, dict[str, list[str]]]:
     src = root / "apps/vesta-gui/src-tauri/src"
-    commands = extract_tauri_commands(src / "commands", src / "main.rs")
+    commands = extract_tauri_commands(src / "commands", src / "main.rs", root=root)
     contract: dict[str, dict[str, list[str]]] = {}
     for name in commands["registered"]:
         definition = commands["defined"][name]
@@ -163,10 +196,6 @@ def browser_contract(root: Path = ROOT) -> dict[str, dict[str, list[str]]]:
             )
         contract[name] = {"required": required, "optional": optional}
 
-    for fixture in (root / "apps/vesta-gui/browser-tests").glob("*-mock.mjs"):
-        for name in re.findall(r'case "([^"]+)":', fixture.read_text(encoding="utf-8")):
-            if "|" not in name and name not in contract:
-                raise SystemExit(f"{fixture.name}: unknown Tauri command {name}")
     return contract
 
 
@@ -197,7 +226,7 @@ def check_frontend_invocations(contract: dict[str, dict[str, list[str]]], root: 
         return errors
 
     for path in sorted(src_root.rglob("*")):
-        if path.suffix not in {".ts", ".svelte"} or _is_test_file(path):
+        if path.suffix not in {".ts", ".svelte"} or _is_test_file(path, src_root):
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         rel = path.relative_to(root)

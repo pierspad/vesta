@@ -1,19 +1,22 @@
 name: Bindgen Drift Check
 
-# vendor/whisper-rs-sys-0.15.0/src/bindings.rs è un binding generato a mano
-# (vedi build.rs: con WHISPER_DONT_GENERATE_BINDINGS=1, usato ovunque in CI/
-# release, viene copiato così com'è invece che rigenerato). Se una futura
-# versione di whisper.cpp aggiunge simboli (es. una nuova feature GPU) la
-# desincronizzazione si ripresenta silenziosamente solo al build "vero".
+# vendor/whisper-rs-sys-0.15.0/src/bindings.rs is a pre-generated binding
+# (see build.rs: with WHISPER_DONT_GENERATE_BINDINGS=1, used across CI/release,
+# it is copied as-is instead of regenerated). If a future whisper.cpp update
+# adds symbols (e.g., a new GPU feature), drift would only surface silently
+# during an actual build.
 #
-# Questo job rigenera bindings.rs con bindgen live (senza la variabile
-# WHISPER_DONT_GENERATE_BINDINGS) e lo confronta col file committato.
-# Manuale/pianificato e non bloccante: uno scarto produce un warning +
-# artifact col diff, non un fallimento rosso della CI.
+# This job regenerates bindings.rs with live bindgen (without
+# WHISPER_DONT_GENERATE_BINDINGS) and diffs it against the committed file.
+# Manual/scheduled and non-blocking: any drift emits a warning + diff artifact
+# rather than failing CI.
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 6 * * 1' # ogni lunedì mattina
+    - cron: '0 6 * * 1' # every Monday at 06:00 UTC
+
+permissions:
+  contents: read
 
 env:
   CARGO_INCREMENTAL: "0"
@@ -24,8 +27,9 @@ env:
 
 jobs:
   bindgen-diff:
-    name: Rigenera bindings.rs e confronta
+    name: Regenerate bindings.rs and diff
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
 
@@ -53,9 +57,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake pkg-config libclang-dev
 
-      # Stesse feature del build Linux "vero" (build.yml), altrimenti bindgen
-      # non emette i simboli dietro cfg(feature = "vulkan") e il diff segnala
-      # falsi positivi.
+      # Match the features of the real Linux build (build.yml); otherwise bindgen
+      # omits symbols gated behind cfg(feature = "vulkan") and reports false diffs.
       - name: Install Vulkan SDK
         run: |
           wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc \
@@ -65,20 +68,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y vulkan-sdk
 
-      # NB: nessuna WHISPER_DONT_GENERATE_BINDINGS qui, di proposito: è
-      # l'unico posto in CI dove build.rs deve chiamare bindgen per davvero.
+      # Note: WHISPER_DONT_GENERATE_BINDINGS is intentionally unset here—this is
+      # the only place in CI where build.rs must invoke bindgen live.
       #
-      # Il crate va copiato e buildato FUORI dal repo per due motivi:
-      # 1. è un [patch.crates-io], non un membro del workspace: dalla root
-      #    `cargo build -p whisper-rs-sys --features ...` fallisce con
+      # The crate must be copied and built OUTSIDE the repository for two reasons:
+      # 1. It is a [patch.crates-io] override, not a workspace member: from the root,
+      #    `cargo build -p whisper-rs-sys --features ...` fails with
       #    "cannot specify features for packages outside of workspace";
-      # 2. .cargo/config.toml del repo setta WHISPER_DONT_GENERATE_BINDINGS=1
-      #    via [env] per QUALSIASI cargo lanciato dentro l'albero del repo, e
-      #    build.rs controlla solo la presenza della variabile: bindgen non
-      #    girerebbe mai e il check confronterebbe bindings.rs con una copia
-      #    di sé stesso, risultando sempre verde. Buildando in /tmp il config
-      #    del repo non viene caricato e bindgen gira davvero.
-      - name: Build whisper-rs-sys (genera bindings.rs con bindgen live)
+      # 2. The repo's .cargo/config.toml sets WHISPER_DONT_GENERATE_BINDINGS=1 via
+      #    [env] for ANY cargo invocation inside the repo tree, and build.rs only
+      #    checks variable presence—so bindgen would never run and the check would
+      #    diff bindings.rs against itself. Building in /tmp avoids loading the repo
+      #    config so bindgen actually runs.
+      - name: Build whisper-rs-sys (generate bindings.rs with live bindgen)
         env:
           SCCACHE_GHA_ENABLED: "true"
           RUSTC_WRAPPER: "sccache"
@@ -87,21 +89,21 @@ jobs:
           cd /tmp/whisper-rs-sys-drift
           cargo build --features vulkan --target-dir /tmp/bindgen-check
 
-      - name: Confronta con vendor/whisper-rs-sys-0.15.0/src/bindings.rs
+      - name: Diff against vendor/whisper-rs-sys-0.15.0/src/bindings.rs
         id: diff
         run: |
           GENERATED=$(find /tmp/bindgen-check -name bindings.rs -path "*whisper-rs-sys*" | head -n1)
           if [ -z "$GENERATED" ]; then
-            echo "::error::bindings.rs generato non trovato in /tmp/bindgen-check (build.rs cambiato?)"
+            echo "::error::Generated bindings.rs not found in /tmp/bindgen-check (did build.rs change?)"
             exit 1
           fi
-          echo "Generato: $GENERATED"
+          echo "Generated: $GENERATED"
           if diff -u vendor/whisper-rs-sys-0.15.0/src/bindings.rs "$GENERATED" > bindgen-drift.diff; then
             echo "drifted=false" >> "$GITHUB_OUTPUT"
-            echo "Nessuno scarto: bindings.rs committato è allineato con bindgen live."
+            echo "No drift: committed bindings.rs matches live bindgen."
           else
             echo "drifted=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::vendor/whisper-rs-sys-0.15.0/src/bindings.rs è disallineato rispetto a whisper.cpp/wrapper.h attuali. Scarica l'artifact 'bindgen-drift' per il diff e rigeneralo a mano se serve."
+            echo "::warning::vendor/whisper-rs-sys-0.15.0/src/bindings.rs has drifted from current whisper.cpp/wrapper.h. Download the 'bindgen-drift' artifact for the diff and regenerate manually if needed."
           fi
 
       - name: Upload diff artifact

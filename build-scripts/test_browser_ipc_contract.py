@@ -10,6 +10,8 @@ from pathlib import Path
 
 from browser_ipc_contract import (
     ROOT,
+    _is_test_file,
+    _top_level_object_keys,
     browser_contract,
     check_all,
     check_frontend_invocations,
@@ -85,6 +87,74 @@ class BrowserIpcContractTests(unittest.TestCase):
             errors = check_frontend_invocations(contract, root)
             self.assertTrue(any("unexpected key(s) ['wrongKey']" in e for e in errors), errors)
             self.assertTrue(any("missing required key(s) ['entries']" in e for e in errors), errors)
+
+    def test_top_level_object_keys_parses_quoted_keys(self) -> None:
+        keys, exact = _top_level_object_keys(' "path": "/a", \'dryRun\': false, entries: [{ "id": 1 }] ')
+        self.assertTrue(exact)
+        self.assertEqual(keys, ["path", "dryRun", "entries"])
+
+        contract = {
+            "save_entry": {"required": ["path", "entries"], "optional": ["dryRun"]},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_dir = root / "apps/vesta-gui/src/lib"
+            src_dir.mkdir(parents=True)
+            ts_file = src_dir / "client.ts"
+            ts_file.write_text(
+                'invokeCommand("save_entry", { "path": "/a", \'entries\': [], "bogus": 1 });',
+                encoding="utf-8",
+            )
+            errors = check_frontend_invocations(contract, root)
+            self.assertTrue(any("unexpected key(s) ['bogus']" in e for e in errors), errors)
+            self.assertFalse(any("missing required" in e for e in errors), errors)
+
+    def test_is_test_file_ignores_parent_test_dir_and_checks_relative_parts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # Parent directory itself is named "test", simulating /tmp/test/repo/...
+            repo_root = Path(tmp) / "test" / "repo"
+            src_root = repo_root / "apps/vesta-gui/src"
+            prod_file = src_root / "lib/client.ts"
+            rel_test_file = src_root / "test/helper.ts"
+            prod_file.parent.mkdir(parents=True)
+            rel_test_file.parent.mkdir(parents=True)
+
+            self.assertFalse(_is_test_file(prod_file, src_root))
+            self.assertTrue(_is_test_file(rel_test_file, src_root))
+
+            prod_file.write_text('invokeCommand("missing_cmd");', encoding="utf-8")
+            rel_test_file.write_text('invokeCommand("ignored_test_cmd");', encoding="utf-8")
+            errors = check_frontend_invocations({}, repo_root)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("missing_cmd", errors[0])
+
+    def test_check_all_collects_unknown_mock_commands_without_system_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tauri_src = root / "apps/vesta-gui/src-tauri/src"
+            (tauri_src / "commands").mkdir(parents=True)
+            (tauri_src / "commands/ping.rs").write_text(
+                "#[tauri::command]\npub fn ping() {}\n",
+                encoding="utf-8",
+            )
+            (tauri_src / "main.rs").write_text(
+                "fn main() { tauri::generate_handler![commands::ping::ping]; }\n",
+                encoding="utf-8",
+            )
+            mock_dir = root / "apps/vesta-gui/browser-tests"
+            mock_dir.mkdir(parents=True)
+            (mock_dir / "vesta-mock.mjs").write_text(
+                'switch (cmd) { case "ping": return 1; case "ghost": return 2; }',
+                encoding="utf-8",
+            )
+            src_dir = root / "apps/vesta-gui/src"
+            src_dir.mkdir(parents=True)
+            (src_dir / "app.ts").write_text('invokeCommand("bad_cmd");', encoding="utf-8")
+
+            contract, errors = check_all(root)
+            self.assertIn("ping", contract)
+            self.assertTrue(any("ghost" in e for e in errors), errors)
+            self.assertTrue(any("bad_cmd" in e for e in errors), errors)
 
 
 if __name__ == "__main__":

@@ -483,6 +483,74 @@ vesta-cli refine inspect \\
             with self.assertRaises(ValueError):
                 plugin.load_state("../outside.json")
 
+    def test_strip_cfg_test_module_strips_custom_mod_name(self) -> None:
+        code = (
+            "pub fn public_api() -> u32 { 1 }\n"
+            "#[cfg(test)]\n"
+            "#[allow(dead_code)]\n"
+            "mod custom_tests {\n"
+            "    const BRACE_STR: &str = r#\"{ unbalanced\"#;\n"
+            "    fn lifetime_helper<'a>(s: &'a str) -> &'a str { s }\n"
+            "    pub fn test_only_helper() -> u32 { 2 }\n"
+            "}\n"
+            "pub struct AfterTestMod {\n"
+            "    pub count: usize,\n"
+            "}\n"
+        )
+        stripped = cdc._strip_cfg_test_module(code)
+        items = cdc._extract_rust_public_items(stripped)
+        self.assertIn("fn public_api() -> u32", items)
+        self.assertIn("struct AfterTestMod {count: usize}", items)
+        self.assertFalse(any("test_only_helper" in item for item in items))
+
+    def test_update_aborts_on_cross_or_link_errors_without_writing_manifest(self) -> None:
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_manifest = Path(tmp) / "contracts_manifest.json"
+            original = '{"sentinel": true}\n'
+            tmp_manifest.write_text(original, encoding="utf-8")
+
+            with (
+                mock.patch.object(cdc, "MANIFEST_PATH", tmp_manifest),
+                mock.patch.object(cdc, "build_current_manifest", return_value=({"schema_version": 1, "macro_areas": {}}, {
+                    "tauri_gui": {},
+                    "mcp": {},
+                    "cli": {},
+                    "plugins": {},
+                    "rust_apis": {},
+                })),
+                mock.patch.object(cdc, "verify_cross_contracts", return_value=["[MCP Docs] broken"]),
+                mock.patch.object(cdc, "verify_markdown_links", return_value=(10, [])),
+            ):
+                err_buf = io.StringIO()
+                with contextlib.redirect_stderr(err_buf):
+                    rc = cdc.main(["--update"])
+                self.assertEqual(rc, 1)
+                self.assertEqual(tmp_manifest.read_text(encoding="utf-8"), original)
+                self.assertIn("Refusing to update", err_buf.getvalue())
+
+            with (
+                mock.patch.object(cdc, "MANIFEST_PATH", tmp_manifest),
+                mock.patch.object(cdc, "build_current_manifest", return_value=({"schema_version": 1, "macro_areas": {}}, {
+                    "tauri_gui": {},
+                    "mcp": {},
+                    "cli": {},
+                    "plugins": {},
+                    "rust_apis": {},
+                })),
+                mock.patch.object(cdc, "verify_cross_contracts", return_value=[]),
+                mock.patch.object(cdc, "verify_markdown_links", return_value=(10, ["[Broken Link] foo"])),
+            ):
+                err_buf = io.StringIO()
+                with contextlib.redirect_stderr(err_buf):
+                    rc = cdc.main(["--update"])
+                self.assertEqual(rc, 1)
+                self.assertEqual(tmp_manifest.read_text(encoding="utf-8"), original)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,6 +24,7 @@ permissions:
 jobs:
   prune-stale-caches:
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
 

@@ -1,31 +1,30 @@
 name: whisper-bench
 
-# Build della mini-app di benchmark Whisper (apps/whisper-bench).
-# Separato dalla CI normale per non allungarla: parte automaticamente solo
-# quando cambia l'app (o questo workflow), oppure a mano da
+# Build of the Whisper benchmark mini-app (apps/whisper-bench).
+# Kept separate from regular CI so it does not slow down normal runs: triggers
+# automatically only when the app (or this workflow) changes, or manually via
 # Actions -> whisper-bench -> Run workflow.
 #
-# Architettura (un solo eseguibile per OS, auto-detect hardware):
-#   - job `launcher`: l'unica app Tauri pubblicata, per linux e windows.
-#     Include sempre CPU + Vulkan (un solo binario copre AMD/NVIDIA/Intel
-#     senza toolchain pesanti). Sempre buildata, non sperimentale.
-#   - job `worker`: CUDA/ROCm/SYCL non entrano MAI nel binario del launcher
-#     (whisper.cpp/ggml non garantisce di poterli linkare tutti insieme in
-#     modo affidabile — ROCm in particolare forza il compilatore dell'intero
-#     progetto e rischia di rompere una build che include anche CUDA — e
-#     nessuno di questi backend viene comunque testato su GPU reale qui,
-#     i runner non ne hanno). Restano build separate come oggi, ma il
-#     risultato non è più un'app intera: è `cli/vesta-transcribe-cli` (la
-#     stessa identica pipeline usata da Vesta e dal CLI, vedi
-#     lib/vesta-transcribe) buildato con --features cuda|rocm|sycl. Il
-#     launcher, a runtime, rileva l'hardware e scarica solo il worker che
-#     gli serve da questa stessa release (vedi apps/whisper-bench/src-tauri/
-#     src/workers.rs) invece di portarseli dietro tutti.
-#   - job `zip-sample`: pacchetta la clip di test già presente nel repo
-#     (Test_Subs/fixtures/detour) come sample media scaricabile dall'app.
+# Architecture (single executable per OS, runtime hardware auto-detection):
+#   - `launcher` job: the only published Tauri app, for Linux and Windows.
+#     Always includes CPU + Vulkan (a single binary covers AMD/NVIDIA/Intel
+#     without heavy toolchains). Always built, non-experimental.
+#   - `worker` job: CUDA/ROCm/SYCL are NEVER compiled into the launcher binary
+#     (whisper.cpp/ggml cannot reliably link all of them together—ROCm in
+#     particular overrides the compiler for the whole project and risks
+#     breaking a build that also includes CUDA—and none of these backends are
+#     tested on real GPUs here since runners have none). They remain separate
+#     builds, producing `cli/vesta-transcribe-cli` (the exact same pipeline
+#     used by Vesta and the CLI, see lib/vesta-transcribe) built with
+#     --features cuda|rocm|sycl. At runtime, the launcher detects hardware and
+#     downloads only the worker it needs from this release (see
+#     apps/whisper-bench/src-tauri/src/workers.rs) instead of bundling all of
+#     them.
+#   - `zip-sample` job: packages the test clip already checked into the repo
+#     (Test_Subs/fixtures/detour) as downloadable sample media for the app.
 #
-# CUDA e ROCm restano opt-in dal run manuale (toolchain pesanti, build
-# lente); SYCL (Intel oneAPI) idem, è la più sperimentale delle tre.
+# CUDA and ROCm remain opt-in for manual runs (heavy toolchains, slow builds);
+# SYCL (Intel oneAPI) is the same and the most experimental of the three.
 on:
   push:
     branches: [main]
@@ -38,15 +37,15 @@ on:
   workflow_dispatch:
     inputs:
       build_cuda:
-        description: "Builda anche il worker CUDA (toolkit ~3GB, build lente)"
+        description: "Also build the CUDA worker (~3GB toolkit, slow builds)"
         type: boolean
         default: false
       build_rocm:
-        description: "Builda anche il worker ROCm/hipBLAS (solo Linux, sperimentale)"
+        description: "Also build the ROCm/hipBLAS worker (Linux only, experimental)"
         type: boolean
         default: false
       build_sycl:
-        description: "Builda anche il worker SYCL/oneAPI Intel (sperimentale)"
+        description: "Also build the Intel SYCL/oneAPI worker (experimental)"
         type: boolean
         default: false
 
@@ -55,16 +54,17 @@ env:
   CARGO_INCREMENTAL: "0"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # ===========================================================
-  # L'unico eseguibile per OS che gli utenti scaricano: CPU + Vulkan
-  # sempre inclusi, GUI Tauri, auto-detect hardware a runtime.
+  # Single executable per OS downloaded by users: CPU + Vulkan
+  # always included, Tauri GUI, runtime hardware auto-detection.
   # ===========================================================
   launcher:
     name: launcher-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -87,7 +87,7 @@ jobs:
           workspaces: '. -> target'
           shared-key: "v1-whisper-bench-launcher-${{ matrix.name }}"
 
-      - name: Setup Node.js (per tauri-cli)
+      - name: Setup Node.js (for tauri-cli)
         uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -118,8 +118,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y vulkan-sdk
 
-      # Serve l'SDK LunarG completo (incluso glslc): i soli header/loader
-      # non bastano a ggml-vulkan per compilare gli shader.
+      # Requires the full LunarG SDK (including glslc): headers/loader alone
+      # are not enough for ggml-vulkan to compile shaders.
       - name: Install Vulkan SDK (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -133,10 +133,10 @@ jobs:
       - name: Build launcher (cpu + vulkan)
         shell: bash
         working-directory: apps/whisper-bench/src-tauri
-        run: npx --yes @tauri-apps/cli@^2 build --bundles ${{ matrix.bundles }} -- --features vulkan
+        run: npx --yes @tauri-apps/cli@^2 build --bundles ${{ matrix.bundles }} -- --locked --features vulkan
 
-      # I bundle escono con lo stesso nome ad ogni OS: rinomina col suffisso
-      # prima di pubblicarli.
+      # Bundles are emitted with the same name on each OS: rename with an OS
+      # suffix before publishing.
       - name: Rename bundles with OS suffix
         shell: bash
         run: |
@@ -160,13 +160,14 @@ jobs:
           if-no-files-found: error
 
   # ===========================================================
-  # Worker headless per backend GPU pesanti: stessa pipeline di Vesta
-  # (cli/vesta-transcribe-cli), un binario per backend, scaricato dal
-  # launcher solo se l'hardware corrispondente viene rilevato.
+  # Headless workers for heavy GPU backends: same pipeline as Vesta
+  # (cli/vesta-transcribe-cli), one binary per backend, downloaded by
+  # the launcher only when matching hardware is detected.
   # ===========================================================
   worker:
     name: worker-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -180,8 +181,8 @@ jobs:
             os: windows-latest
             gpu: cuda
             input: build_cuda
-          # ROCm su Windows non è supportato dal build system di whisper.cpp
-          # (hipBLAS 5.7 non linka su Windows, vedi ggml-org/whisper.cpp#2202).
+          # ROCm on Windows is not supported by whisper.cpp's build system
+          # (hipBLAS 5.7 does not link on Windows, see ggml-org/whisper.cpp#2202).
           - name: rocm-linux
             os: ubuntu-22.04
             gpu: rocm
@@ -253,9 +254,9 @@ jobs:
           sudo apt-get install -y intel-oneapi-compiler-dpcpp-cpp
           echo "/opt/intel/oneapi/compiler/latest/bin" >> "$GITHUB_PATH"
 
-      # Il più sperimentale dei tre: l'installer offline oneAPI per Windows
-      # cambia versione/URL più spesso degli altri due. continue-on-error
-      # a livello di job copre un fallimento qui.
+      # Most experimental of the three: the Windows oneAPI offline installer
+      # changes version/URL more often than the others. Job-level
+      # continue-on-error covers failures here.
       - name: Install Intel oneAPI DPC++ compiler (Windows)
         if: steps.gate.outputs.skip != 'true' && matrix.gpu == 'sycl' && runner.os == 'Windows'
         shell: pwsh
@@ -266,7 +267,7 @@ jobs:
       - name: Build worker binary
         if: steps.gate.outputs.skip != 'true'
         shell: bash
-        run: cargo build --release --features ${{ matrix.gpu }} -p vesta-transcribe-cli
+        run: cargo build --release --locked --features ${{ matrix.gpu }} -p vesta-transcribe-cli
 
       - name: Package worker binary
         if: steps.gate.outputs.skip != 'true'
@@ -296,13 +297,14 @@ jobs:
           if-no-files-found: error
 
   # ===========================================================
-  # Sample media scaricabile dall'app ("Use bundled sample episode"):
-  # riusa la clip già committata per la golden suite Detour invece di
-  # introdurre media nuovo e non verificato.
+  # Sample media downloadable from the app ("Use bundled sample episode"):
+  # reuses the clip already committed for the Detour golden suite instead of
+  # adding new unverified media.
   # ===========================================================
   zip-sample:
     name: Package sample media
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - name: Zip sample episode + reference SRTs
@@ -319,19 +321,22 @@ jobs:
           if-no-files-found: error
 
   # ===========================================================
-  # Prerelease rolling "whisper-bench-latest": un solo URL pubblico,
-  # scaricabile dai tester senza account GitHub (a differenza degli
-  # artifact dei run). Ogni build sovrascrive gli asset omonimi. Il
-  # launcher costruisce a runtime gli URL dei worker/sample da questa
-  # stessa release (tag fisso), vedi src-tauri/src/workers.rs e sample.rs.
+  # Rolling prerelease "whisper-bench-latest": a single public URL
+  # downloadable by testers without a GitHub account (unlike run
+  # artifacts). Each build overwrites same-named assets. The launcher
+  # builds worker/sample URLs at runtime from this fixed release tag
+  # (see src-tauri/src/workers.rs and sample.rs).
   # ===========================================================
   publish:
     name: Publish rolling prerelease
     needs: [launcher, worker, zip-sample]
-    # always(): i worker GPU sono continue-on-error, ma gli artifact delle
-    # varianti riuscite (e il launcher, e il sample) vanno pubblicati comunque.
+    # always(): GPU worker jobs use continue-on-error, but any succeeded
+    # variants (plus launcher and sample) should still be published.
     if: always() && needs.launcher.result == 'success'
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v7
@@ -346,16 +351,16 @@ jobs:
           name: "whisper-bench (rolling build)"
           prerelease: true
           body: |
-            Build automatiche della mini-app di benchmark Whisper (`apps/whisper-bench`).
-            Scarica **un solo file per il tuo sistema operativo**, avvia, scegli un media
-            (o premi "Use bundled sample episode" per usarne uno già pronto), premi
-            **Run benchmark** e rimanda indietro il CSV finale.
+            Automated builds of the Whisper benchmark mini-app (`apps/whisper-bench`).
+            Download **a single file for your operating system**, launch it, pick a media
+            file (or click "Use bundled sample episode" to use a pre-packaged sample), click
+            **Run benchmark**, and send back the resulting CSV.
 
-            - `*-linux` / `*-windows`: unico eseguibile, CPU + Vulkan sempre inclusi
-              (copre AMD/NVIDIA/Intel senza download aggiuntivi).
-            - Se l'app rileva una GPU NVIDIA, AMD o Intel più specifica, scarica in
-              automatico (una volta sola, con verifica sha256) il worker CUDA/ROCm/SYCL
-              corrispondente da questa stessa release e lo usa in più oltre a Vulkan.
+            - `*-linux` / `*-windows`: single executable with CPU + Vulkan always included
+              (covers AMD/NVIDIA/Intel with no extra downloads).
+            - If the app detects a dedicated NVIDIA, AMD, or Intel GPU, it automatically
+              downloads (once, with SHA-256 verification) the matching CUDA/ROCm/SYCL worker
+              from this same release and runs it in addition to Vulkan.
 
-            Aggiornata ad ogni push che tocca l'app. Commit: ${{ github.sha }}
+            Updated on every push touching the app. Commit: ${{ github.sha }}
           files: dist/*

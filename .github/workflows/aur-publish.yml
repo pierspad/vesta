@@ -23,14 +23,15 @@ jobs:
   publish-aur:
     name: Push PKGBUILD to AUR
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
-        # Checkout del default branch (non del tag): gli script CI (ci-push-aur.sh,
-        # check_internal_crate_versions.sh) vivono qui e ricevono fix qui.
-        # Il PKGBUILD sul default branch riflette sempre l'ultimo release perché
-        # release.yml (semantic-release) lo aggiorna e committa prima di taggere.
-        # Checkout del tag significherebbe eseguire potenzialmente una versione
-        # vecchia e buggata degli script (come è successo con v0.12.0).
+        # Check out the default branch (not the tag): CI scripts (ci-push-aur.sh,
+        # check_internal_crate_versions.sh) live and receive fixes here.
+        # PKGBUILD on the default branch always reflects the latest release because
+        # release.yml (semantic-release) updates and commits it before tagging.
+        # Checking out the tag could run an older, buggy script version
+        # (as happened with v0.12.0).
 
       - name: Normalize line endings
         shell: bash
@@ -76,11 +77,11 @@ jobs:
           set -euo pipefail
           VERSION=$(sed -n 's/^pkgver=//p' build-scripts/PKGBUILD | tr -d '\r' | xargs)
           if [ -z "$VERSION" ]; then
-            echo "::error::pkgver non trovato in build-scripts/PKGBUILD"
+            echo "::error::pkgver not found in build-scripts/PKGBUILD"
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Versione: $VERSION"
+          echo "Version: $VERSION"
 
       - name: Wait for release asset availability
         if: steps.guard.outputs.skip != 'true'
@@ -101,17 +102,17 @@ jobs:
           fi
 
           ASSET_URL="${BASE_URL}/releases/download/v${PKGVER}/${SRCNAME}_${PKGVER}_amd64.deb"
-          echo "Verifico disponibilità: $ASSET_URL"
+          echo "Checking availability: $ASSET_URL"
 
           for i in $(seq 1 60); do
             if curl --silent --fail --location --head "$ASSET_URL" > /dev/null; then
-              echo "Asset disponibile (tentativo $i)."
+              echo "Asset available (attempt $i)."
               exit 0
             fi
-            echo "Tentativo $i/60 fallito, riprovo in 20s..."
+            echo "Attempt $i/60 failed, retrying in 20s..."
             sleep 20
           done
-          echo "::error::Asset non disponibile dopo 20 minuti di attesa: $ASSET_URL"
+          echo "::error::Asset unavailable after waiting 20 minutes: $ASSET_URL"
           exit 1
 
       - name: Prepare SSH materials
@@ -125,7 +126,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ssh"
 
           if [ -z "${AUR_SSH_PRIVATE_KEY:-}" ]; then
-            echo "::error::Il secret AUR_SSH_PRIVATE_KEY non è configurato o è vuoto!"
+            echo "::error::The AUR_SSH_PRIVATE_KEY secret is not configured or is empty!"
             exit 1
           fi
 

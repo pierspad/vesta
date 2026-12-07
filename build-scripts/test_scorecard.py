@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import shutil
+import stat
 import tempfile
 import unittest
 
@@ -696,6 +697,117 @@ class ScorecardTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             rc, _, _ = run_cli("check", "--json")
             self.assertEqual(rc, 0)
+
+    def test_production_slice_keeps_mid_file_cfg_test_helpers(self) -> None:
+        src = (
+            "pub struct Cache {\n"
+            "    #[cfg(test)]\n"
+            "    parse_count: usize,\n"
+            "}\n"
+            "impl Cache {\n"
+            "    #[cfg(test)]\n"
+            "    pub(crate) fn vocab(&self) -> usize {\n"
+            "        self.parse_count\n"
+            "    }\n"
+            "}\n"
+            "pub fn prod_fn() -> usize { 42 }\n"
+            "#[cfg(test)]\n"
+            "#[allow(dead_code)]\n"
+            "mod custom_tests {\n"
+            "    #[test]\n"
+            "    fn it_works() { panic!(\"ok\"); }\n"
+            "}\n"
+        )
+        sliced = gs._production_slice(src)
+        self.assertIn("pub fn prod_fn()", sliced)
+        self.assertIn("parse_count: usize", sliced)
+        self.assertNotIn("mod custom_tests", sliced)
+        self.assertNotIn("panic!", sliced)
+
+    def test_atomic_write_text_sets_0644_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = pathlib.Path(tmp) / "sample.toml"
+            sdb._atomic_write_text(target, "schema_version = 1\n")
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
+
+    def test_optional_catalog_deletion_triggers_rebuild(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            shutil.copytree(REPO_ROOT / "scorecard", root / "scorecard")
+            _reset_optional_catalogs(root / "scorecard")
+            (root / "scorecard" / "scorecard.db").unlink(missing_ok=True)
+            (root / "docs").mkdir(parents=True)
+
+            self.assertEqual(
+                sdb.main(["add-milestone", "--id", "M1", "--title", "M1", "--kind", "release", "--status", "active", "--repo-root", str(root)]),
+                0,
+            )
+            db_path = root / "scorecard" / "scorecard.db"
+            # Delete optional catalog while keeping remaining TOMLs older than DB.
+            future = db_path.stat().st_mtime + 10.0
+            os.utime(db_path, (future, future))
+            (root / "scorecard" / "milestones.toml").unlink()
+            self.assertTrue(sdb._needs_rebuild(root, db_path))
+            sdb.ensure_db(root)
+            with sdb._connect_ro(db_path) as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM milestones").fetchone()[0], 0)
+
+    def test_roadmap_milestone_validation_without_milestones_and_dropped_rendering(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            shutil.copytree(REPO_ROOT / "scorecard", root / "scorecard")
+            _reset_optional_catalogs(root / "scorecard")
+
+            (root / "scorecard" / "roadmap.toml").write_text(
+                "\n".join(
+                    [
+                        "schema_version = 1",
+                        'last_updated = "2026-12-06"',
+                        "",
+                        "[[item]]",
+                        'id = "RM-001"',
+                        'area = "plugins"',
+                        'title = "Bogus milestone ref"',
+                        'status = "planned"',
+                        'priority = "P2"',
+                        'milestone_id = "DOES-NOT-EXIST"',
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            _, errors = load_and_validate(root)
+            self.assertTrue(any("unknown milestone_id 'DOES-NOT-EXIST'" in e for e in errors), errors)
+
+            (root / "scorecard" / "roadmap.toml").write_text(
+                "\n".join(
+                    [
+                        "schema_version = 1",
+                        'last_updated = "2026-12-06"',
+                        "",
+                        "[[item]]",
+                        'id = "RM-001"',
+                        'area = "plugins"',
+                        'title = "Shipped item"',
+                        'status = "shipped"',
+                        'priority = "P2"',
+                        "",
+                        "[[item]]",
+                        'id = "RM-002"',
+                        'area = "plugins"',
+                        'title = "Dropped item"',
+                        'status = "dropped"',
+                        'priority = "P2"',
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            parsed, errors = load_and_validate(root)
+            self.assertEqual(errors, [])
+            md = render_scorecard_md(parsed, compute_metrics(REPO_ROOT))
+            self.assertNotIn("All 1 roadmap items shipped.", md)
+            self.assertIn("1 shipped, 1 dropped", md)
 
 
 if __name__ == "__main__":

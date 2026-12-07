@@ -62,7 +62,10 @@ def slugify_github(heading: str) -> str:
 
 # ── 1. Tauri IPC Commands (apps/vesta-gui & apps/whisper-bench) ──────────────
 
-def extract_tauri_commands(commands_dir: Path, main_rs: Path) -> Dict[str, Any]:
+def extract_tauri_commands(
+    commands_dir: Path, main_rs: Path, root: Path | None = None
+) -> Dict[str, Any]:
+    base_root = root or ROOT
     defined: Dict[str, Dict[str, Any]] = {}
     cmd_pattern = re.compile(
         r"#\[tauri::command[^\]]*\]\s*(?:(?:#\[[^\]]*\]\s*|//[^\n]*\n\s*)*)"
@@ -72,7 +75,7 @@ def extract_tauri_commands(commands_dir: Path, main_rs: Path) -> Dict[str, Any]:
 
     rs_files = sorted(commands_dir.rglob("*.rs")) + [main_rs]
     for rs_file in rs_files:
-        rel_path = rs_file.relative_to(ROOT).as_posix()
+        rel_path = rs_file.relative_to(base_root).as_posix()
         if rs_file == main_rs:
             group = "main"
         else:
@@ -620,6 +623,100 @@ def _extract_rust_public_items(content: str) -> List[str]:
     return sorted(set(items))
 
 
+_CFG_TEST_MOD_RE = re.compile(
+    r"^\s*#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\](?:\s*(?:#\s*\[[^\]]*\]|//[^\n]*))*\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+[a-zA-Z_][a-zA-Z0-9_]*\b",
+    re.M,
+)
+_CHAR_LITERAL_RE = re.compile(r"'(?:[^'\\\n]|\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.))'")
+_RAW_STR_START_RE = re.compile(r'b?r(#*)"')
+
+
+def _find_matching_brace(text: str, open_idx: int) -> int | None:
+    """Return index of the matching `}` for `{` at `open_idx`, skipping Rust strings/comments."""
+    n = len(text)
+    depth = 0
+    i = open_idx
+    while i < n:
+        ch = text[i]
+        if ch == "/" and i + 1 < n:
+            nxt = text[i + 1]
+            if nxt == "/":
+                nl = text.find("\n", i + 2)
+                i = n if nl == -1 else nl + 1
+                continue
+            if nxt == "*":
+                bdepth = 1
+                i += 2
+                while i < n and bdepth > 0:
+                    if text.startswith("/*", i):
+                        bdepth += 1
+                        i += 2
+                    elif text.startswith("*/", i):
+                        bdepth -= 1
+                        i += 2
+                    else:
+                        i += 1
+                continue
+        if ch in ("r", "b"):
+            rm = _RAW_STR_START_RE.match(text, i)
+            if rm:
+                closing = '"' + rm.group(1)
+                end = text.find(closing, rm.end())
+                i = n if end == -1 else end + len(closing)
+                continue
+        if ch == '"':
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "'":
+            cm = _CHAR_LITERAL_RE.match(text, i)
+            if cm:
+                i = cm.end()
+                continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
+def _strip_cfg_test_module(content: str) -> str:
+    """Strip inline `#[cfg(test)] mod <ident>` blocks/declarations while keeping surrounding code."""
+    out: List[str] = []
+    pos = 0
+    n = len(content)
+    while pos < n:
+        match = _CFG_TEST_MOD_RE.search(content, pos)
+        if not match:
+            out.append(content[pos:])
+            break
+        out.append(content[pos : match.start()])
+        j = match.end()
+        while j < n and content[j].isspace():
+            j += 1
+        if j < n and content[j] == ";":
+            pos = j + 1
+            continue
+        if j < n and content[j] == "{":
+            end_brace = _find_matching_brace(content, j)
+            if end_brace is not None:
+                pos = end_brace + 1
+                continue
+        # Fallback: malformed/unclosed module, stop at match start.
+        break
+    return "".join(out)
+
+
 def extract_rust_public_apis() -> Dict[str, Any]:
     crate_dirs = sorted(
         list((ROOT / "core").glob("vesta-*")) + list((ROOT / "lib").glob("vesta-*"))
@@ -633,9 +730,7 @@ def extract_rust_public_apis() -> Dict[str, Any]:
         for rs_file in sorted((cdir / "src").rglob("*.rs")):
             rel_rs = rs_file.relative_to(cdir).as_posix()
             content = rs_file.read_text(encoding="utf-8")
-            # Strip #[cfg(test)] mod tests from the end of file if present
-            test_mod = re.search(r"#\[cfg\(test\)\]\s*mod\s+tests\b", content)
-            prod_content = content[: test_mod.start()] if test_mod else content
+            prod_content = _strip_cfg_test_module(content)
             items = _extract_rust_public_items(prod_content)
             if items:
                 symbols[rel_rs] = items
@@ -841,7 +936,7 @@ def _verify_cli_flags_in_text(
 def collect_markdown_files() -> List[Path]:
     md_files: List[Path] = []
     for path in sorted(ROOT.rglob("*.md")):
-        if any(part in EXCLUDED_MD_DIRS for part in path.parts):
+        if any(part in EXCLUDED_MD_DIRS for part in path.relative_to(ROOT).parts):
             continue
         md_files.append(path)
     return md_files
@@ -1120,6 +1215,14 @@ def main(argv: List[str] | None = None) -> int:
     checked_links, link_errors = verify_markdown_links()
 
     if args.update:
+        if cross_errors or link_errors:
+            for err in cross_errors + link_errors:
+                print(f"ERROR: {err}", file=sys.stderr)
+            print(
+                "\nRefusing to update contracts_manifest.json while cross-contract or link errors exist.",
+                file=sys.stderr,
+            )
+            return 1
         MANIFEST_PATH.write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
         )

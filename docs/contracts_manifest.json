@@ -764,7 +764,7 @@
       ]
     },
     "rust_libraries": {
-      "hash": "ccae3115b8bc7cbe",
+      "hash": "d94b0622c1718db6",
       "crates": {
         "vesta-ankiconnect": {
           "path": "lib/vesta-ankiconnect",
@@ -823,12 +823,12 @@
         },
         "vesta-extract": {
           "path": "lib/vesta-extract",
-          "symbol_count": 12,
+          "symbol_count": 13,
           "files": {
             "src/embedded.rs": "4137abdad707e844",
-            "src/lib.rs": "eb86c23bcd84a320"
+            "src/lib.rs": "568cfe53418db5df"
           },
-          "hash": "502b75d8d96b9542",
+          "hash": "947e868a80ff9f95",
           "docs": [
             "lib/vesta-extract/README.md",
             "docs/modules/vesta-extract.md",

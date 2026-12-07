@@ -24,6 +24,9 @@ env:
   CMAKE_C_COMPILER_LAUNCHER: "sccache"
   CMAKE_CXX_COMPILER_LAUNCHER: "sccache"
 
+permissions:
+  contents: read
+
 jobs:
   # ===========================================================
   # Build Linux (.deb .rpm)
@@ -31,6 +34,7 @@ jobs:
   build-linux:
     name: Build (linux)
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         with:
@@ -196,6 +200,7 @@ jobs:
     name: Build (linux-arch)
     needs: build-linux
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
@@ -262,6 +267,7 @@ jobs:
     name: Build (linux-flatpak)
     needs: build-linux
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
@@ -335,6 +341,7 @@ jobs:
   build-windows:
     name: Build (windows-${{ matrix.arch }})
     runs-on: windows-latest
+    timeout-minutes: 90
     env:
       # Disable sccache on Windows: sccache expands Cargo @response files when
       # spawning rustc.exe (e.g. for --emit dep-info), exceeding Windows'
@@ -478,6 +485,7 @@ jobs:
     if: ${{ always() && (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) && needs.build-linux.result == 'success' && needs.build-linux-arch.result == 'success' && needs.build-linux-flatpak.result == 'success' && needs.build-windows.result == 'success' }}
     # Keep the current image when ubuntu-latest migrates to Ubuntu 26.04.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: write
       actions: write

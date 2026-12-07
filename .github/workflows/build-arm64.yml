@@ -34,7 +34,7 @@ jobs:
   wait-for-release:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     name: Wait for published release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 6
     permissions:
       contents: read

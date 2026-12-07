@@ -786,7 +786,7 @@ def _db_matches_parsed(
     """Verify SQLite schema and logical table rows match parsed `scorecard/*` catalogs."""
     mismatches: list[str] = []
     try:
-        conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+        conn = sqlite3.connect(f"{db_file.resolve().as_uri()}?mode=ro", uri=True)
         try:
             ver = conn.execute("PRAGMA user_version").fetchone()[0]
             if ver != SCHEMA_USER_VERSION:
@@ -948,7 +948,7 @@ def _needs_rebuild(repo_root: pathlib.Path, db_file: pathlib.Path) -> bool:
     except OSError:
         return True
     try:
-        conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+        conn = sqlite3.connect(f"{db_file.resolve().as_uri()}?mode=ro", uri=True)
         try:
             ver = conn.execute("PRAGMA user_version").fetchone()[0]
             if ver != SCHEMA_USER_VERSION:
@@ -973,6 +973,20 @@ def _needs_rebuild(repo_root: pathlib.Path, db_file: pathlib.Path) -> bool:
             }
             if not required <= tables:
                 return True
+            meta_sources = {
+                row[0] for row in conn.execute("SELECT source FROM meta").fetchall()
+            }
+            expected_sources = set(TOML_FILES.keys())
+            for opt_key, opt_fname in OPTIONAL_TOML_FILES.items():
+                if (scorecard_dir / opt_fname).is_file():
+                    expected_sources.add(opt_key)
+            if (scorecard_dir / AUDIT_LOG_FILE).is_file():
+                expected_sources.add("audit_runs")
+            if meta_sources != expected_sources:
+                return True
+            if not (scorecard_dir / IMPACT_MAP_FILE).is_file():
+                if conn.execute("SELECT 1 FROM impact_rules LIMIT 1").fetchone():
+                    return True
         finally:
             conn.close()
     except sqlite3.Error:
@@ -1191,7 +1205,7 @@ def ensure_db(repo_root: pathlib.Path, *, force: bool = False) -> pathlib.Path:
 
 @contextlib.contextmanager
 def _connect_ro(db_file: pathlib.Path) -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{db_file.resolve().as_uri()}?mode=ro", uri=True)
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA query_only = ON")
@@ -1923,20 +1937,29 @@ def _cmd_search(args: argparse.Namespace) -> int:
                     ).fetchall()
                 ]
             else:
-                rows = [
-                    {
-                        "kind": "feature",
-                        "id": r["id"],
-                        "area": r["area"],
-                        "status": r["audit_status"],
-                        "title": r["feature"],
-                        "snippet": _truncate(r["notes"], 90),
-                    }
-                    for r in conn.execute(
-                        "SELECT id, area, audit_status, feature, notes FROM features WHERE id LIKE ? OR feature LIKE ? OR notes LIKE ? LIMIT ?",
-                        (like_pat, like_pat, like_pat, args.limit),
-                    ).fetchall()
-                ]
+                if args.kind and args.kind != "feature":
+                    rows = []
+                else:
+                    feat_clauses = ["(id LIKE ? OR feature LIKE ? OR notes LIKE ?)"]
+                    feat_params: list[Any] = [like_pat, like_pat, like_pat]
+                    if args.area:
+                        feat_clauses.append("area = ?")
+                        feat_params.append(args.area)
+                    feat_params.append(args.limit)
+                    rows = [
+                        {
+                            "kind": "feature",
+                            "id": r["id"],
+                            "area": r["area"],
+                            "status": r["audit_status"],
+                            "title": r["feature"],
+                            "snippet": _truncate(r["notes"], 90),
+                        }
+                        for r in conn.execute(
+                            f"SELECT id, area, audit_status, feature, notes FROM features WHERE {' AND '.join(feat_clauses)} LIMIT ?",
+                            feat_params,
+                        ).fetchall()
+                    ]
 
     if args.json:
         print(json.dumps(rows, indent=2))
@@ -2000,7 +2023,7 @@ def _collect_changed_files(repo_root: pathlib.Path, args: argparse.Namespace) ->
         changed.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
     else:
         proc = subprocess.run(
-            ["git", "status", "--porcelain"],
+            ["git", "status", "--porcelain", "-uall"],
             cwd=repo_root,
             capture_output=True,
             text=True,
@@ -2178,6 +2201,7 @@ def _atomic_write_text(path: pathlib.Path, content: str) -> None:
     tmp_path = pathlib.Path(tmp_name)
     try:
         tmp_path.write_text(content, encoding="utf-8")
+        os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, path)
     except Exception:
         tmp_path.unlink(missing_ok=True)

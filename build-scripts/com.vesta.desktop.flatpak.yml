@@ -7,13 +7,13 @@ command: vesta
 finish-args:
   # Display
   - --share=ipc
-  - --socket=x11
+  - --socket=fallback-x11
   - --socket=wayland
-  # Audio (per riproduzione video/audio sottotitoli)
+  # Audio (for video/subtitle audio playback)
   - --socket=pulseaudio
-  # Rete (per traduzione online)
+  # Network (for online translation)
   - --share=network
-  # Accesso ai file dell'utente (caricamento SRT, video, ecc.)
+  # User file access (loading SRT, video, etc.)
   - --filesystem=home
   # GPU acceleration
   - --device=dri

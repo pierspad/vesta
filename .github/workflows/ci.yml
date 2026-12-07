@@ -1,9 +1,9 @@
 name: CI
 
-# build.yml gira solo su tag (release): niente lint né test ad ogni push/PR.
-# Questo workflow chiude quel buco con la rete di sicurezza più economica per
-# un workspace così articolato (10+ crate interni): clippy con warning come
-# errori, e i test dell'intero workspace.
+# build.yml runs only on tags (releases), leaving pushes/PRs without lint or tests.
+# This workflow closes that gap with a fast safety net for a multi-crate
+# workspace (10+ internal crates): Clippy with warnings as errors and full
+# workspace tests.
 on:
   push:
     branches: [main, dev]
@@ -109,12 +109,12 @@ jobs:
         run: python3 build-scripts/check_library_integration.py --individual
 
   # ===========================================================
-  # Setup condiviso: dipendenze di sistema Tauri/whisper.cpp +
-  # dist del frontend, richiesto da `tauri::generate_context!()`
-  # (il crate `vesta` non compila senza apps/vesta-gui/dist).
-  # Esegue clippy e i test dell'intero workspace sullo stesso runner
-  # usando `libvulkan-dev` e `glslc` di Ubuntu 24.04 invece del
-  # pacchetto `vulkan-sdk` di LunarG (~10m risparmiati a push).
+  # Shared setup: Tauri/whisper.cpp system dependencies +
+  # frontend dist, required by `tauri::generate_context!()`
+  # (the `vesta` crate does not compile without apps/vesta-gui/dist).
+  # Runs Clippy and the full workspace test suite on the same runner
+  # using Ubuntu 24.04's `libvulkan-dev` and `glslc` instead of the
+  # LunarG `vulkan-sdk` package (~10m saved per push).
   # ===========================================================
   desktop:
     needs: tauri-versions
@@ -180,7 +180,7 @@ jobs:
         working-directory: ${{ env.TAURI_APP_DIR }}
         run: npx tauri icon src-tauri/icons/icon.svg -o src-tauri/icons
 
-      - name: Build frontend assets (richiesto da generate_context!)
+      - name: Build frontend assets (required by generate_context!)
         working-directory: ${{ env.TAURI_APP_DIR }}
         run: npm run build
 
@@ -200,10 +200,10 @@ jobs:
         run: cargo test --locked --workspace
 
   # ===========================================================
-  # i18n: parity, placeholder, hygiene e key usate nel sorgente.
-  # Job separato e leggerissimo (solo Node, ~secondi): fallisce
-  # subito senza aspettare le build Rust. Prima girava solo su
-  # release (build.yml), quindi il drift arrivava su main.
+  # i18n: parity, placeholders, hygiene, and keys used in source.
+  # Separate lightweight job (Node-only, ~seconds): fails fast
+  # without waiting for Rust builds. Previously ran only on release
+  # (build.yml), allowing drift to reach main.
   # ===========================================================
   i18n:
     name: i18n checks
@@ -212,8 +212,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          # check_missing_translations.py --check-stale usa git blame
-          # per confrontare le date per-key: serve la storia completa.
+          # check_missing_translations.py --check-stale uses git blame
+          # to compare per-key dates, which requires full git history.
           fetch-depth: 0
 
       - name: Setup Node.js
@@ -238,9 +238,9 @@ jobs:
             --check-stale
 
   # ===========================================================
-  # Frontend: type-checking (svelte-check) e unit test (vitest)
-  # sulle funzioni pure di lib/utils e lib/config. Anche questo
-  # è solo Node — nessuna dipendenza dalle build Rust/Tauri.
+  # Frontend: type-checking (svelte-check) and unit tests (vitest)
+  # for pure functions in lib/utils and lib/config. Node-only —
+  # no dependency on Rust/Tauri builds.
   # ===========================================================
   frontend:
     name: Frontend (svelte-check + vitest)
@@ -272,10 +272,6 @@ jobs:
       - name: Git hook regression tests
         run: python3 build-scripts/test_git_hooks.py
 
-      - name: Complete localization audit
-        working-directory: ${{ env.TAURI_APP_DIR }}
-        run: python3 scripts/check_missing_translations.py --fail-on-issues --output /tmp/vesta-i18n.json
-
       - name: Unit tests (vitest)
         working-directory: ${{ env.TAURI_APP_DIR }}
         run: npm test
@@ -291,7 +287,7 @@ jobs:
   browser:
     if: github.event_name == 'push'
     name: Browser (Playwright)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
