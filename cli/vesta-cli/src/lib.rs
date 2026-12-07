@@ -91,13 +91,7 @@ pub fn run_from(args: Vec<OsString>) -> ExitCode {
         "vesta-sync" => vesta_sync_cli::run_from(forwarded),
         "vesta-autosync" => vesta_autosync_cli::run_from(forwarded),
         "vesta-refine" => vesta_refine_cli::run_from(forwarded),
-        "vesta-extract" => match vesta_extract_cli::run_from(forwarded) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("vesta-extract: {error:#}");
-                ExitCode::FAILURE
-            }
-        },
+        "vesta-extract" => vesta_extract_cli::run_from(forwarded),
         "vesta-ocr" => vesta_ocr_cli::run_from(forwarded),
         "vesta-mcp" => vesta_mcp::run_from(forwarded),
         _ => unreachable!("operation mapped above"),

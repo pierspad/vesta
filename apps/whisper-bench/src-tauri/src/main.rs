@@ -7,7 +7,9 @@ mod workers;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::process::{ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -116,11 +118,17 @@ async fn use_sample_media(app: AppHandle) -> Result<String, String> {
 // ─── Asset preparation (whisper model + VAD model + ffmpeg) ─────────────────
 
 async fn command_works(cmd: &str) -> bool {
-    tokio::process::Command::new(cmd)
+    let mut command = tokio::process::Command::new(cmd);
+    command
         .arg("-version")
-        .output()
-        .await
-        .is_ok_and(|o| o.status.success())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    matches!(
+        tokio::time::timeout(Duration::from_secs(5), command.status()).await,
+        Ok(Ok(status)) if status.success()
+    )
 }
 
 fn hoist_binary(dir: &std::path::Path, name: &str) -> Result<(), String> {
@@ -286,8 +294,48 @@ struct BenchRow {
     error: Option<String>,
 }
 
-async fn media_duration_seconds(input: &str) -> Option<f64> {
-    let out = tokio::process::Command::new("ffprobe")
+static BENCH_RUNNING: AtomicBool = AtomicBool::new(false);
+
+struct BenchRunGuard(&'static AtomicBool);
+
+impl BenchRunGuard {
+    fn try_acquire(flag: &'static AtomicBool) -> Result<Self, String> {
+        flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .map(|_| Self(flag))
+            .map_err(|_| {
+                "A benchmark is already running. Wait for it to finish before starting another."
+                    .to_string()
+            })
+    }
+}
+
+impl Drop for BenchRunGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+fn resolve_ffprobe_path(ffmpeg_path: Option<&Path>) -> PathBuf {
+    let probe_name = if cfg!(windows) {
+        "ffprobe.exe"
+    } else {
+        "ffprobe"
+    };
+    if let Some(parent) = ffmpeg_path
+        .and_then(Path::parent)
+        .filter(|p| !p.as_os_str().is_empty())
+    {
+        let sibling = parent.join(probe_name);
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
+    PathBuf::from("ffprobe")
+}
+
+async fn media_duration_seconds(ffprobe: &Path, input: &str) -> Option<f64> {
+    let mut command = tokio::process::Command::new(ffprobe);
+    command
         .args([
             "-v",
             "error",
@@ -297,9 +345,16 @@ async fn media_duration_seconds(input: &str) -> Option<f64> {
             "csv=p=0",
             input,
         ])
-        .output()
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let out = tokio::time::timeout(Duration::from_secs(15), command.output())
         .await
+        .ok()?
         .ok()?;
+    if !out.status.success() {
+        return None;
+    }
     String::from_utf8_lossy(&out.stdout).trim().parse().ok()
 }
 
@@ -403,12 +458,14 @@ async fn run_bench(
     model_id: String,
     language: String,
 ) -> Result<Vec<BenchRow>, String> {
+    let _bench_guard = BenchRunGuard::try_acquire(&BENCH_RUNNING)?;
     if !std::path::Path::new(&input_path).exists() {
         return Err(format!("Input file not found: {input_path}"));
     }
     let ffmpeg = ensure_ffmpeg(&app).await?;
+    let ffprobe = resolve_ffprobe_path(Some(Path::new(&ffmpeg)));
     let out_dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let audio_seconds = media_duration_seconds(&input_path).await;
+    let audio_seconds = media_duration_seconds(&ffprobe, &input_path).await;
 
     log(&app, "Detecting hardware...");
     let hw = hardware::detect().await;
@@ -670,8 +727,8 @@ fn write_telemetry_cache(telemetry: &BenchTelemetry) -> Result<PathBuf, String> 
 
 // ─── Entrypoint ─────────────────────────────────────────────────────────────
 
-fn main() {
-    tauri::Builder::default()
+fn main() -> ExitCode {
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             bench_info,
@@ -680,9 +737,13 @@ fn main() {
             use_sample_media,
             prepare_assets,
             run_bench
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running whisper-bench");
+        ]);
+
+    if let Err(err) = builder.run(tauri::generate_context!()) {
+        eprintln!("Error while running whisper-bench: {err}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]
@@ -785,5 +846,49 @@ mod tests {
             .collect();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].file_name(), TELEMETRY_FILENAME);
+    }
+
+    #[test]
+    fn resolve_ffprobe_path_prefers_sibling_and_falls_back() {
+        assert_eq!(resolve_ffprobe_path(None), PathBuf::from("ffprobe"));
+        assert_eq!(
+            resolve_ffprobe_path(Some(Path::new("ffmpeg"))),
+            PathBuf::from("ffprobe")
+        );
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bin_dir = dir.path().join("ffmpeg_bin");
+        std::fs::create_dir_all(&bin_dir).expect("mkdir");
+        let ffmpeg_bin = bin_dir.join(if cfg!(windows) {
+            "ffmpeg.exe"
+        } else {
+            "ffmpeg"
+        });
+        assert_eq!(
+            resolve_ffprobe_path(Some(&ffmpeg_bin)),
+            PathBuf::from("ffprobe")
+        );
+
+        let ffprobe_bin = bin_dir.join(if cfg!(windows) {
+            "ffprobe.exe"
+        } else {
+            "ffprobe"
+        });
+        std::fs::write(&ffprobe_bin, b"").expect("create sibling ffprobe");
+        assert_eq!(resolve_ffprobe_path(Some(&ffmpeg_bin)), ffprobe_bin);
+    }
+
+    #[test]
+    fn bench_run_guard_prevents_concurrent_runs_and_releases_on_drop() {
+        static TEST_RUNNING: AtomicBool = AtomicBool::new(false);
+
+        let guard = BenchRunGuard::try_acquire(&TEST_RUNNING).expect("first acquire succeeds");
+        let second = BenchRunGuard::try_acquire(&TEST_RUNNING);
+        assert!(second.is_err());
+        assert!(second.err().expect("err").contains("already running"));
+
+        drop(guard);
+        let reacquired = BenchRunGuard::try_acquire(&TEST_RUNNING);
+        assert!(reacquired.is_ok());
     }
 }

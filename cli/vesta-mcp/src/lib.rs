@@ -854,7 +854,9 @@ impl VestaMcp {
         if !registry_path.exists() {
             return Ok(Json(json!([])));
         }
-        let content = std::fs::read_to_string(&registry_path).map_err(|e| e.to_string())?;
+        let content = tokio::fs::read_to_string(&registry_path)
+            .await
+            .map_err(|e| e.to_string())?;
         let reg: Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
         let plugins = reg
             .get("plugins")
@@ -895,7 +897,9 @@ impl VestaMcp {
         if !registry_path.exists() {
             return Err("Plugins registry not found".into());
         }
-        let content = std::fs::read_to_string(&registry_path).map_err(|e| e.to_string())?;
+        let content = tokio::fs::read_to_string(&registry_path)
+            .await
+            .map_err(|e| e.to_string())?;
         let reg: Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
         let plugins = reg
             .get("plugins")

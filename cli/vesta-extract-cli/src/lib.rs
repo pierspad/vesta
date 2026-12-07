@@ -5,7 +5,9 @@
 
 use anyhow::{Context, Result};
 use clap::Parser;
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use vesta_extract::{OutputFormat, calculate_stats, extract};
 use vesta_parser::SrtParser;
 
@@ -58,18 +60,23 @@ enum ExtractOutcome {
     Cancelled,
 }
 
-pub fn run_from(args: Vec<std::ffi::OsString>) -> Result<()> {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+pub fn run_from(args: Vec<std::ffi::OsString>) -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .context("Failed to start Tokio runtime")?;
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("Failed to start Tokio runtime: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let (json, outcome) = runtime.block_on(run_async(args));
     drop(runtime);
     match outcome {
-        ExtractOutcome::Ok => Ok(()),
+        ExtractOutcome::Ok => ExitCode::SUCCESS,
         ExtractOutcome::Cancelled => {
             if json {
-                use std::io::Write;
                 println!(
                     "{}",
                     serde_json::json!({
@@ -80,13 +87,13 @@ pub fn run_from(args: Vec<std::ffi::OsString>) -> Result<()> {
                     })
                 );
                 let _ = std::io::stdout().flush();
-                std::process::exit(130);
+            } else {
+                eprintln!("vesta-extract: Cancelled by user");
             }
-            anyhow::bail!("Cancelled by user")
+            ExitCode::from(130)
         }
         ExtractOutcome::Err(error) => {
             if json {
-                use std::io::Write;
                 println!(
                     "{}",
                     serde_json::json!({
@@ -97,9 +104,10 @@ pub fn run_from(args: Vec<std::ffi::OsString>) -> Result<()> {
                     })
                 );
                 let _ = std::io::stdout().flush();
-                std::process::exit(1);
+            } else {
+                eprintln!("vesta-extract: {error:#}");
             }
-            Err(error)
+            ExitCode::FAILURE
         }
     }
 }

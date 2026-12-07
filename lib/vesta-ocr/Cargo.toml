@@ -25,7 +25,7 @@ reqwest.workspace = true
 tempfile.workspace = true
 dirs.workspace = true
 png = "0.18"
-base64 = "0.22"
+base64 = "0.23"
 tokio-util = { workspace = true, features = ["rt"] }
 
 [lib]

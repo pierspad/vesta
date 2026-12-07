@@ -10,8 +10,11 @@
 //! pulling in vendor SDKs just to ask "is an AMD GPU present".
 
 use std::process::Stdio;
+use std::time::Duration;
 
 use serde::Serialize;
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct DetectedHardware {
@@ -34,27 +37,50 @@ pub async fn detect() -> DetectedHardware {
 }
 
 async fn command_ok(cmd: &str, args: &[&str]) -> bool {
-    tokio::process::Command::new(cmd)
+    command_ok_with_timeout(cmd, args, PROBE_TIMEOUT).await
+}
+
+async fn command_ok_with_timeout(cmd: &str, args: &[&str], timeout: Duration) -> bool {
+    let mut command = tokio::process::Command::new(cmd);
+    command
         .args(args)
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
+        .kill_on_drop(true);
+    matches!(
+        tokio::time::timeout(timeout, command.status()).await,
+        Ok(Ok(status)) if status.success()
+    )
+}
+
+async fn probe_output(cmd: &str, args: &[&str], timeout: Duration) -> Option<std::process::Output> {
+    let mut command = tokio::process::Command::new(cmd);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    tokio::time::timeout(timeout, command.output())
         .await
-        .is_ok_and(|s| s.success())
+        .ok()?
+        .ok()
 }
 
 /// Best-effort list of GPU adapter name strings, used only to sniff vendors.
 async fn gpu_adapter_names() -> Vec<String> {
     if cfg!(target_os = "windows") {
-        let out = tokio::process::Command::new("powershell")
-            .args([
+        let out = probe_output(
+            "powershell",
+            &[
                 "-NoProfile",
                 "-Command",
                 "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name",
-            ])
-            .output()
-            .await;
-        out.ok()
+            ],
+            PROBE_TIMEOUT,
+        )
+        .await;
+        out.filter(|o| o.status.success())
             .map(|o| {
                 String::from_utf8_lossy(&o.stdout)
                     .lines()
@@ -63,12 +89,9 @@ async fn gpu_adapter_names() -> Vec<String> {
             })
             .unwrap_or_default()
     } else {
-        let out = tokio::process::Command::new("lspci")
-            .arg("-nn")
-            .output()
-            .await;
+        let out = probe_output("lspci", &["-nn"], PROBE_TIMEOUT).await;
         match out {
-            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            Some(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
                 .lines()
                 .filter(|l| l.contains("VGA compatible controller") || l.contains("3D controller"))
                 .map(str::to_string)
@@ -101,5 +124,18 @@ async fn vulkan_loader_present() -> bool {
         ]
         .iter()
         .any(|p| std::path::Path::new(p).exists())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn command_ok_times_out_and_kills_slow_probe() {
+        assert!(command_ok_with_timeout("true", &[], Duration::from_secs(1)).await);
+        assert!(
+            !command_ok_with_timeout("sh", &["-c", "sleep 30"], Duration::from_millis(50)).await
+        );
     }
 }
