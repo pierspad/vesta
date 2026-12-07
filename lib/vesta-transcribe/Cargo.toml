@@ -1,6 +1,6 @@
 [package]
 name = "vesta-transcribe"
-version = "1.5.0-dev.1"
+version = "1.5.0-dev.2"
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
