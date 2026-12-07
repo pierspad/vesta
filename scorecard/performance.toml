@@ -1,6 +1,6 @@
 schema_version = 1
-last_updated = "2026-12-06"
-audit_wave = "wave-4-complete"
+last_updated = "2026-12-07"
+audit_wave = "wave-5-complete"
 
 [[item]]
 id = "PERF-401"
@@ -57,3 +57,22 @@ target_metric = "Dedicated dist/assets/markdown-*.js chunk"
 fixed_commit = "319a6564"
 opened_at = "2026-12-06"
 closed_at = "2026-12-06"
+
+[[item]]
+id = "PERF-501"
+audit_ref = ""
+area = "gui_settings_i18n"
+severity = "medium"
+status = "fixed"
+target = "apps/vesta-gui/src/App.svelte & SettingsTab.svelte"
+summary = "Lazy-loaded ExtractTab, 7 Settings sub-panels, and Tab modals to slash initial bundle size"
+impact = "Cut App initial chunk by ~114 kB (391 -> 277 kB), SettingsTab by ~152 kB (212 -> 60 kB), and PluginsTab by ~33 kB (130 -> 97 kB)."
+fix_plan = "Switch ExtractTab, non-Overview Settings panels, and Settings/Plugins/Flashcards modals to dynamic imports via createTabLoader."
+verification = "npm --prefix apps/vesta-gui run build && npm --prefix apps/vesta-gui test"
+priority = "P1"
+feature_id = "GS-03"
+baseline_metric = "App 391 kB, SettingsTab 212 kB, PluginsTab 130 kB"
+target_metric = "App 276.8 kB, SettingsTab 60.2 kB, PluginsTab 97.4 kB"
+fixed_commit = "f4f0e0b1"
+opened_at = "2026-12-07"
+closed_at = "2026-12-07"

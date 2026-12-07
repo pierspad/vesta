@@ -1,21 +1,21 @@
 schema_version = 1
-last_updated = "2026-12-06"
-audit_wave = "wave-4-complete"
+last_updated = "2026-12-07"
+audit_wave = "wave-5-complete"
 
 [[item]]
 id = "RM-001"
 area = "quality_ci"
 title = "Add Playwright visual & RTL (ar) layout regression checks across plugin screens"
-status = "planned"
+status = "shipped"
 priority = "P1"
 effort = "S"
-milestone_id = ""
+milestone_id = "WAVE-5"
 depends_on = []
-promoted_feature_id = ""
+promoted_feature_id = "QC-04"
 design_notes = "Extend tests/e2e/ to verify computed contrast, no horizontal overflow on Arabic RTL, and plugin screen navigation."
 acceptance = "npx playwright test passes across desktop Chromium + Arabic RTL layout assertions."
 created_at = "2026-12-06"
-updated_at = "2026-12-06"
+updated_at = "2026-12-07"
 
 [[item]]
 id = "RM-002"

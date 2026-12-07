@@ -1,6 +1,6 @@
 # Vesta Feature Scorecard & Audit Dashboard
 
-> **Auto-generated** by [`build-scripts/generate_scorecard.py`](../build-scripts/generate_scorecard.py) from [`scorecard/*.toml`](../scorecard/features.toml) · **Wave:** `wave-4-complete` · **Last Updated:** `2026-12-06`  
+> **Auto-generated** by [`build-scripts/generate_scorecard.py`](../build-scripts/generate_scorecard.py) from [`scorecard/*.toml`](../scorecard/features.toml) · **Wave:** `wave-5-complete` · **Last Updated:** `2026-12-07`  
 > Do not edit manually; use `python3 build-scripts/scorecard_db.py ...` or update `scorecard/*.toml` and re-run `python3 build-scripts/generate_scorecard.py`.
 
 ## Live Codebase & Test Metrics
@@ -43,14 +43,14 @@
 
 ## Findings Summary
 
-- **Bugs & Hardening (`bugs.toml`):** 0 open/deferred, 8 fixed (8 total)
-- **Performance (`performance.toml`):** 0 open/deferred, 3 fixed (3 total)
+- **Bugs & Hardening (`bugs.toml`):** 0 open/deferred, 11 fixed (11 total)
+- **Performance (`performance.toml`):** 0 open/deferred, 4 fixed (4 total)
 
 | Severity | Open / Deferred | Fixed | Total |
 |---|---:|---:|---:|
-| CRITICAL | 0 | 2 | 2 |
-| HIGH | 0 | 3 | 3 |
-| MEDIUM | 0 | 5 | 5 |
+| CRITICAL | 0 | 3 | 3 |
+| HIGH | 0 | 5 | 5 |
+| MEDIUM | 0 | 6 | 6 |
 | LOW | 0 | 1 | 1 |
 
 ## Reliability & Security Controls
@@ -136,10 +136,9 @@ _No open bugs._
 | Milestone | Kind | Status | Target | Summary |
 |---|---|---|---|---|
 | `WAVE-4` | `audit_wave` | `completed` | `1.4.0` | Full security, Rust idiom/concurrency, Svelte 5 reactivity/a11y/i18n, Cargo workspace, docs contract, CI, and relational DB v3 overhaul. |
+| `WAVE-5` | `audit_wave` | `completed` | `1.5.0` | Shipped RM-001 Playwright visual/RTL/26-widget suite, fixed whisper-bench worker --gpu & ffprobe bugs, upgraded rustix/pin-project-lite, fixed Arabic RTL & WCAG AA contrast across GUI, split App/Settings/Plugins chunks, and closed scorecard/PKGBUILD/CI edge cases. |
 
-| ID | Priority | Effort | Status | Area | Title | Milestone |
-|---|---|---|---|---|---|---|
-| `RM-001` | `P1` | `S` | `planned` | Quality Gates, Docs & CI | Add Playwright visual & RTL (ar) layout regression checks across plugin screens | - |
+_All 3 roadmap items shipped._
 
 ## Technical Debt Backlog
 
@@ -151,3 +150,4 @@ _No open bugs._
 |---|---|---|---|---|
 | `RUN-2026-12-06-01` | `2026-12-06T21:01:56Z` | `full-repo (core, lib, cli, vesta-gui, docs, ci, scorecard-v3)` | `pass` | Wave 4 complete: Rust security/concurrency/perf hardening, Svelte 5/Vite/a11y/i18n fixes, Cargo workspace & doc contracts, CI hardening, DB v3. |
 | `RUN-2026-12-06-02` | `2026-12-06T21:55:09Z` | `DEBT-001/002/003 + RM-002/003` | `pass` | Resolved DEBT-001..003 and shipped RM-002..003: zero cargo doc collisions, whisper-bench workspace inheritance & Settings recommendation UI, unified --json CLI JSONL framing, and modularized 4 Svelte files <= 640 lines. |
+| `RUN-2026-12-07-01` | `2026-12-07T02:04:11Z` | `full-repo + playwright` | `pass` | Wave 5 complete: RM-001 Playwright 53/53 Chromium visual/RTL/contrast/26-widget suite, whisper-bench fixes, rustix/pin-project-lite updates, RTL pills/knobs/modals, bundle split (-114 kB App, -152 kB SettingsTab), script/doc/PKGBUILD/CI hardening. |
