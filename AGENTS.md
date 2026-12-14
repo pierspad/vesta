@@ -66,3 +66,9 @@ Vesta tracks feature coverage (GUI, CLI, MCP, Docs, Unit Tests, Playwright, Smok
 - **Avoid extra target directories**: Never set custom `CARGO_TARGET_DIR` paths or leave temporary worktrees containing `target/` directories (`check_library_integration.py` reuses `target/integration`).
 - **Avoid unnecessary `cargo clean`**: Rebuilding `whisper-rs-sys` and Tauri from scratch is expensive; use targeted `-p <crate>` checks during iteration.
 - **Keep `target/` bounded (< 40 GiB)**: Check `du -sh target` periodically; prune stale artifacts with `python3 build-scripts/quality_check.py --prune-only` or remove `target/debug/incremental` and `target/integration`.
+## Local commits
+
+- After a coherent change passes the relevant verification, automatically save it in a local Git commit with an English Conventional Commit subject compatible with semantic-release.
+- Stage only files changed for that task. Keep scratch files, logs, caches, and generated artifacts out of commits unless the repository explicitly tracks them.
+- Do not push, publish, or release unless the user explicitly asks. A local commit is a save point and does not authorize an external action.
+- Follow repository-specific instructions for tests, privacy, licensing, contribution, and release workflows.
