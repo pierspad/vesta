@@ -44,6 +44,22 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
         // Keep one spare wave ready. A line can enqueue up to three jobs,
         // so the window can overshoot by at most two tasks.
         let window = semaphore.available_permits().max(1).saturating_mul(2);
+        let mut audio_batch = (total_active / semaphore.available_permits().max(1)).clamp(1, 4);
+        if !needs_audio || config.audio_format != AudioFormat::Mp3 {
+            audio_batch = 1;
+        } else if audio_batch > 1
+            && config.audio_track_index.is_none()
+            && let Some(source) = media_source_arc.as_deref()
+        {
+            // Mapping track zero is equivalent to automatic selection only for a single track.
+            let count = tokio::select! {
+                _ = cancel.cancelled() => None,
+                result = crate::media::probe_audio_with_timeout(&snapshot_settings.ffprobe, source, std::time::Duration::from_secs(5)) => result.ok(),
+            };
+            if count != Some(1) {
+                audio_batch = 1;
+            }
+        }
         let mut pending = active_lines.iter();
         loop {
             while tasks.len() < window && !cancel.is_cancelled() {
@@ -54,13 +70,25 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
                 let start_ms = line.subs1.start_ms;
                 let end_ms = line.subs1.end_ms;
 
-                if needs_audio && let Some(source) = media_source_arc.clone() {
-                    let output_path = media_dir.join(media_filename(
-                        MediaKind::Audio(config.audio_format),
-                        &deck_sanitized,
-                        ep,
-                        seq_num,
-                    ));
+                if needs_audio
+                    && seq.is_multiple_of(audio_batch)
+                    && let Some(source) = media_source_arc.clone()
+                {
+                    let clips: Vec<_> = active_lines[seq..]
+                        .iter()
+                        .take(audio_batch)
+                        .map(|&(index, cue)| AudioClip {
+                            seq: index + 1,
+                            output: media_dir.join(media_filename(
+                                MediaKind::Audio(config.audio_format),
+                                &deck_sanitized,
+                                ep,
+                                index + 1,
+                            )),
+                            start_ms: cue.subs1.start_ms,
+                            end_ms: cue.subs1.end_ms,
+                        })
+                        .collect();
                     let bitrate = config.audio_bitrate;
                     let audio_format = config.audio_format;
                     let audio_track_index = config.audio_track_index;
@@ -78,29 +106,50 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
 
                     tasks.spawn(async move {
                         let Ok(_permit) = permit.acquire_owned().await else {
-                            return vec![(
-                                "audio",
-                                Err(anyhow::anyhow!("Audio semaphore closed")),
-                                seq_num,
-                            )];
+                            return clips
+                                .iter()
+                                .map(|clip| {
+                                    (
+                                        "audio",
+                                        Err(anyhow::anyhow!("Audio semaphore closed")),
+                                        clip.seq,
+                                    )
+                                })
+                                .collect();
                         };
-                        let result = extract_audio_clip(
-                            &source,
-                            &output_path,
-                            start_ms,
-                            end_ms,
-                            pad_s,
-                            pad_e,
-                            bitrate,
-                            audio_track_index,
-                            audio_format,
-                            normalize,
-                            gain_db,
-                            &ffmpeg,
-                            &task_cancel,
-                        )
-                        .await;
-                        vec![("audio", result, seq_num)]
+                        let extract = async |group: &[AudioClip]| {
+                            extract_audio_clips(
+                                &source,
+                                group,
+                                pad_s,
+                                pad_e,
+                                bitrate,
+                                audio_track_index,
+                                audio_format,
+                                normalize,
+                                gain_db,
+                                &ffmpeg,
+                                &task_cancel,
+                            )
+                            .await
+                        };
+                        let mut results = Vec::with_capacity(clips.len());
+                        if clips.len() > 1 && extract(&clips).await.is_ok() {
+                            results.extend(clips.iter().map(|clip| ("audio", Ok(()), clip.seq)));
+                        } else {
+                            // A failed batch may have written partial outputs. Overwrite each independently.
+                            for clip in &clips {
+                                if task_cancel.is_cancelled() {
+                                    break;
+                                }
+                                results.push((
+                                    "audio",
+                                    extract(std::slice::from_ref(clip)).await,
+                                    clip.seq,
+                                ));
+                            }
+                        }
+                        results
                     });
                 }
 

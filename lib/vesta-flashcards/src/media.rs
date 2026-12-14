@@ -150,14 +150,16 @@ pub fn video_has_audio(ffprobe_cmd: &str, video_path: &str) -> bool {
 }
 
 pub async fn try_video_has_audio(ffprobe_cmd: &str, video_path: &str) -> Result<bool> {
-    probe_audio_with_timeout(ffprobe_cmd, video_path, std::time::Duration::from_secs(5)).await
+    probe_audio_with_timeout(ffprobe_cmd, video_path, std::time::Duration::from_secs(5))
+        .await
+        .map(|count| count > 0)
 }
 
-async fn probe_audio_with_timeout(
+pub(crate) async fn probe_audio_with_timeout(
     ffprobe_cmd: &str,
     video_path: &str,
     timeout: std::time::Duration,
-) -> Result<bool> {
+) -> Result<usize> {
     let safe_path = ffmpeg_safe_path(Path::new(video_path));
     let run_probe = || {
         media_command(ffprobe_cmd)
@@ -195,7 +197,12 @@ async fn probe_audio_with_timeout(
     );
     Ok(String::from_utf8_lossy(&output.stdout)
         .lines()
-        .any(|line| line.trim() == "audio"))
+        .filter(|line| {
+            line.split(',')
+                .next()
+                .is_some_and(|kind| kind.trim() == "audio")
+        })
+        .count())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1011,12 +1018,17 @@ async fn run_ffmpeg(
     Ok(())
 }
 
+pub(crate) struct AudioClip {
+    pub seq: usize,
+    pub output: PathBuf,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn extract_audio_clip(
+pub(crate) async fn extract_audio_clips(
     source_path: &str,
-    output_path: &Path,
-    start_ms: i64,
-    end_ms: i64,
+    clips: &[AudioClip],
     pad_start_ms: i64,
     pad_end_ms: i64,
     bitrate: u32,
@@ -1027,49 +1039,43 @@ pub(crate) async fn extract_audio_clip(
     ffmpeg_cmd: &str,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let (start_ts, duration_ts) = clip_window(start_ms, end_ms, pad_start_ms, pad_end_ms)?;
-
     let mut cmd = media_command(ffmpeg_cmd);
-    cmd.args([
-        "-nostdin",
-        "-loglevel",
-        "error",
-        "-y",
-        "-ss",
-        &start_ts,
-        "-t",
-        &duration_ts,
-        "-i",
-        &ffmpeg_safe_path(Path::new(source_path)),
-        "-vn",
-        "-sn",
-        "-dn",
-    ]);
-    if let Some(track_index) = audio_track_index {
-        let audio_map = format!("0:a:{}", track_index);
-        cmd.args(["-map", audio_map.as_str()]);
+    cmd.args(["-nostdin", "-loglevel", "error", "-y"]);
+    let source = ffmpeg_safe_path(Path::new(source_path));
+    // Independent input seeks preserve the decoder state of single-clip exports.
+    for clip in clips {
+        let (start, duration) = clip_window(clip.start_ms, clip.end_ms, pad_start_ms, pad_end_ms)?;
+        cmd.args(["-ss", &start, "-t", &duration, "-i", &source]);
     }
-    cmd.args(["-ac", "2"]);
+    for (input, clip) in clips.iter().enumerate() {
+        cmd.args(["-vn", "-sn", "-dn"]);
+        if clips.len() > 1 || audio_track_index.is_some() {
+            cmd.args([
+                "-map",
+                &format!("{input}:a:{}", audio_track_index.unwrap_or(0)),
+            ]);
+        }
+        cmd.args(["-ac", "2"]);
 
-    // Loudness normalisation rides along with the one encode we already do.
-    // Target -14 LUFS (modern web / dialogue standard) and optional gain.
-    let mut af_filters = Vec::new();
-    if normalize {
-        af_filters.push("loudnorm=I=-14:TP=-1.5:LRA=11".to_string());
-    }
-    if gain_db != 0 {
-        af_filters.push(format!("volume={gain_db}dB"));
-        af_filters.push("alimiter=limit=-0.2dB".to_string());
-    }
-    if !af_filters.is_empty() {
-        cmd.args(["-af", &af_filters.join(",")]);
-    }
+        // Loudness normalisation rides along with the one encode we already do.
+        // Target -14 LUFS (modern web / dialogue standard) and optional gain.
+        let mut af_filters = Vec::new();
+        if normalize {
+            af_filters.push("loudnorm=I=-14:TP=-1.5:LRA=11".to_string());
+        }
+        if gain_db != 0 {
+            af_filters.push(format!("volume={gain_db}dB"));
+            af_filters.push("alimiter=limit=-0.2dB".to_string());
+        }
+        if !af_filters.is_empty() {
+            cmd.args(["-af", &af_filters.join(",")]);
+        }
 
-    for arg in format.ffmpeg_args(bitrate) {
-        cmd.arg(arg);
+        for arg in format.ffmpeg_args(bitrate) {
+            cmd.arg(arg);
+        }
+        cmd.arg(ffmpeg_safe_path(&clip.output));
     }
-    cmd.arg(ffmpeg_safe_path(output_path));
-
     run_ffmpeg(cmd, "audio", cancel).await
 }
 
@@ -1239,11 +1245,14 @@ pub async fn extract_preview_audio_clip(
     gain_db: i32,
     ffmpeg_cmd: &str,
 ) -> Result<()> {
-    extract_audio_clip(
+    extract_audio_clips(
         source_path,
-        output_path,
-        start_ms,
-        end_ms,
+        &[AudioClip {
+            seq: 1,
+            output: output_path.to_owned(),
+            start_ms,
+            end_ms,
+        }],
         pad_start_ms,
         pad_end_ms,
         bitrate,
@@ -1282,6 +1291,81 @@ pub async fn extract_preview_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn mp3_batches_match_independent_seeks_byte_for_byte() {
+        if !check_ffmpeg("ffmpeg").await {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("two tracks.mkv");
+        let status = media_command("ffmpeg")
+            .args([
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=5",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=880:duration=5",
+                "-map",
+                "0:a",
+                "-map",
+                "1:a",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&source)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        let source = source.to_str().unwrap();
+        let cancel = CancellationToken::new();
+        let clips: Vec<_> = [0, 873, 2350, 1640]
+            .into_iter()
+            .enumerate()
+            .map(|(seq, start_ms)| AudioClip {
+                seq,
+                start_ms,
+                end_ms: start_ms + 1100,
+                output: dir.path().join(format!("{seq}.mp3")),
+            })
+            .collect();
+        for (track, normalize, gain) in [(0, false, 0), (1, true, 6)] {
+            let extract = async |group: &[AudioClip]| {
+                extract_audio_clips(
+                    source,
+                    group,
+                    120,
+                    70,
+                    128,
+                    Some(track),
+                    AudioFormat::Mp3,
+                    normalize,
+                    gain,
+                    "ffmpeg",
+                    &cancel,
+                )
+                .await
+                .unwrap()
+            };
+            extract(&clips).await;
+            for clip in &clips {
+                let bytes = std::fs::read(&clip.output).unwrap();
+                assert!(!bytes.is_empty());
+                extract(std::slice::from_ref(clip)).await;
+                assert!(
+                    bytes == std::fs::read(&clip.output).unwrap(),
+                    "clip {} differs on track {track}",
+                    clip.seq
+                );
+            }
+        }
+    }
 
     #[tokio::test]
     async fn audio_probe_reports_missing_executable() {

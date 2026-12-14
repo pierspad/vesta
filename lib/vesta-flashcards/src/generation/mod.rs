@@ -6,7 +6,7 @@ use super::*;
 use crate::export_apkg::generate_apkg;
 use crate::export_tsv::{generate_tsv, sanitize_filename};
 use crate::media::{
-    MediaKind, extract_audio_clip, extract_video_clip, media_filename,
+    AudioClip, MediaKind, extract_audio_clips, extract_video_clip, media_filename,
     optimize_video_source_with_encoder, video_clip_extension,
 };
 use execution::execute_media;
@@ -200,6 +200,90 @@ pub async fn generate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn audio_batch_retries_failed_groups_and_preserves_automatic_track_selection() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let subs = dir.path().join("input.srt");
+        std::fs::write(
+            &subs,
+            (0..5)
+                .map(|i| {
+                    format!(
+                        "{}\n00:00:0{},000 --> 00:00:0{},000\nLine {i}\n\n",
+                        i + 1,
+                        i,
+                        i + 1
+                    )
+                })
+                .collect::<String>(),
+        )
+        .unwrap();
+        let source = dir.path().join("input.mkv");
+        std::fs::write(&source, b"stub").unwrap();
+        let log = dir.path().join("calls");
+        let ffmpeg = dir.path().join("ffmpeg");
+        let ffprobe = dir.path().join("ffprobe");
+        std::fs::write(
+            &ffmpeg,
+            format!(
+                r#"#!/bin/sh
+[ "$1" = "-version" ] && exit 0
+count=0
+for arg do
+  [ "$arg" = "-i" ] && count=$((count+1))
+  out="$arg"
+done
+echo "$count" >> '{}'
+[ "$count" -gt 1 ] && exit 1
+printf audio > "$out"
+"#,
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o700)).unwrap();
+        for (tracks, expected) in [
+            ("audio", "4\n1\n1\n1\n1\n1\n"),
+            ("audio\naudio", "1\n1\n1\n1\n1\n"),
+        ] {
+            std::fs::write(&ffprobe, format!("#!/bin/sh\necho '{tracks}'\n")).unwrap();
+            std::fs::set_permissions(&ffprobe, std::fs::Permissions::from_mode(0o700)).unwrap();
+            std::fs::write(&log, "").unwrap();
+            let config = FlashcardConfig {
+                target_subs_path: subs.to_string_lossy().into_owned(),
+                output_dir: dir.path().to_string_lossy().into_owned(),
+                audio_path: Some(source.to_string_lossy().into_owned()),
+                audio_track_index: None,
+                cpu_cores: Some(1),
+                export_format: Some("tsv".into()),
+                generate_audio: true,
+                generate_snapshots: false,
+                generate_video_clips: false,
+                ..FlashcardConfig::default()
+            };
+            let result = generate(
+                config,
+                MediaTools::new(ffmpeg.to_string_lossy(), ffprobe.to_string_lossy()),
+                CancellationToken::new(),
+                &|_| {},
+            )
+            .await
+            .unwrap();
+            assert_eq!(result.audio_clips, 5);
+            let mut calls: Vec<_> = std::fs::read_to_string(&log)
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            calls.sort();
+            let mut expected: Vec<_> = expected.lines().collect();
+            expected.sort();
+            assert_eq!(calls, expected);
+        }
+    }
 
     #[tokio::test]
     async fn cancellation_before_publication_leaves_existing_exports_intact() {
