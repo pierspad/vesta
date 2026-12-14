@@ -41,144 +41,122 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
         let mut tasks: tokio::task::JoinSet<Vec<(&'static str, anyhow::Result<()>, usize)>> =
             tokio::task::JoinSet::new();
 
-        for &(seq, line) in active_lines {
-            let seq_num = seq + 1;
-            let start_ms = line.subs1.start_ms;
-            let end_ms = line.subs1.end_ms;
-
-            if needs_audio && let Some(source) = media_source_arc.clone() {
-                let output_path = media_dir.join(media_filename(
-                    MediaKind::Audio(config.audio_format),
-                    &deck_sanitized,
-                    ep,
-                    seq_num,
-                ));
-                let bitrate = config.audio_bitrate;
-                let audio_format = config.audio_format;
-                let audio_track_index = config.audio_track_index;
-                let pad_s = config.audio_pad_start_ms;
-                let pad_e = config.audio_pad_end_ms;
-                let normalize = config.normalize_audio;
-                let gain_db = if config.audio_gain_db == 0 && config.audio_boost {
-                    6
-                } else {
-                    config.audio_gain_db
+        // Keep one spare wave ready. A line can enqueue up to three jobs,
+        // so the window can overshoot by at most two tasks.
+        let window = semaphore.available_permits().max(1).saturating_mul(2);
+        let mut pending = active_lines.iter();
+        loop {
+            while tasks.len() < window && !cancel.is_cancelled() {
+                let Some(&(seq, line)) = pending.next() else {
+                    break;
                 };
-                let ffmpeg = ffmpeg_cmd_arc.clone();
-                let permit = semaphore.clone();
-                let task_cancel = cancel.clone();
+                let seq_num = seq + 1;
+                let start_ms = line.subs1.start_ms;
+                let end_ms = line.subs1.end_ms;
 
-                tasks.spawn(async move {
-                    let Ok(_permit) = permit.acquire_owned().await else {
-                        return vec![(
-                            "audio",
-                            Err(anyhow::anyhow!("Audio semaphore closed")),
-                            seq_num,
-                        )];
+                if needs_audio && let Some(source) = media_source_arc.clone() {
+                    let output_path = media_dir.join(media_filename(
+                        MediaKind::Audio(config.audio_format),
+                        &deck_sanitized,
+                        ep,
+                        seq_num,
+                    ));
+                    let bitrate = config.audio_bitrate;
+                    let audio_format = config.audio_format;
+                    let audio_track_index = config.audio_track_index;
+                    let pad_s = config.audio_pad_start_ms;
+                    let pad_e = config.audio_pad_end_ms;
+                    let normalize = config.normalize_audio;
+                    let gain_db = if config.audio_gain_db == 0 && config.audio_boost {
+                        6
+                    } else {
+                        config.audio_gain_db
                     };
-                    let result = extract_audio_clip(
-                        &source,
-                        &output_path,
-                        start_ms,
-                        end_ms,
-                        pad_s,
-                        pad_e,
-                        bitrate,
-                        audio_track_index,
-                        audio_format,
-                        normalize,
-                        gain_db,
-                        &ffmpeg,
-                        &task_cancel,
-                    )
-                    .await;
-                    vec![("audio", result, seq_num)]
-                });
-            }
+                    let ffmpeg = ffmpeg_cmd_arc.clone();
+                    let permit = semaphore.clone();
+                    let task_cancel = cancel.clone();
 
-            if let Some(requests) = snapshot_groups.remove(&seq_num) {
-                let settings = snapshot_settings.clone();
-                let sem = semaphore.clone();
-                tasks.spawn(async move { settings.extract(requests, sem).await });
-            }
-
-            if needs_video && let Some(source) = video_source_arc.clone() {
-                let output_path = media_dir.join(media_filename(
-                    MediaKind::Video(video_clip_extension(&video_codec)),
-                    &deck_sanitized,
-                    ep,
-                    seq_num,
-                ));
-                let codec = video_codec.clone();
-                let preset = h264_preset.clone();
-                let vbr = config.video_bitrate;
-                let abr = config.video_audio_bitrate;
-                let audio_track_index = config.audio_track_index;
-                let pad_s = config.video_pad_start_ms;
-                let pad_e = config.video_pad_end_ms;
-                let normalize = config.normalize_audio;
-                let gain_db = if config.audio_gain_db == 0 && config.audio_boost {
-                    6
-                } else {
-                    config.audio_gain_db
-                };
-                let w = config.video_width.unwrap_or(config.snapshot_width);
-                let h = config.video_height.unwrap_or(config.snapshot_height);
-                let crop = effective_crop;
-                let ffmpeg = ffmpeg_cmd_arc.clone();
-                let permit = semaphore.clone();
-                let task_cancel = cancel.clone();
-
-                let hw_permit_source = hw_video_semaphore.clone();
-                tasks.spawn(async move {
-                    let Ok(_permit) = permit.acquire_owned().await else {
-                        return vec![(
-                            "video",
-                            Err(anyhow::anyhow!("Video semaphore closed")),
-                            seq_num,
-                        )];
-                    };
-                    let _hw_permit = match hw_video_semaphore_acquire(hw_permit_source).await {
-                        Ok(p) => p,
-                        Err(_) => {
+                    tasks.spawn(async move {
+                        let Ok(_permit) = permit.acquire_owned().await else {
                             return vec![(
-                                "video",
-                                Err(anyhow::anyhow!("semaphore closed")),
+                                "audio",
+                                Err(anyhow::anyhow!("Audio semaphore closed")),
                                 seq_num,
                             )];
-                        }
+                        };
+                        let result = extract_audio_clip(
+                            &source,
+                            &output_path,
+                            start_ms,
+                            end_ms,
+                            pad_s,
+                            pad_e,
+                            bitrate,
+                            audio_track_index,
+                            audio_format,
+                            normalize,
+                            gain_db,
+                            &ffmpeg,
+                            &task_cancel,
+                        )
+                        .await;
+                        vec![("audio", result, seq_num)]
+                    });
+                }
+
+                if let Some(requests) = snapshot_groups.remove(&seq_num) {
+                    let settings = snapshot_settings.clone();
+                    let sem = semaphore.clone();
+                    tasks.spawn(async move { settings.extract(requests, sem).await });
+                }
+
+                if needs_video && let Some(source) = video_source_arc.clone() {
+                    let output_path = media_dir.join(media_filename(
+                        MediaKind::Video(video_clip_extension(&video_codec)),
+                        &deck_sanitized,
+                        ep,
+                        seq_num,
+                    ));
+                    let codec = video_codec.clone();
+                    let preset = h264_preset.clone();
+                    let vbr = config.video_bitrate;
+                    let abr = config.video_audio_bitrate;
+                    let audio_track_index = config.audio_track_index;
+                    let pad_s = config.video_pad_start_ms;
+                    let pad_e = config.video_pad_end_ms;
+                    let normalize = config.normalize_audio;
+                    let gain_db = if config.audio_gain_db == 0 && config.audio_boost {
+                        6
+                    } else {
+                        config.audio_gain_db
                     };
-                    let mut result = extract_video_clip(
-                        &source,
-                        &output_path,
-                        start_ms,
-                        end_ms,
-                        pad_s,
-                        pad_e,
-                        &codec,
-                        &preset,
-                        video_encoder,
-                        vbr,
-                        abr,
-                        audio_track_index,
-                        w,
-                        h,
-                        crop,
-                        normalize,
-                        gain_db,
-                        &ffmpeg,
-                        &task_cancel,
-                    )
-                    .await;
-                    // Safety net: a probed GPU encoder can still fail on a
-                    // specific clip (driver quirks, session limits); retry
-                    // that clip once in software instead of losing it.
-                    // The GPU attempt is finished. A software retry must not
-                    // reserve a hardware session while doing CPU work.
-                    drop(_hw_permit);
-                    if result.is_err() && video_encoder.is_hardware() && !task_cancel.is_cancelled()
-                    {
-                        result = extract_video_clip(
+                    let w = config.video_width.unwrap_or(config.snapshot_width);
+                    let h = config.video_height.unwrap_or(config.snapshot_height);
+                    let crop = effective_crop;
+                    let ffmpeg = ffmpeg_cmd_arc.clone();
+                    let permit = semaphore.clone();
+                    let task_cancel = cancel.clone();
+
+                    let hw_permit_source = hw_video_semaphore.clone();
+                    tasks.spawn(async move {
+                        let Ok(_permit) = permit.acquire_owned().await else {
+                            return vec![(
+                                "video",
+                                Err(anyhow::anyhow!("Video semaphore closed")),
+                                seq_num,
+                            )];
+                        };
+                        let _hw_permit = match hw_video_semaphore_acquire(hw_permit_source).await {
+                            Ok(p) => p,
+                            Err(_) => {
+                                return vec![(
+                                    "video",
+                                    Err(anyhow::anyhow!("semaphore closed")),
+                                    seq_num,
+                                )];
+                            }
+                        };
+                        let mut result = extract_video_clip(
                             &source,
                             &output_path,
                             start_ms,
@@ -187,7 +165,7 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
                             pad_e,
                             &codec,
                             &preset,
-                            media::H264Encoder::Libx264,
+                            video_encoder,
                             vbr,
                             abr,
                             audio_track_index,
@@ -200,13 +178,44 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
                             &task_cancel,
                         )
                         .await;
-                    }
-                    vec![("video", result, seq_num)]
-                });
+                        // Safety net: a probed GPU encoder can still fail on a
+                        // specific clip (driver quirks, session limits); retry
+                        // that clip once in software instead of losing it.
+                        // The GPU attempt is finished. A software retry must not
+                        // reserve a hardware session while doing CPU work.
+                        drop(_hw_permit);
+                        if result.is_err()
+                            && video_encoder.is_hardware()
+                            && !task_cancel.is_cancelled()
+                        {
+                            result = extract_video_clip(
+                                &source,
+                                &output_path,
+                                start_ms,
+                                end_ms,
+                                pad_s,
+                                pad_e,
+                                &codec,
+                                &preset,
+                                media::H264Encoder::Libx264,
+                                vbr,
+                                abr,
+                                audio_track_index,
+                                w,
+                                h,
+                                crop,
+                                normalize,
+                                gain_db,
+                                &ffmpeg,
+                                &task_cancel,
+                            )
+                            .await;
+                        }
+                        vec![("video", result, seq_num)]
+                    });
+                }
             }
-        }
 
-        loop {
             let joined = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {
@@ -377,7 +386,8 @@ mod tests {
         let source = directory.path().join("source.srt");
         std::fs::write(
             &source,
-            (0..4)
+            // Nine clips also exercise refilling the eight-task window.
+            (0..9)
                 .map(|i| {
                     format!(
                         "{}\n00:00:0{},000 --> 00:00:0{},000\nLine {}\n\n",
@@ -462,7 +472,7 @@ printf clip > "$out"
         .expect("CPU fallbacks must not block the fourth GPU attempt")
         .unwrap();
         match outcome {
-            MediaOutcome::Completed(counts) => assert_eq!(counts.video, 4),
+            MediaOutcome::Completed(counts) => assert_eq!(counts.video, 9),
             MediaOutcome::Cancelled(_) => panic!("Unexpected cancellation"),
         }
         assert!(marker.exists());
