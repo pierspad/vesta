@@ -120,13 +120,13 @@ pub fn build_matched_lines(config: &FlashcardConfig) -> Result<Vec<MatchedLine>,
 
     // Match dual subtitles, or build a 1:1 list when there is no native track.
     let mut matched = match subs2.as_ref() {
-        Some(s2) => match_subtitles(&subs1, s2),
+        Some(s2) => match_subtitles(subs1, s2),
         None => subs1
-            .iter()
+            .into_iter()
             .enumerate()
             .map(|(i, s)| MatchedLine {
                 index: i,
-                subs1: s.clone(),
+                subs1: s,
                 subs2: None,
                 active: true,
                 leading_context: Vec::new(),

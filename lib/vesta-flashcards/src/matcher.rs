@@ -8,7 +8,7 @@ pub(crate) fn get_overlap(a_start: i64, a_end: i64, b_start: i64, b_end: i64) ->
 
 const LONG_CUE_THRESHOLD_MS: i64 = 30_000;
 
-pub(crate) fn match_subtitles(subs1: &[SubEntry], subs2: &[SubEntry]) -> Vec<MatchedLine> {
+pub(crate) fn match_subtitles(subs1: Vec<SubEntry>, subs2: &[SubEntry]) -> Vec<MatchedLine> {
     let mut matched: Vec<MatchedLine> = Vec::with_capacity(subs1.len());
 
     // Separate short and long cues in subs2.
@@ -33,16 +33,18 @@ pub(crate) fn match_subtitles(subs1: &[SubEntry], subs2: &[SubEntry]) -> Vec<Mat
         prefix_max_end.push(maximum);
     }
 
-    for (i, s1) in subs1.iter().enumerate() {
+    for (i, s1) in subs1.into_iter().enumerate() {
         let mut best_match: Option<&SubEntry> = None;
         let mut best_overlap: i64 = 0;
         let mut best_orig_idx: usize = usize::MAX;
 
-        let earliest = s1.start_ms.saturating_sub(5000);
-        let latest = s1.end_ms.saturating_add(5000);
+        // Cues are sorted by start time. Touching endpoints have zero overlap.
 
-        let search_start = prefix_max_end.partition_point(|end| *end < earliest);
+        let search_start = prefix_max_end.partition_point(|end| *end <= s1.start_ms);
         for &(orig_idx, s2) in &short_cues[search_start..] {
+            if s2.start_ms >= s1.end_ms {
+                break;
+            }
             let overlap = get_overlap(s1.start_ms, s1.end_ms, s2.start_ms, s2.end_ms);
             if overlap > best_overlap
                 || (overlap == best_overlap && overlap > 0 && orig_idx < best_orig_idx)
@@ -50,14 +52,13 @@ pub(crate) fn match_subtitles(subs1: &[SubEntry], subs2: &[SubEntry]) -> Vec<Mat
                 best_overlap = overlap;
                 best_match = Some(s2);
                 best_orig_idx = orig_idx;
-            }
-
-            if s2.start_ms > latest {
-                break;
             }
         }
 
         for &(orig_idx, s2) in &long_cues {
+            if s2.start_ms >= s1.end_ms {
+                break;
+            }
             let overlap = get_overlap(s1.start_ms, s1.end_ms, s2.start_ms, s2.end_ms);
             if overlap > best_overlap
                 || (overlap == best_overlap && overlap > 0 && orig_idx < best_orig_idx)
@@ -65,18 +66,14 @@ pub(crate) fn match_subtitles(subs1: &[SubEntry], subs2: &[SubEntry]) -> Vec<Mat
                 best_overlap = overlap;
                 best_match = Some(s2);
                 best_orig_idx = orig_idx;
-            }
-
-            if s2.start_ms > latest {
-                break;
             }
         }
 
         matched.push(MatchedLine {
             index: i,
-            subs1: s1.clone(),
-            subs2: best_match.cloned(),
             active: s1.active,
+            subs1: s1,
+            subs2: best_match.cloned(),
             leading_context: Vec::new(),
             trailing_context: Vec::new(),
         });
@@ -158,9 +155,9 @@ mod tests {
 
     #[test]
     fn combining_nested_target_cues_preserves_the_outer_end() {
-        let left = [sub(1, 0, 20_000, "outer"), sub(2, 1_000, 2_000, "inner")];
+        let left = vec![sub(1, 0, 20_000, "outer"), sub(2, 1_000, 2_000, "inner")];
         let right = [sub(10, 0, 20_000, "translation")];
-        let matched = match_subtitles(&left, &right);
+        let matched = match_subtitles(left, &right);
         assert_eq!(matched.len(), 1);
         assert_eq!(matched[0].subs1.end_ms, 20_000);
         assert_eq!(matched[0].subs1.text, "outer inner");
@@ -171,7 +168,7 @@ mod tests {
         let s1 = vec![sub(1, 1000, 3000, "Hello"), sub(2, 4000, 6000, "World")];
         let s2 = vec![sub(10, 1050, 2950, "Ciao"), sub(20, 3950, 6050, "Mondo")];
 
-        let matched = match_subtitles(&s1, &s2);
+        let matched = match_subtitles(s1, &s2);
         assert_eq!(matched.len(), 2);
         assert_eq!(matched[0].subs1.text, "Hello");
         assert_eq!(matched[0].subs2.as_ref().unwrap().text, "Ciao");
@@ -183,7 +180,7 @@ mod tests {
     fn long_earlier_cue_is_not_skipped_by_nonmonotonic_end_times() {
         let left = vec![sub(1, 10_000, 11_000, "left")];
         let right = vec![sub(10, 0, 20_000, "long"), sub(11, 1_000, 2_000, "short")];
-        let matched = match_subtitles(&left, &right);
+        let matched = match_subtitles(left, &right);
         assert_eq!(matched[0].subs2.as_ref().map(|cue| cue.id), Some(10));
     }
 
@@ -196,7 +193,7 @@ mod tests {
             sub(12, 7_500, 8_500, "overlap"),
             sub(13, 38_000, 42_000, "later"),
         ];
-        let actual = match_subtitles(&left, &right);
+        let actual = match_subtitles(left.clone(), &right);
         for (i, cue) in left.iter().enumerate() {
             let expected = right
                 .iter()
@@ -241,7 +238,7 @@ mod tests {
             sub(20, 4000, 5000, "Sto bene"),
         ];
 
-        let matched = match_subtitles(&s1, &s2);
+        let matched = match_subtitles(s1, &s2);
         assert_eq!(matched.len(), 2);
         assert_eq!(matched[0].subs1.text, "How are you?");
         assert_eq!(matched[0].subs1.start_ms, 1000);
@@ -305,7 +302,7 @@ mod tests {
         }
 
         let start_time = std::time::Instant::now();
-        let actual = match_subtitles(&subs1, &subs2);
+        let actual = match_subtitles(subs1.clone(), &subs2);
         let elapsed = start_time.elapsed();
         // 500 cues should match in well under 100ms with partitioning
         assert!(
