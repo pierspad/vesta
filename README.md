@@ -53,6 +53,15 @@ Configure API keys, local endpoints, and multi-tier failover under **Settings**.
 
 subs2srs and Vesta use different encoding defaults and produce different card counts, so treat this as a practical runtime comparison rather than an equal-quality test. Separately, **480 native A/B runs** verified Rust WebP snapshot batching: **15.3% less total runtime** for audio + snapshots + `.apkg` with identical media and note fields.
 
+[**Vesta Benchmarking**](https://github.com/vesta-learning/vesta-benchmarking) contains both runners and the [original subs2srs C# source](https://github.com/vesta-learning/vesta-benchmarking/tree/main/benchmarking_against_subs2srs/subs2srs_source_code). The native A/B test compares Vesta with snapshot batching on and off. The separate full pipeline test runs Vesta and subs2srs on the same inputs.
+
+To try both with the included Detour clip, install the [benchmark prerequisites](https://github.com/vesta-learning/vesta-benchmarking#quick-start) and run from the Vesta root
+
+```bash
+./fetch-benchmarks.sh
+VESTA_ROOT="$PWD" ../vesta-benchmarking/smoke.sh
+```
+
 [Full report and charts](docs/BENCHMARK_REPORT.md) · [Native A/B evidence](docs/BENCHMARK_NATIVE.md) · [Reproduce benchmarks](docs/BENCHMARK_STEPS.md)
 
 ## How Vesta was built
@@ -116,7 +125,7 @@ Tests, linters, Playwright checks, and release gates live in [CONTRIBUTING.md](C
 
 ## Plugins
 
-Plugins run out-of-process over JSON-RPC 2.0 stdio and render native UI through Vesta's declarative widgets without touching frontend code. Install from **Plugins → Local Folder / Repository URL**, use the first-party [Subtitles plugin](https://github.com/vesta-learning/subtitles-veplugin), or read the [Plugin SDK spec](docs/PLUGINS.md).
+Plugins run out-of-process over JSON-RPC 2.0 stdio and render native UI through Vesta's declarative widgets without touching frontend code. Install from **Plugins → Local Folder / Repository URL**, use [Subtitles](https://github.com/vesta-learning/subtitles-veplugin) or [Sentence Filter](https://github.com/vesta-learning/sentence-filter-veplugin), or read the [Plugin SDK spec](docs/PLUGINS.md).
 
 ## Contributing
 
