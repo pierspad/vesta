@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CodeEditor from "./CodeEditor.svelte";
   import { onMount } from "svelte";
   import { locale } from "$lib/i18n";
   import * as vestaConfig from "$lib/config/vestaConfig";
@@ -54,42 +55,6 @@
       2,
     ),
   );
-
-  type JsonTokenKind = "key" | "string" | "punctuation" | "other";
-
-  interface JsonToken {
-    kind: JsonTokenKind;
-    text: string;
-  }
-
-  const JSON_TOKEN_CLASS: Record<Exclude<JsonTokenKind, "other">, string> = {
-    key: "text-sky-300",
-    string: "text-emerald-300",
-    punctuation: "text-amber-300",
-  };
-
-  function tokenizeJson(json: string): JsonToken[] {
-    const tokens: JsonToken[] = [];
-    const tokenRegex = /"(?:\\.|[^"\\])*"|[{}\[\]:,]|\s+|[^\s"{}\[\]:,]+|./g;
-    let match: RegExpExecArray | null;
-    while ((match = tokenRegex.exec(json)) !== null) {
-      const text = match[0];
-      if (text.startsWith('"')) {
-        let nextIdx = tokenRegex.lastIndex;
-        while (nextIdx < json.length && /\s/.test(json[nextIdx])) {
-          nextIdx++;
-        }
-        tokens.push({ kind: json[nextIdx] === ":" ? "key" : "string", text });
-      } else if (/^[{}\[\]:,]$/.test(text)) {
-        tokens.push({ kind: "punctuation", text });
-      } else {
-        tokens.push({ kind: "other", text });
-      }
-    }
-    return tokens;
-  }
-
-  let mcpConfigTokens = $derived(tokenizeJson(mcpConfigJson));
 
   onMount(() => {
     let mounted = true;
@@ -252,7 +217,7 @@
     </div>
   </div>
 
-  <pre class="overflow-x-auto rounded-xl border border-white/10 bg-black/35 p-3.5 text-xs font-mono text-gray-200 leading-relaxed select-all">{#each mcpConfigTokens as token}{#if token.kind === "other"}{token.text}{:else}<span class={JSON_TOKEN_CLASS[token.kind]}>{token.text}</span>{/if}{/each}</pre>
+  <CodeEditor value={mcpConfigJson} language="json" readonly heightClass="h-80" id="mcp-json" />
 
   <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
     <p class="text-gray-400 leading-relaxed">{t("settings.mcp.hint")}</p>

@@ -16,6 +16,8 @@ test("Diagnostics UI, Support Logs, and AlignTab parse/save work end-to-end", as
   await expect(mcpCard).toBeVisible();
   await expect(mcpCard).toContainText("/usr/bin/vesta-cli");
   await expect(mcpCard).toContainText('"mcp"');
+  await expect(mcpCard.locator(".code-editor-lines")).toBeVisible();
+  await expect(mcpCard.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
 
   const killSwitch = page.getByRole("switch", { name: "AI Kill Switch", exact: true });
   await killSwitch.click();

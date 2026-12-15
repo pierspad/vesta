@@ -224,7 +224,9 @@ describe("Settings panels", () => {
     mounted.push(mount(McpSettingsCard, { target }));
     await settle();
 
-    const snippet = target.querySelector("pre")!.textContent!;
+    expect(target.querySelector("textarea")!.readOnly).toBe(true);
+    expect(target.querySelectorAll(".code-editor-line").length).toBeGreaterThan(1);
+    const snippet = target.querySelector("textarea")!.value;
     const parsed = JSON.parse(snippet);
     expect(parsed).toEqual({
       mcpServers: {
@@ -243,7 +245,7 @@ describe("Settings panels", () => {
     chooseButtons[0].click();
     await settle();
 
-    const updated = JSON.parse(target.querySelector("pre")!.textContent!);
+    const updated = JSON.parse(target.querySelector("textarea")!.value);
     expect(updated.mcpServers.vesta.args[2]).toBe("/custom/anime");
 
     const copyBtn = Array.from(target.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
