@@ -1,18 +1,14 @@
 # <img src="docs/fireplace.svg" alt="Vesta" height="42" align="absmiddle"> Vesta
 
-[![CI](https://github.com/vesta-learning/vesta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vesta-learning/vesta/actions/workflows/ci.yml) [![Build and Release](https://github.com/vesta-learning/vesta/actions/workflows/build.yml/badge.svg)](https://github.com/vesta-learning/vesta/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/vesta-learning/vesta)](https://github.com/vesta-learning/vesta/releases/latest)
+[![CI](https://github.com/vesta-learning/vesta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vesta-learning/vesta/actions/workflows/ci.yml) [![Build and Release](https://github.com/vesta-learning/vesta/actions/workflows/build.yml/badge.svg)](https://github.com/vesta-learning/vesta/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/vesta-learning/vesta?sort=semver&cacheSeconds=300)](https://github.com/vesta-learning/vesta/releases/latest)
 
 [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=github&style=flat)](https://github.com/sponsors/pierspad) [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Donate-yellow?logo=buymeacoffee)](https://buymeacoffee.com/pierspad) [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-ff5e5b?logo=ko-fi)](https://ko-fi.com/pierspad)
 
-**Contents:** [Overview](#what-it-does) · [Get started](#get-started) · [Workflow](#the-workflow) · [Benchmarks](#benchmarks) · [Architecture](#how-vesta-was-built) · [CLI](#headless-cli-use) · [Build](#building-from-source) · [Documentation](#documentation-map)
+**Contents:** [Overview](#what-it-does) · [Get started](#get-started) · [Workflow example](#workflow-example) · [Benchmarks](#benchmarks) · [CLI](#headless-cli-use) · [Build](#building-from-source) · [Plugins](#plugins) · [Documentation](#documentation-map)
 
 **Turn films, series and audio into Anki decks.**
 
 Vesta is a desktop successor to subs2srs for language learners. Each subtitle becomes a card with dialogue, audio and a snapshot; add a translation or video clip if you want one. Preview and filter cards before exporting to Anki.
-
-[![Total generation time across eight films: Vesta saves about 95 minutes compared with subs2srs](docs/benchmark_totals.svg)](#benchmarks)
-
-*Eight films: 126 minutes with subs2srs, 30 minutes with Vesta at 16 workers. [Measurement scope and results](#benchmarks).*
 
 ## What it does
 
@@ -32,7 +28,7 @@ Deck generation, subtitle editing, local Whisper transcription, and PaddleOCR ru
 
 Anki card word lookup (clicking a target word opens English Wiktionary) is enabled by default under **Settings → Anki Templates**; custom note template rules are documented in the [setup guide](docs/SETUP_TESTING.md#check-anki-word-lookup-in-custom-templates).
 
-## The workflow
+## Workflow example
 
 Start in **Flashcards** when your subtitles match your media, or prepare tracks first:
 
@@ -49,26 +45,7 @@ Configure API keys, local endpoints, and multi-tier failover under **Settings**.
 
 ## Benchmarks
 
-**Eight films, 12,859 input subtitles, audio + snapshots + video clips.** On an AMD Ryzen 7 5800X at 16 workers, deck generation finished in **30 minutes** instead of **2 hours 6 minutes** with subs2srs — about **95 minutes saved (76%)**. A worker bounds concurrent media jobs rather than pinning CPU cores.
-
-subs2srs and Vesta use different encoding defaults and produce different card counts, so treat this as a practical runtime comparison rather than an equal-quality test. Separately, **480 native A/B runs** verified Rust WebP snapshot batching: **15.3% less total runtime** for audio + snapshots + `.apkg` with identical media and note fields.
-
-[**Vesta Benchmarking**](https://github.com/vesta-learning/vesta-benchmarking) contains both runners and the [original subs2srs C# source](https://github.com/vesta-learning/vesta-benchmarking/tree/main/benchmarking_against_subs2srs/subs2srs_source_code). The native A/B test compares Vesta with snapshot batching on and off. The separate full pipeline test runs Vesta and subs2srs on the same inputs.
-
-To try both with the included Detour clip, install the [benchmark prerequisites](https://github.com/vesta-learning/vesta-benchmarking#quick-start) and run from the Vesta root
-
-```bash
-./fetch-benchmarks.sh
-VESTA_ROOT="$PWD" ../vesta-benchmarking/smoke.sh
-```
-
-[Full report and charts](docs/BENCHMARK_REPORT.md) · [Native A/B evidence](docs/BENCHMARK_NATIVE.md) · [Reproduce benchmarks](docs/BENCHMARK_STEPS.md)
-
-## How Vesta was built
-
-Core engines live in standalone **Rust** crates (`core/`, `lib/`); **Tauri 2 + Svelte 5** power the desktop app, while **FFmpeg**, **whisper.cpp** (CPU with optional GPU offload and automatic CPU fallback), and pure-Rust **PaddleOCR v4 ONNX** handle media and offline recognition.
-
-Desktop, CLI, and MCP adapters share the same engines. You can also embed the crates directly in another Rust application without Tauri: see [architecture](docs/ARCHITECTURE.md), [module APIs](docs/modules/README.md), and [library integration](docs/library-integration.md).
+See [Vesta Benchmarking](https://github.com/vesta-learning/vesta-benchmarking#published-results) for timings, the subs2srs comparison and instructions for [running the benchmarks](https://github.com/vesta-learning/vesta-benchmarking#quick-start).
 
 ## Headless CLI Use
 
@@ -110,6 +87,10 @@ npx tauri dev
 
 Tests, linters, Playwright checks, and release gates live in [CONTRIBUTING.md](CONTRIBUTING.md) and [quality verification](docs/QUALITY.md).
 
+## Plugins
+
+Plugins run out-of-process over JSON-RPC 2.0 stdio and render native UI through Vesta's declarative widgets without touching frontend code. Install from **Plugins → Local Folder / Repository URL**, use [Subtitles](https://github.com/vesta-learning/subtitles-veplugin) or [Sentence Filter](https://github.com/vesta-learning/sentence-filter-veplugin), or read the [Plugin SDK spec](docs/PLUGINS.md).
+
 ## Documentation Map
 
 | Guide | Covers |
@@ -122,10 +103,6 @@ Tests, linters, Playwright checks, and release gates live in [CONTRIBUTING.md](C
 | [Engineering Blueprint](docs/guide_to_create_good_software.md) | Reusable Rust/UI architecture, i18n gates, hash-verified feature DB, and CI/CD playbook |
 | [Scorecard](docs/SCORECARD.md) | Feature matrix, live metrics, reliability controls, and active findings |
 | [Benchmarks](docs/BENCHMARK_REPORT.md) | Methodology, reproduction steps, and native A/B measurements |
-
-## Plugins
-
-Plugins run out-of-process over JSON-RPC 2.0 stdio and render native UI through Vesta's declarative widgets without touching frontend code. Install from **Plugins → Local Folder / Repository URL**, use [Subtitles](https://github.com/vesta-learning/subtitles-veplugin) or [Sentence Filter](https://github.com/vesta-learning/sentence-filter-veplugin), or read the [Plugin SDK spec](docs/PLUGINS.md).
 
 ## Contributing
 
