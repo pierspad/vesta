@@ -491,6 +491,7 @@
   "plugins.openTab": "Open Tab",
   "plugins.permDownloads": "Downloads Folder Access",
   "plugins.permNetwork": "Network Access",
+  "plugins.permSentences": "Read selected flashcard sentences",
   "plugins.permVestaCli": "Vesta CLI Workflows",
   "plugins.pluginSettings": "Plugin Settings",
   "plugins.readme": "Documentation",

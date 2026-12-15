@@ -77,7 +77,7 @@ fn test_preview_dual_subs_clip02() {
         Some(&fixture_path("clip_02_it.srt")),
         "test_dual",
     );
-    let preview = rt.block_on(flashcard_preview(config)).unwrap();
+    let preview = rt.block_on(preview_rows(None, config.into())).unwrap();
 
     let active_count = preview.iter().filter(|l| l.active).count();
     assert!(active_count > 0, "Should have active lines");
@@ -104,7 +104,7 @@ fn test_preview_dual_subs_clip02() {
 fn test_preview_single_sub_clip03() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let config = text_only_config(&fixture_path("clip_03_en.srt"), None, "test_single");
-    let preview = rt.block_on(flashcard_preview(config)).unwrap();
+    let preview = rt.block_on(preview_rows(None, config.into())).unwrap();
     assert_eq!(preview.len(), 27, "clip_03 should produce 27 preview lines");
 
     assert!(preview.iter().all(|l| l.subs2_text.is_none()));
@@ -115,7 +115,7 @@ fn test_filter_min_chars() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let mut config = text_only_config(&fixture_path("clip_02_en.srt"), None, "test_filter");
     config.filters.min_chars = Some(20);
-    let preview = rt.block_on(flashcard_preview(config)).unwrap();
+    let preview = rt.block_on(preview_rows(None, config.into())).unwrap();
     let active: Vec<_> = preview.iter().filter(|l| l.active).collect();
 
     for line in &active {
@@ -132,7 +132,7 @@ fn test_filter_exclude_words() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let mut config = text_only_config(&fixture_path("clip_02_en.srt"), None, "test_exclude");
     config.filters.exclude_words = Some("music,penny".to_string());
-    let preview = rt.block_on(flashcard_preview(config)).unwrap();
+    let preview = rt.block_on(preview_rows(None, config.into())).unwrap();
     let active: Vec<_> = preview.iter().filter(|l| l.active).collect();
     for line in &active {
         let lower = line.subs1_text.to_lowercase();
@@ -154,7 +154,7 @@ fn test_filter_max_duration() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let mut config = text_only_config(&fixture_path("clip_05_en.srt"), None, "test_dur");
     config.filters.max_duration_ms = Some(3000);
-    let preview = rt.block_on(flashcard_preview(config)).unwrap();
+    let preview = rt.block_on(preview_rows(None, config.into())).unwrap();
     let active: Vec<_> = preview.iter().filter(|l| l.active).collect();
     for line in &active {
         assert!(
@@ -172,7 +172,7 @@ fn test_span_filter() {
 
     config.span_start_ms = Some(30_000);
     config.span_end_ms = Some(60_000);
-    let preview = rt.block_on(flashcard_preview(config)).unwrap();
+    let preview = rt.block_on(preview_rows(None, config.into())).unwrap();
     let active: Vec<_> = preview.iter().filter(|l| l.active).collect();
     assert!(!active.is_empty(), "Should have lines in 30-60s range");
     for line in &active {
@@ -188,7 +188,7 @@ fn test_context_lines() {
     config.context.leading = 1;
     config.context.trailing = 1;
     config.context.max_gap_seconds = 30.0;
-    let preview = rt.block_on(flashcard_preview(config)).unwrap();
+    let preview = rt.block_on(preview_rows(None, config.into())).unwrap();
 
     if preview.len() > 2 {
         let mid = &preview[preview.len() / 2];
@@ -205,11 +205,13 @@ fn test_sentence_combining() {
     let mut config = text_only_config(&fixture_path("clip_02_en.srt"), None, "test_combine");
     config.combine_sentences = true;
     config.continuation_chars = ",...".to_string();
-    let preview_combined = rt.block_on(flashcard_preview(config)).unwrap();
+    let preview_combined = rt.block_on(preview_rows(None, config.into())).unwrap();
 
     let config_no_combine =
         text_only_config(&fixture_path("clip_02_en.srt"), None, "test_no_combine");
-    let preview_raw = rt.block_on(flashcard_preview(config_no_combine)).unwrap();
+    let preview_raw = rt
+        .block_on(preview_rows(None, config_no_combine.into()))
+        .unwrap();
 
     assert!(
         preview_combined.len() <= preview_raw.len(),
@@ -224,11 +226,13 @@ fn test_time_shift_target() {
     let rt = tokio::runtime::Runtime::new().unwrap();
 
     let config_base = text_only_config(&fixture_path("clip_02_en.srt"), None, "t");
-    let preview_base = rt.block_on(flashcard_preview(config_base)).unwrap();
+    let preview_base = rt.block_on(preview_rows(None, config_base.into())).unwrap();
 
     let mut config_shifted = text_only_config(&fixture_path("clip_02_en.srt"), None, "t");
     config_shifted.time_shift_target_ms = 500;
-    let preview_shifted = rt.block_on(flashcard_preview(config_shifted)).unwrap();
+    let preview_shifted = rt
+        .block_on(preview_rows(None, config_shifted.into()))
+        .unwrap();
 
     assert_eq!(preview_base.len(), preview_shifted.len());
 
@@ -270,7 +274,7 @@ fn test_regression_hashes() {
             it.map(fixture_path).as_deref(),
             "regression",
         );
-        let preview = rt.block_on(flashcard_preview(config)).unwrap();
+        let preview = rt.block_on(preview_rows(None, config.into())).unwrap();
 
         let canonical: String = preview
             .iter()

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { anchorOffsetSpread } from "$lib/workflows/syncAssessment";
   import { SyncOffsetAdjustment } from "$lib/workflows/syncOffsetAdjustment.svelte";
+  import PluginSlot from "$lib/components/PluginSlot.svelte";
   import WorkflowWorkspace from "$lib/components/WorkflowWorkspace.svelte";
   import { localWhisperOperation } from "$lib/utils/asyncControl.svelte";
   import { invokeCommand as invoke } from "$lib/services/tauriClient";
@@ -563,6 +564,7 @@
       <div class="grid grid-cols-1 gap-6 xl:flex-1 xl:min-h-0 xl:grid-cols-2 xl:items-stretch">
         <div class="flex min-h-0 min-w-0 flex-col gap-3">
           {@render panelContent("status")}
+          <PluginSlot point="synchronize.panel" {active} />
           {@render panelContent("wizard")}
         </div>
         <div class="flex min-h-0 min-w-0 flex-col xl:relative xl:self-stretch" role="region">

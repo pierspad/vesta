@@ -57,6 +57,7 @@ export function buildFlashcardConfig(i: FlashcardConfigInputs) {
     span_end_ms: null,
     time_shift_target_ms: 0,
     time_shift_native_ms: 0,
+    ...(f.enabled && f.pluginFilters?.length ? { plugin_filters: f.pluginFilters } : {}),
     filters: {
       include_words: null,
       exclude_words: null,

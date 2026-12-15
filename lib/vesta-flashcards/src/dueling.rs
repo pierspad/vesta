@@ -297,7 +297,16 @@ pub fn export_dueling_subtitles(
         return Err("Target subtitle path is required".to_string());
     }
     let matched = build_matched_lines(config)?;
-    let rows = collect_dueling_rows(&matched, options.include_unmatched);
+    export_matched_dueling(config, options, &matched)
+}
+
+/// Publish bilingual subtitles using the same filtered rows as preview.
+pub fn export_matched_dueling(
+    config: &FlashcardConfig,
+    options: DuelingExportOptions,
+    matched: &[MatchedLine],
+) -> Result<DuelingResult, String> {
+    let rows = collect_dueling_rows(matched, options.include_unmatched);
     if rows.is_empty() {
         return Err("No active subtitle lines match the current settings".to_string());
     }
@@ -314,7 +323,7 @@ pub fn export_dueling_subtitles(
             .unwrap_or("Vesta Dueling Subtitles")
     };
 
-    let content = format_dueling_subtitles(&matched, title, &options);
+    let content = format_dueling_subtitles(matched, title, &options);
     let output_path = resolve_dueling_output_path(config, &options)?;
 
     if let Some(parent) = output_path.parent().filter(|p| !p.as_os_str().is_empty()) {

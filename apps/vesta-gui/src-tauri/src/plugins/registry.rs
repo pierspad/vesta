@@ -157,6 +157,7 @@ mod tests {
             name: format!("Plugin {id}"),
             version: "1.0.0".to_string(),
             api_version: 1,
+            extensions: vec![],
             description: None,
             long_description: None,
             readme: None,

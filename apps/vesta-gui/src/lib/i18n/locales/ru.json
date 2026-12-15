@@ -491,6 +491,7 @@
   "plugins.openTab": "Открыть вкладку",
   "plugins.permDownloads": "Доступ к папке загрузок",
   "plugins.permNetwork": "Доступ к сети",
+  "plugins.permSentences": "Чтение выбранных фраз для карточек",
   "plugins.permVestaCli": "Рабочие процессы Vesta CLI",
   "plugins.pluginSettings": "Настройки плагина",
   "plugins.readme": "Документация",

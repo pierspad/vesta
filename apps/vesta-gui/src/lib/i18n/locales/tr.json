@@ -491,6 +491,7 @@
   "plugins.openTab": "Sekmeyi Aç",
   "plugins.permDownloads": "İndirilenler Klasörü Erişimi",
   "plugins.permNetwork": "Ağ Erişimi",
+  "plugins.permSentences": "Kartlar için seçilen cümleleri okuma",
   "plugins.permVestaCli": "Vesta CLI İş Akışları",
   "plugins.pluginSettings": "Eklenti ayarları",
   "plugins.readme": "Belgeler",

@@ -3,7 +3,7 @@
   "description": "Structural contract hashes for Vesta macro-areas and micro-areas. Run `python3 build-scripts/check_doc_contracts.py --update` after updating affected documentation.",
   "macro_areas": {
     "tauri_ipc": {
-      "hash": "af97df3d872c60ea",
+      "hash": "f1a65c08d444cb3e",
       "defined_count": 110,
       "registered_count": 110,
       "groups": {
@@ -11,7 +11,7 @@
         "config": "e64b09924b1a5799",
         "experimental": "ad97dd44db912666",
         "extract": "cf44695f0c0b050f",
-        "flashcards": "ad5e13c7cba87a30",
+        "flashcards": "c30e0af539c960e2",
         "info": "265d481335c689da",
         "main": "838097f6f9c01b6d",
         "net": "03f68af50294afd7",
@@ -604,7 +604,7 @@
       }
     },
     "plugin_sdk": {
-      "hash": "394da17a42d45b16",
+      "hash": "17e359438c815db6",
       "widget_types": [
         "button",
         "card",
@@ -731,6 +731,7 @@
         "log",
         "notify",
         "on_event",
+        "on_flashcards_filter",
         "on_initialize",
         "on_render",
         "open_in_flashcards",
@@ -746,6 +747,7 @@
         "author",
         "description",
         "entry",
+        "extensions",
         "homepage",
         "icon",
         "id",
@@ -764,7 +766,7 @@
       ]
     },
     "rust_libraries": {
-      "hash": "77c2131b67bc6243",
+      "hash": "93608d8923dfd871",
       "crates": {
         "vesta-ankiconnect": {
           "path": "lib/vesta-ankiconnect",
@@ -837,21 +839,21 @@
         },
         "vesta-flashcards": {
           "path": "lib/vesta-flashcards",
-          "symbol_count": 75,
+          "symbol_count": 78,
           "files": {
-            "src/dueling.rs": "aaa59f36ae4a84f5",
+            "src/dueling.rs": "82add195218c0ef6",
             "src/filters.rs": "7d6198da80ac1112",
             "src/fonts.rs": "5d83fb6e92ecef9e",
-            "src/generation/mod.rs": "e30b723054794bd9",
+            "src/generation/mod.rs": "963b09abc51d6493",
             "src/generation/publication.rs": "e9b151b82829423d",
-            "src/lib.rs": "757e060fdce851a1",
+            "src/lib.rs": "7e7f53a6c8e0c766",
             "src/media.rs": "d26849817223be21",
             "src/merge_apkg.rs": "94beca6046e0d296",
             "src/parser.rs": "f8958027f02daa21",
             "src/snapshot_batch.rs": "f514ca3aba72db99",
             "src/types.rs": "04d01adc850490ac"
           },
-          "hash": "36dacf62b1b60747",
+          "hash": "ec961cfd06be2e1c",
           "docs": [
             "lib/vesta-flashcards/README.md",
             "docs/modules/vesta-flashcards.md",

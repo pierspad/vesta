@@ -491,6 +491,7 @@
   "plugins.openTab": "Abrir pestaña",
   "plugins.permDownloads": "Acceso a la carpeta de descargas",
   "plugins.permNetwork": "Acceso a la red",
+  "plugins.permSentences": "Leer las frases seleccionadas para las tarjetas",
   "plugins.permVestaCli": "Flujos de trabajo de Vesta CLI",
   "plugins.pluginSettings": "Configuración del complemento",
   "plugins.readme": "Documentación",

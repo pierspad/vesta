@@ -48,6 +48,8 @@ Vesta is a modular Cargo workspace layered from foundational data formats to GUI
 
 ### 1. Flashcard Generation (`vesta-flashcards`)
 
+Desktop preview, bilingual export and generation accept the existing flat config with optional `plugin_filters` requests. The desktop adapter validates enabled manifests, extension IDs and the `flashcards:read` scope. It runs [native tab extensions](PLUGINS.md#native-tab-extensions) on active target text before media jobs. The headless engine has no plugin runtime dependency.
+
 In Expert mode the optional Anki filter calls `ankiconnect_sentence_hashes` before preview or export. The desktop adapter reads the open profile via AnkiConnect, strips formatting and returns only sentence fingerprints. A series reuses the set for each expression field within that run. Lookup errors stop the requested export. No review history or persistent vocabulary database is needed.
 
 ```

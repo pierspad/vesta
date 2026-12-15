@@ -491,6 +491,7 @@
   "plugins.openTab": "فتح علامة التبويب",
   "plugins.permDownloads": "الوصول إلى مجلد التنزيلات",
   "plugins.permNetwork": "الوصول إلى الشبكة",
+  "plugins.permSentences": "قراءة نص الجمل المحددة للبطاقات",
   "plugins.permVestaCli": "تشغيل أوامر Vesta CLI",
   "plugins.pluginSettings": "إعدادات الإضافة",
   "plugins.readme": "التوثيق",

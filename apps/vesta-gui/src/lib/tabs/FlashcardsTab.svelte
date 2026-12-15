@@ -15,6 +15,7 @@
   import { previewStore } from "$lib/stores/previewStore.svelte";
   import type { AudioTrackInfo } from "$lib/types/flashcardMediaTypes";
   import { ankiStore } from "$lib/stores/ankiStore.svelte";
+  import PluginSlot from "$lib/components/PluginSlot.svelte";
   import CardFiltersPanel from "$lib/panels/CardFiltersPanel.svelte";
   import AudioClipsPanel from "$lib/panels/AudioClipsPanel.svelte";
   import SnapshotsPanel from "$lib/panels/SnapshotsPanel.svelte";
@@ -542,7 +543,9 @@
       />
     {:else if panelId === "cardFilters"}
       <div class="space-y-4">
+        <PluginSlot point="flashcards.panel" {active} />
         <CardFiltersPanel
+          {active}
           bind:filters={settings.cardFilters}
           {hasAnyFiles}
           hintLoadTargetFirst={HINT_LOAD_TARGET_FIRST}

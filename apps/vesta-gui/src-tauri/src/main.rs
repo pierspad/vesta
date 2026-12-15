@@ -211,7 +211,7 @@ fn main() -> std::process::ExitCode {
                     let res = crate::commands::flashcards::commands::flashcard_generate(
                         app_handle.clone(),
                         state,
-                        config,
+                        config.into(),
                     )
                     .await;
                     let duration = start.elapsed();

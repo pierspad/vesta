@@ -72,6 +72,24 @@ pub async fn generate(
     cancel: CancellationToken,
     progress: ProgressCallback<'_>,
 ) -> Result<FlashcardResult, String> {
+    generate_with_filter(config, tools, cancel, progress, |rows| {
+        std::future::ready(Ok(rows))
+    })
+    .await
+}
+
+/// Run an optional host filter once after matching and before any media work.
+pub async fn generate_with_filter<F, Fut>(
+    config: FlashcardConfig,
+    tools: MediaTools,
+    cancel: CancellationToken,
+    progress: ProgressCallback<'_>,
+    filter: F,
+) -> Result<FlashcardResult, String>
+where
+    F: FnOnce(Vec<MatchedLine>) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<MatchedLine>, String>>,
+{
     emit(
         progress,
         "parsing",
@@ -110,6 +128,11 @@ pub async fn generate(
         .await
         .map_err(|error| format!("Subtitle matching task failed: {error}"))??;
 
+    let matched = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Ok(cancelled_result("Cancelled",0,0,0)),
+        result = filter(matched) => result?,
+    };
     let total_active = matched.iter().filter(|m| m.active).count();
     if total_active == 0 {
         return Ok(FlashcardResult {

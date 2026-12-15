@@ -4,6 +4,7 @@
  * the mediaSettings/EpisodeMediaOverrides shape in flashcardMediaTypes.ts. */
 export interface CardFilterSettings {
   enabled: boolean;
+  pluginFilters?: import("$lib/services/pluginClient").PluginFilterRequest[];
   excludeDuplicates?: boolean;
   excludeInAnki?: boolean;
   minChars: number;

@@ -8,6 +8,8 @@ worker pool.
 
 Optional sentence exclusions run after ordinary filters and sentence joining. `exclude_duplicates_subs1` keeps the first eligible target sentence per file. `SubtitleFilters.excluded_sentence_hashes` accepts a set of `sentence_hash` fingerprints from an external source. Matching collapses whitespace and preserves case and punctuation. Preview marks excluded rows inactive before media generation.
 
+Hosts may supply an asynchronous post-match callback with `generate_with_filter`. It runs once before media extraction, and cancellation stops waiting for its result. `preview_matched` consumes prepared rows and `export_matched_dueling` writes bilingual output from a prepared slice. The existing `generate` entry point retains the standard headless pipeline.
+
 **What's inside**
 
 - multi-format subtitle parsing (SRT / ASS / VTT), target+native matching by

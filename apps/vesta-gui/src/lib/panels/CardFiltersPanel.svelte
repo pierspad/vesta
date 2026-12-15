@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ankiStore } from "$lib/stores/ankiStore.svelte";
+  import PluginSlot from "$lib/components/PluginSlot.svelte";
   import ToggleRow from "$lib/components/ToggleRow.svelte";
   import { untrack } from "svelte";
   import { numberControl } from "$lib/utils/numberControl";
@@ -8,10 +9,11 @@
 
   interface Props {
     filters: CardFilterSettings;
+    active?: boolean;
     hasAnyFiles: boolean;
     hintLoadTargetFirst: string;
   }
-  let { filters = $bindable(), hasAnyFiles, hintLoadTargetFirst }: Props = $props();
+  let { active = true, filters = $bindable(), hasAnyFiles, hintLoadTargetFirst }: Props = $props();
 
   let t = $derived($locale);
   let online = $derived(ankiStore.status === "online");
@@ -76,6 +78,7 @@
         </button>
       {/if}
     </div>
+    <PluginSlot point="flashcards.filter" {active} bind:requests={filters.pluginFilters} />
     <!-- Length Filter -->
     <div class="space-y-2">
       <span class="flex items-center gap-1.5 text-xs font-semibold text-gray-400 uppercase tracking-wider">

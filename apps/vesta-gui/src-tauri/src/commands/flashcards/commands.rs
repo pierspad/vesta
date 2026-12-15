@@ -42,20 +42,88 @@ pub async fn flashcard_list_audio_tracks(
     vesta_flashcards::list_audio_tracks(&path, &ffprobe).await
 }
 
-#[tauri::command]
-pub async fn flashcard_preview(config: FlashcardConfig) -> Result<Vec<PreviewLine>, String> {
-    tokio::task::spawn_blocking(move || vesta_flashcards::preview(&config))
+#[derive(serde::Deserialize)]
+pub struct DesktopFlashcards {
+    #[serde(flatten)]
+    base: FlashcardConfig,
+    #[serde(default)]
+    plugin_filters: Vec<crate::plugins::extensions::FilterRequest>,
+}
+
+impl From<FlashcardConfig> for DesktopFlashcards {
+    fn from(base: FlashcardConfig) -> Self {
+        Self {
+            base,
+            plugin_filters: Vec::new(),
+        }
+    }
+}
+
+impl DesktopFlashcards {
+    async fn matched(
+        self,
+        app: Option<AppHandle>,
+    ) -> Result<(FlashcardConfig, Vec<vesta_flashcards::MatchedLine>), String> {
+        let (base, lines) = tokio::task::spawn_blocking(move || {
+            vesta_flashcards::build_matched_lines(&self.base).map(|lines| (self.base, lines))
+        })
         .await
-        .map_err(|e| format!("Flashcard preview failed: {e}"))?
+        .map_err(|e| format!("Flashcard matching failed: {e}"))??;
+        let lines = run_filters(
+            app,
+            lines,
+            self.plugin_filters,
+            base.target_language.clone(),
+        )
+        .await?;
+        Ok((base, lines))
+    }
+}
+
+async fn run_filters(
+    app: Option<AppHandle>,
+    lines: Vec<vesta_flashcards::MatchedLine>,
+    filters: Vec<crate::plugins::extensions::FilterRequest>,
+    language: Option<String>,
+) -> Result<Vec<vesta_flashcards::MatchedLine>, String> {
+    if filters.is_empty() {
+        return Ok(lines);
+    }
+    let app = app.ok_or("Plugin filters require a desktop host")?;
+    let plugins = app
+        .state::<crate::commands::plugins::AppPluginState>()
+        .inner()
+        .clone();
+    plugins
+        .filter_lines(Some(app), lines, filters, language)
+        .await
+}
+
+#[tauri::command]
+pub async fn flashcard_preview(
+    app: AppHandle,
+    config: DesktopFlashcards,
+) -> Result<Vec<PreviewLine>, String> {
+    preview_rows(Some(app), config).await
+}
+
+pub async fn preview_rows(
+    app: Option<AppHandle>,
+    config: DesktopFlashcards,
+) -> Result<Vec<PreviewLine>, String> {
+    let (_, lines) = config.matched(app).await?;
+    Ok(vesta_flashcards::preview_matched(lines))
 }
 
 #[tauri::command]
 pub async fn flashcard_export_dueling(
-    config: FlashcardConfig,
+    app: AppHandle,
+    config: DesktopFlashcards,
     options: DuelingExportOptions,
 ) -> Result<DuelingResult, String> {
+    let (base, lines) = config.matched(Some(app)).await?;
     tokio::task::spawn_blocking(move || {
-        vesta_flashcards::export_dueling_subtitles(&config, options)
+        vesta_flashcards::export_matched_dueling(&base, options, &lines)
     })
     .await
     .map_err(|e| format!("Dueling subtitle export failed: {e}"))?
@@ -174,7 +242,7 @@ pub fn flashcard_parse_subtitles(path: String) -> Result<Vec<vesta_flashcards::S
 pub async fn flashcard_generate(
     app: AppHandle,
     state: State<'_, AppFlashcardState>,
-    config: FlashcardConfig,
+    config: DesktopFlashcards,
 ) -> Result<FlashcardResult, String> {
     let guard = OperationGuard::begin(&state, "Already processing flashcards")?;
 
@@ -185,7 +253,15 @@ pub async fn flashcard_generate(
         let _ = app_for_progress.emit("flashcard-progress", event);
     };
 
-    vesta_flashcards::generate(config, tools, guard.token(), &progress).await
+    let language = config.base.target_language.clone();
+    vesta_flashcards::generate_with_filter(
+        config.base,
+        tools,
+        guard.token(),
+        &progress,
+        move |lines| run_filters(Some(app), lines, config.plugin_filters, language),
+    )
+    .await
 }
 
 /// Cancel an in-flight flashcard generation.

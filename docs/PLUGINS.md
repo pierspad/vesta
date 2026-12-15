@@ -102,6 +102,41 @@ A plugin repository must contain a `vesta-plugin.json` manifest at its root:
 
 ---
 
+### Native tab extensions
+
+API v1 plugins may opt into host-defined positions in Expert mode. Installed plugins must be enabled. Each extension is initially off and loads its own declarative screen only when opened. Existing plugins need no changes.
+
+| Type | Host position | Additional access |
+|---|---|---|
+| `flashcards.panel` | Flashcards, above Card Filters | UI only |
+| `synchronize.panel` | Synchronize, below sync status | UI only |
+| `flashcards.filter` | Flashcards, inside enabled Card Filters | Requires `flashcards:read` |
+
+```json
+{
+  "permissions": ["flashcards:read"],
+  "extensions": [
+    {"type":"flashcards.filter", "id":"contains", "label":"Keep matching sentences"}
+  ]
+}
+```
+
+The extension ID is also the render screen name. IDs are unique per plugin and contain 1–64 ASCII letters, digits, underscores or hyphens. Labels are nonempty and limited to 100 UTF-8 bytes. Use screen-specific UI notifications. The host renders standard widgets inside a bounded region. Plugins cannot inject JavaScript or change unrelated native controls through this API.
+
+After native filters and sentence joining, the desktop host calls `flashcards.filter` in display order for each selected filter. It sends at most 256 active rows per call, with a 30-second response timeout. Preview, bilingual export and deck generation run independently. Keep the filter deterministic and avoid side effects. IDs are positions in the current run. They are not Anki note IDs.
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"flashcards.filter","params":{"id":"contains","locale":"en","expertMode":true,"language":"en","values":{"term":"train"},"sentences":[{"id":2,"text":"The train arrived."}]}}
+```
+
+```json
+{"jsonrpc":"2.0","id":7,"result":{"results":[{"id":2,"include":true}]}}
+```
+
+The study language may be null. Values are from this extension's own controls. The host sends no media paths, Anki collection or translations in the sentence payload. This permission controls the host API only. Plugins are local processes, not sandboxed. Missing, duplicate, malformed or foreign decisions stop the operation. Later filters never receive previously excluded lines. Cancelling generation stops waiting for decisions but does not interrupt an already running plugin callback.
+
+The [sentence filter example](plugin-sdk/examples/sentence-filter/main.py) and [manifest](plugin-sdk/examples/sentence-filter/vesta-plugin.json) implement case-insensitive substring matching. Copy both files and [vesta_plugin.py](plugin-sdk/vesta_plugin.py) into one folder, then run `python3 vesta_plugin.py test . --screen contains` from that folder. Register a callback with `@plugin.on_flashcards_filter("contains")`. It receives sentences, language and values and returns one boolean per sentence in input order.
+
 ## 3. Lifecycle & Installation
 
 ### Resolution & Sources
@@ -544,6 +579,7 @@ External plugins execute untrusted code on the user's host machine. Vesta enforc
 - **Permission Declarations**:
   - `network`: Allows outbound HTTP/API requests.
   - `filesystem:downloads`: Allows reading/writing to the user's Downloads folder.
+  - `flashcards:read`: Allows explicitly enabled sentence filters to receive target text.
   - `vesta:cli`: Allows invoking Vesta's headless CLI workflows (`flashcards`, `translate`, `transcribe`, `sync`, `autosync`, `refine`, `extract`, `ocr`) via `vesta.cli`.
 - **Plugin credentials**. Each plugin stores its own credentials in its settings or data directory; Vesta does not provide or persist a shared credential vault (`sharedCredentials` is not supported). A local plugin process still runs with the user's OS permissions and may have access to other files or environment variables. Install plugins only from sources you trust.
 

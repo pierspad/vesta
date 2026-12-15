@@ -491,6 +491,7 @@
   "plugins.openTab": "打开标签页",
   "plugins.permDownloads": "下载目录访问权限",
   "plugins.permNetwork": "网络访问权限",
+  "plugins.permSentences": "读取选作卡片的句子",
   "plugins.permVestaCli": "Vesta CLI 工作流",
   "plugins.pluginSettings": "插件设置",
   "plugins.readme": "文档",

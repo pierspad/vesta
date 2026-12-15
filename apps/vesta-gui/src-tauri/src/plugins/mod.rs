@@ -1,4 +1,5 @@
 pub mod archive;
+pub mod extensions;
 pub mod manifest;
 pub mod registry;
 pub mod runtime;
@@ -835,6 +836,7 @@ mod tests {
             name: "Test Plugin".to_string(),
             version: "1.0.0".to_string(),
             api_version: 1,
+            extensions: vec![],
             description: None,
             long_description: None,
             readme: None,

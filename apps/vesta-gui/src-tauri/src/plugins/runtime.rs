@@ -1392,7 +1392,7 @@ impl PluginRuntimeManager {
     }
 
     /// Sends a JSON-RPC request to the running child process and awaits its result.
-    async fn send_raw_request(
+    pub(super) async fn send_raw_request(
         process: &ActivePluginProcess,
         method: &str,
         params: serde_json::Value,
@@ -1530,6 +1530,7 @@ mod tests {
             name: format!("Test {id}"),
             version: "1.0.0".to_string(),
             api_version: 1,
+            extensions: vec![],
             description: None,
             long_description: None,
             readme: None,

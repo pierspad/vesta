@@ -491,6 +491,7 @@
   "plugins.openTab": "탭 열기",
   "plugins.permDownloads": "다운로드 폴더 접근",
   "plugins.permNetwork": "네트워크 접근",
+  "plugins.permSentences": "카드에 사용할 문장 읽기",
   "plugins.permVestaCli": "Vesta CLI 워크플로",
   "plugins.pluginSettings": "플러그인 설정",
   "plugins.readme": "문서",

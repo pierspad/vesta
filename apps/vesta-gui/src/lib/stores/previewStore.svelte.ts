@@ -104,7 +104,7 @@ export class PreviewStore {
       const lines = await invoke<PreviewLine[]>("flashcard_preview", { config });
       if (!request.isCurrent()) return;
       const filters = config.filters as { exclude_duplicates_subs1?: boolean; excluded_sentence_hashes?: string[] } | undefined;
-      this.previewFilteredSentences = !!(filters?.exclude_duplicates_subs1 || filters?.excluded_sentence_hashes);
+      this.previewFilteredSentences = !!(config.plugin_filters || filters?.exclude_duplicates_subs1 || filters?.excluded_sentence_hashes);
       this.lines = lines;
       this.previewedSubsPath = config.target_subs_path as string;
       this.previewedNativeSubsPath = (config.native_subs_path as string | null) ?? null;

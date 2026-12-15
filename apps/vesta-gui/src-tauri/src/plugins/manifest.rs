@@ -1,6 +1,14 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginExtension {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: String,
+    pub label: String,
+}
+
 /// Manifest definition for a Vesta plugin (`vesta-plugin.json`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -9,6 +17,8 @@ pub struct PluginManifest {
     pub name: String,
     pub version: String,
     pub api_version: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<PluginExtension>,
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
@@ -155,6 +165,7 @@ pub(crate) fn normalize_plugin_scopes(
             ));
         }
         let canonical = match trimmed.to_ascii_lowercase().as_str() {
+            "flashcards:read" => "flashcards:read",
             "network" => "network",
             "filesystem:downloads" => "filesystem:downloads",
             "vesta:cli" => "vesta:cli",
@@ -236,7 +247,34 @@ impl PluginManifest {
         }
 
         // Validate permission scopes
-        normalize_plugin_scopes(&self.id, &self.permissions.scopes)?;
+        let scopes = normalize_plugin_scopes(&self.id, &self.permissions.scopes)?;
+        let mut ids = std::collections::HashSet::new();
+        for ext in &self.extensions {
+            if !matches!(
+                ext.kind.as_str(),
+                "flashcards.filter" | "flashcards.panel" | "synchronize.panel"
+            ) {
+                return Err(format!("Unsupported extension type '{}'", ext.kind));
+            }
+            if ext.id.is_empty()
+                || ext.id.len() > 64
+                || !ext
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+                || !ids.insert(&ext.id)
+                || ext.label.trim().is_empty()
+                || ext.label.len() > 100
+            {
+                return Err(format!(
+                    "Invalid or duplicate plugin extension '{}'",
+                    ext.id
+                ));
+            }
+            if ext.kind == "flashcards.filter" && !scopes.iter().any(|s| s == "flashcards:read") {
+                return Err("Flashcard filters require the flashcards:read scope".into());
+            }
+        }
 
         Ok(())
     }
@@ -306,6 +344,7 @@ mod tests {
             name: "Bad".to_string(),
             version: "1.0.0".to_string(),
             api_version: 1,
+            extensions: vec![],
             description: None,
             long_description: None,
             readme: None,
@@ -340,6 +379,7 @@ mod tests {
             name: "Good".to_string(),
             version: "1.0.0".to_string(),
             api_version: 2,
+            extensions: vec![],
             description: None,
             long_description: None,
             readme: None,
@@ -365,6 +405,7 @@ mod tests {
             name: "Good".to_string(),
             version: "1.0.0".to_string(),
             api_version: 1,
+            extensions: vec![],
             description: None,
             long_description: None,
             readme: None,
@@ -390,6 +431,7 @@ mod tests {
             name: "Icon Test".to_string(),
             version: "1.0.0".to_string(),
             api_version: 1,
+            extensions: vec![],
             description: None,
             long_description: None,
             readme: None,
@@ -506,6 +548,7 @@ mod tests {
             name: "Scope Test".to_string(),
             version: "1.0.0".to_string(),
             api_version: 1,
+            extensions: vec![],
             description: None,
             long_description: None,
             readme: None,

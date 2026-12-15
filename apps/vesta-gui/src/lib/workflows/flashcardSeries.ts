@@ -156,7 +156,7 @@ export async function runFlashcardSeries(options: FlashcardSeriesOptions) {
             `✓ #${epNum}: ${res.cards_generated} ${t("flashcards.cardsGenerated")}`,
             "success",
           );
-        } else if (cardFilters.enabled && cardFilters.excludeInAnki &&
+        } else if (cardFilters.enabled && (cardFilters.excludeInAnki || cardFilters.pluginFilters?.length) &&
           res.message === "No active subtitle lines after filtering") {
           generationStore.addLog(`#${epNum}: ${t("flashcards.noActiveLines")}`, "info");
         } else {

@@ -491,6 +491,7 @@
   "plugins.openTab": "Tab öffnen",
   "plugins.permDownloads": "Zugriff auf Downloads-Ordner",
   "plugins.permNetwork": "Netzwerkzugriff",
+  "plugins.permSentences": "Text ausgewählter Kartensätze lesen",
   "plugins.permVestaCli": "Vesta-CLI-Workflows",
   "plugins.pluginSettings": "Erweiterungs-Einstellungen",
   "plugins.readme": "Dokumentation",

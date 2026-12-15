@@ -80,6 +80,8 @@
   interface Props {
     pluginId: string;
     screen?: string;
+    embedded?: boolean;
+    onValues?: (values: Record<string, unknown> | null) => void;
     active?: boolean;
     initialRoot?: WidgetNode | null;
     header?: Snippet<[Snippet, () => void, boolean]>;
@@ -90,6 +92,8 @@
   let {
     pluginId,
     screen = "main",
+    embedded = false,
+    onValues,
     active = true,
     initialRoot = null,
     header,
@@ -117,6 +121,13 @@
   let mediaElementErrors = $state<Record<string, boolean>>({});
   const initializedDefaultDirs = new Set<string>();
   const mediaResolver = createMediaUrlResolver();
+
+  $effect(() => {
+    if (onValues) {
+      const current = uiRoot && !loading && !error && !actionLoading ? $state.snapshot(values) : null;
+      untrack(() => onValues?.(current));
+    }
+  });
 
   function clearMediaErrorState(): void {
     brokenImages = {};
@@ -312,7 +323,7 @@
     const handleUpdate = (e: Event) => {
       if (disposed) return;
       const detail = (e as CustomEvent).detail;
-      if (detail && detail.pluginId === pluginId && (!detail.screen || detail.screen === currentScreen)) {
+      if (detail && detail.pluginId === pluginId && ((!embedded && !detail.screen) || detail.screen === currentScreen)) {
         applyRootAndFooter(detail.root, detail.footer, detail.patch);
       }
     };
@@ -566,9 +577,9 @@
 {#snippet footerCenter()}<div class="flex items-center gap-3">{#each uiFooter?.center ?? [] as child}{@render renderNode(child)}{/each}</div>{/snippet}
 {#snippet footerRight()}<div class="flex items-center gap-3 shrink-0">{#each uiFooter?.right ?? [] as child}{@render renderNode(child)}{/each}</div>{/snippet}
 
-<div bind:this={renderer} class="w-full h-full flex flex-col">
+<div bind:this={renderer} class="w-full {embedded ? 'min-w-0' : 'h-full'} flex flex-col">
   {@render header?.(actions, () => { void goBack(); }, loading || actionLoading !== null)}
-  <div bind:this={scrollContainer} use:settledScroll class="plugin-renderer select-text w-full flex-1 min-h-0 flex flex-col p-6 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+  <div bind:this={scrollContainer} use:settledScroll class="plugin-renderer select-text w-full flex-1 min-h-0 flex flex-col {embedded ? 'max-h-80 py-2' : 'p-6 [scrollbar-gutter:stable]'} overflow-y-auto overscroll-contain">
     {#if activeProgress.length > 0}
       <div class="mb-4 flex flex-col gap-2 shrink-0" data-testid="plugin-active-progress">
         {#each activeProgress as entry (entry.id)}{@render progressBar(entry.value, 100, entry.label, true, entry.id)}{/each}

@@ -637,6 +637,7 @@ class VestaPlugin:
         self.settings: Dict[str, Any] = {}
 
         self._render_handlers: Dict[str, Callable[[Dict[str, Any]], Any]] = {}
+        self._filter_handlers: Dict[str, Callable[..., List[bool]]] = {}
         self._event_handlers: Dict[str, Callable[[str, str, str, Dict[str, Any]], Any]] = {}
         self._prefix_event_handlers: List[Tuple[str, Callable[[str, str, str, Dict[str, Any]], Any]]] = []
         self._init_handler: Optional[Callable[[Dict[str, Any]], None]] = None
@@ -650,6 +651,13 @@ class VestaPlugin:
     def on_render(self, screen: str = "main"):
         def decorator(func: Callable[[Dict[str, Any]], Any]):
             self._render_handlers[screen] = func
+            return func
+        return decorator
+
+    def on_flashcards_filter(self, extension_id: str):
+        """Register a batch callback (sentences, language, values) -> list of booleans."""
+        def decorator(func):
+            self._filter_handlers[extension_id] = func
             return func
         return decorator
 
@@ -924,6 +932,24 @@ class VestaPlugin:
                 else:
                     self._reply_error(req_id, -32601, f"No render handler for screen '{screen}'")
 
+            elif method == "flashcards.filter":
+                self._sync_context(params)
+                handler = self._filter_handlers.get(params.get("id"))
+                if not handler:
+                    self._reply_error(req_id, -32601, "Unknown flashcard filter")
+                    continue
+                try:
+                    sentences = params["sentences"]
+                    ids = [row["id"] for row in sentences]
+                    decisions = list(handler(sentences, params.get("language"), params["values"]))
+                    if len(decisions) != len(ids) or not all(isinstance(d, bool) for d in decisions):
+                        raise ValueError("Expected one boolean per sentence")
+                    self._reply(req_id, result={"results": [
+                        {"id": key, "include": keep} for key, keep in zip(ids, decisions)
+                    ]})
+                except Exception as exc:
+                    self._reply_error(req_id, -32000, str(exc))
+
             elif method == "event":
                 self._sync_context(params)
                 screen = params.get("screen", "main")
@@ -1034,6 +1060,30 @@ def validate_manifest(plugin_dir: str) -> List[str]:
 
     if manifest.get("apiVersion") != 1:
         errors.append("Manifest 'apiVersion' must be 1")
+
+    extensions = manifest.get("extensions", [])
+    scopes = manifest.get("permissions", [])
+    if isinstance(scopes, dict):
+        scopes = scopes.get("scopes", [])
+    if not isinstance(extensions, list):
+        errors.append("Manifest extensions must be a list")
+    else:
+        seen = set()
+        for ext in extensions:
+            if not isinstance(ext, dict) or ext.get("type") not in ("flashcards.filter", "flashcards.panel", "synchronize.panel"):
+                errors.append("Invalid extension type")
+                continue
+            key, label = ext.get("id"), ext.get("label")
+            if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", key) or key in seen:
+                errors.append("Invalid or duplicate extension id")
+            else:
+                seen.add(key)
+            if not isinstance(label, str) or not label.strip() or len(label.encode()) > 100:
+                errors.append("Invalid extension label")
+            if ext["type"] == "flashcards.filter" and (not isinstance(scopes, list) or not any(
+                isinstance(s, str) and s.strip().lower() == "flashcards:read" for s in scopes
+            )):
+                errors.append("Flashcard filters require the flashcards:read scope")
 
     entry = manifest.get("entry")
     if not isinstance(entry, dict) or not isinstance(entry.get("command"), list) or not entry["command"]:

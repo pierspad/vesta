@@ -173,3 +173,30 @@ test("sentence filters recover from offline Anki and reach preview and export", 
   await generateButton(page).click();
   await expect.poll(() => callsFor(page, "flashcard_generate")).toMatchObject([{args:{config:{filters}}}]);
 });
+
+test("opt-in plugin screens extend Flashcards and Synchronize and pass filter values to exports", async ({ page }) => {
+  await page.evaluate(() => sessionStorage.setItem("test-extensions", "1"));
+  await page.reload();
+  await page.evaluate(() => window.browserFixture.setPluginScreens({
+    contains: { root: { type: "textInput", id: "term", label: "Required text", defaultValue: "" } },
+    timing: { root: { type: "text", text: "Check timing first" } },
+  }));
+  await page.getByRole("button", { name: "Upload media" }).click();
+  await page.getByRole("button", { name: "No folder selected", exact: true }).click();
+  await page.getByRole("switch", { name: "Expert Mode" }).click();
+  await page.getByRole("button", { name: "Card Filters", exact: true }).click();
+  const toggle = page.getByRole("switch", { name: /Keep matching sentences/ });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await page.locator('[data-extension="flashcards.filter"] input').fill("train");
+  const filters = [{pluginId:"study-filter", id:"contains", values:{term:"train"}}];
+  await previewButton(page).click();
+  await expect(page.getByRole("dialog", { name: "Preview Cards" })).toBeVisible();
+  expect((await callsFor(page, "flashcard_preview")).at(-1).args.config.plugin_filters).toMatchObject(filters);
+  await page.keyboard.press("Escape");
+  await generateButton(page).click();
+  await expect.poll(() => callsFor(page, "flashcard_generate")).toMatchObject([{args:{config:{plugin_filters:filters}}}]);
+  await page.getByRole("button", {name: "Synchronize", exact:true}).click();
+  await page.getByRole("switch", {name: /Timing help/}).click();
+  await expect(page.getByText("Check timing first")).toBeVisible();
+});

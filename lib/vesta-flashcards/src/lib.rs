@@ -10,11 +10,11 @@ use std::collections::{HashMap, HashSet};
 mod dueling;
 pub use dueling::{
     DuelingExportOptions, DuelingFormat, DuelingResult, export_dueling_subtitles,
-    format_dueling_subtitles,
+    export_matched_dueling, format_dueling_subtitles,
 };
 mod export_apkg;
 mod generation;
-pub use generation::generate;
+pub use generation::{generate, generate_with_filter};
 mod export_tsv;
 mod filters;
 pub use filters::sentence_hash;
@@ -165,21 +165,26 @@ fn shift_subtitles(entries: &mut [SubEntry], shift: i64) -> Result<(), String> {
 /// [`PreviewLine`], ready to render in a preview table. Pure CPU work, no media.
 pub fn preview(config: &FlashcardConfig) -> Result<Vec<PreviewLine>, String> {
     let matched = build_matched_lines(config)?;
-    Ok(matched
-        .iter()
+    Ok(preview_matched(matched))
+}
+
+/// Convert filtered lines without parsing the input a second time.
+pub fn preview_matched(matched: Vec<MatchedLine>) -> Vec<PreviewLine> {
+    matched
+        .into_iter()
         .map(|m| PreviewLine {
             index: m.index,
-            subs1_text: m.subs1.text.clone(),
-            subs2_text: m.subs2.as_ref().map(|s| s.text.clone()),
+            subs1_text: m.subs1.text,
+            subs2_text: m.subs2.map(|s| s.text),
             start_ms: m.subs1.start_ms,
             end_ms: m.subs1.end_ms,
             duration_ms: m.subs1.end_ms.saturating_sub(m.subs1.start_ms),
             active: m.active,
-            actor: m.subs1.actor.clone(),
-            leading_context: m.leading_context.clone(),
-            trailing_context: m.trailing_context.clone(),
+            actor: m.subs1.actor,
+            leading_context: m.leading_context,
+            trailing_context: m.trailing_context,
         })
-        .collect())
+        .collect()
 }
 
 /// Parse a subtitle file and summarise it (count, format, actors, duration).

@@ -491,6 +491,7 @@
   "plugins.openTab": "Tabblad openen",
   "plugins.permDownloads": "Toegang tot map Downloads",
   "plugins.permNetwork": "Netwerktoegang",
+  "plugins.permSentences": "Geselecteerde zinnen voor kaarten lezen",
   "plugins.permVestaCli": "Vesta CLI-werkstromen",
   "plugins.pluginSettings": "Plug-in instellingen",
   "plugins.readme": "Documentatie",

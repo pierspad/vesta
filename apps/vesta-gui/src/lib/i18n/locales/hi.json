@@ -491,6 +491,7 @@
   "plugins.openTab": "टैब खोलें",
   "plugins.permDownloads": "डाउनलोड फ़ोल्डर एक्सेस",
   "plugins.permNetwork": "नेटवर्क एक्सेस",
+  "plugins.permSentences": "फ़्लैशकार्ड के लिए चुने गए वाक्य पढ़ें",
   "plugins.permVestaCli": "Vesta CLI वर्कफ़्लो",
   "plugins.pluginSettings": "प्लगइन सेटिंग्स",
   "plugins.readme": "दस्तावेज़ीकरण",

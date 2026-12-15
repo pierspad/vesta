@@ -30,7 +30,21 @@ export type PluginPermissions =
       scopes?: string[];
     };
 
+export interface PluginExtension {
+  type: "flashcards.filter" | "flashcards.panel" | "synchronize.panel";
+  id: string;
+  label: string;
+}
+
+export interface PluginFilterRequest {
+  pluginId: string;
+  id: string;
+  values: Record<string, unknown> | null;
+  locale: string;
+}
+
 export interface PluginManifest {
+  extensions?: PluginExtension[];
   id: string;
   name: string;
   version: string;

@@ -1,0 +1,11 @@
+{
+  "id": "sentence-filter",
+  "name": "Sentence filter",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": { "command": ["python3", "main.py"], "os": {"windows": ["python.exe", "main.py"]} },
+  "permissions": ["flashcards:read"],
+  "extensions": [
+    {"type": "flashcards.filter", "id": "contains", "label": "Keep sentences containing…"}
+  ]
+}

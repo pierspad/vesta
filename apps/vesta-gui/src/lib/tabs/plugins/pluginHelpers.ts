@@ -49,6 +49,7 @@ export function resolveHintAndLink(
 }
 
 export function formatPermission(perm: string, t: (key: string) => string): string {
+  if (perm === "flashcards:read") return t("plugins.permSentences");
   if (perm === "network") return t("plugins.permNetwork");
   if (perm === "filesystem:downloads") return t("plugins.permDownloads");
   if (perm === "vesta:cli") return t("plugins.permVestaCli");
@@ -101,6 +102,7 @@ As long as Vesta honors this v1 contract, Vesta's internal GUI and Rust core can
 ## 1. Plugin Manifest & Visual Customization
 Every plugin declares a \`vesta-plugin.json\` manifest with \`id\`, \`name\`, \`version\`, \`apiVersion: 1\`, and process execution \`entry\`.
 - \`icon\`: Top-level image or icon specification. Supports named monochrome icons (\`"puzzle"\`, \`"film"\`, \`"search"\`), relative image files within the plugin repository (\`"icon.svg"\`, \`"icon.png"\`, \`"icon.webp"\`, \`"assets/logo.svg"\`, max 512 KB), or \`data:image/...\` / \`https://\` URIs.
+- \`extensions\`: Optional Expert mode screens (\`flashcards.panel\`, \`synchronize.panel\`, \`flashcards.filter\`). Each entry supplies type, id and label. Filters require \`flashcards:read\` and return a decision per active target sentence.
 - \`tab\`: Visual metadata for the plugin header and card (\`{ title: string, icon?: string }\`).
 
 ## 2. Host Context & Properties Provided by Vesta
