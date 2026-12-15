@@ -22,16 +22,16 @@
   }
 </script>
 
-<div class="glass-card mb-4 px-5 py-3 space-y-2">
-  <div class="grid gap-x-6 gap-y-2 md:grid-cols-2">
+<div class="glass-card p-5 space-y-2">
+  <div class="space-y-3">
     <ToggleRow label={t("flashcards.skipDuplicates")} accent="amber" wrapLabel
       checked={!!filters.excludeDuplicates} onchange={(value) => { filters.excludeDuplicates = value; }} />
     <div title={t(offline ? "flashcards.ankiRequired" : "flashcards.ankiMatchHint")}>
       <ToggleRow label={t("flashcards.skipAnki")} accent="amber" wrapLabel
-        checked={!!filters.excludeInAnki} onchange={(value) => { filters.excludeInAnki = value; }} />
+        disabled={offline} checked={!offline && !!filters.excludeInAnki} onchange={(value) => { filters.excludeInAnki = value; }} />
     </div>
   </div>
-  {#if filters.excludeInAnki && hasAnyFiles && ankiStore.status !== "online"}
+  {#if (offline || (filters.excludeInAnki && hasAnyFiles)) && ankiStore.status !== "online"}
     <div role="status" class="flex flex-wrap items-center gap-2 text-xs text-gray-400">
       {#if offline}
         <span>{t("flashcards.ankiRequired")}</span>

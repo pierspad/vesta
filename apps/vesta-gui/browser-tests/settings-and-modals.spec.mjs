@@ -308,3 +308,21 @@ test("manages Whisper/VAD models (TR-04), Anki font & lookup preferences (FC-07)
   await page.getByRole("switch", { name: "AI Kill Switch", exact: true }).click();
   await expect.poll(async () => (await called(page, "cancel_translation")).length).toBe(1);
 });
+
+test("offline Anki disables direct export and reconnecting restores the option", async ({ page }) => {
+  await page.goto("/browser-tests/harness.html");
+  await page.getByRole("switch", { name: "Expert Mode" }).click();
+  await page.getByRole("button", { name: /Settings/ }).click();
+  const anki = page.getByRole("button", { name: /Anki Connect export/ });
+  await page.evaluate(() => {
+    window.browserFixture.ankiOffline = true;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(anki).toBeDisabled();
+  await expect(anki).toContainText("2055492159");
+  await page.evaluate(() => {
+    window.browserFixture.ankiOffline = false;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(anki).toBeEnabled();
+});

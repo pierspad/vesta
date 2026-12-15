@@ -8,7 +8,6 @@
 </script>
 
 <WorkflowWorkspace {files}>
-  {@render sentences?.()}
   <div class="panels-grid" data-columns={columns} data-easy={easyMode} role="list">
     <div class="relative min-w-0 self-start z-40" role="listitem">{@render panel("audioClips")}</div>
     <div class="secondary">
@@ -16,7 +15,10 @@
         <div class="relative min-w-0 z-30" role="listitem">{@render panel("snapshots")}</div>
         <div class="relative min-w-0 z-20" role="listitem">{@render panel("videoClips")}</div>
       </div>
-      {#if !easyMode}<div class="relative min-w-0 z-10" role="listitem">{@render panel("cardFilters")}</div>{/if}
+      <div class="relative min-w-0 z-10 space-y-4" role="listitem">
+        {#if !easyMode}{@render panel("cardFilters")}{/if}
+        {@render sentences?.()}
+      </div>
     </div>
   </div>
 </WorkflowWorkspace>
@@ -34,5 +36,5 @@
   .panels-grid[data-columns="2"] .visuals,
   .panels-grid[data-columns="3"] .visuals { display: flex; flex-direction: column; gap: 1rem; }
   .panels-grid[data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .panels-grid[data-columns="3"][data-easy="true"] .visuals { display: contents; }
+
 </style>

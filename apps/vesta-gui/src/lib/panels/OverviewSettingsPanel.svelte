@@ -177,9 +177,11 @@
       <!-- Anki Connect Option Button (Permanently visible) -->
       <button
         type="button"
+        disabled={ankiStore.status === "offline"}
+        title={ankiStore.status === "offline" ? t("flashcards.ankiRequired") : undefined}
         onclick={() => exportFormatStore.setExportFormat("anki")}
         aria-pressed={exportFormatStore.exportFormat === "anki"}
-        class="flex-1 min-w-0 text-start p-2.5 sm:p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-2 sm:gap-4 cursor-pointer"
+        class="disabled:cursor-not-allowed disabled:opacity-70 flex-1 min-w-0 text-start p-2.5 sm:p-4 rounded-lg transition-all duration-200 select-none relative z-10 flex items-center justify-between gap-2 sm:gap-4 cursor-pointer"
       >
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -202,7 +204,7 @@
               </span>
             {/if}
           </div>
-          <p class="text-xs text-gray-400 mt-1 leading-relaxed">{t("flashcards.exportAnkiConnectDesc")}</p>
+          <p class="text-xs text-gray-400 mt-1 leading-relaxed">{t(ankiStore.status === "offline" ? "flashcards.ankiRequired" : "flashcards.exportAnkiConnectDesc")}</p>
         </div>
 
         <!-- Anki Connect/Flash SVG Icon on the right -->

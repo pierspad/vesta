@@ -163,7 +163,7 @@ test("sentence filters recover from offline Anki and reach preview and export", 
   const repeated = page.getByRole("switch", { name: "Skip repeated sentences in this episode" });
   const collection = page.getByRole("switch", { name: "Skip sentences already in Anki" });
   await expect(repeated).toBeChecked();
-  await expect(collection).toBeChecked();
+  await expect(collection).toBeDisabled();
   const retry = page.getByRole("button", { name: "Retry", exact: true });
   await expect(page.getByText(/Collection checks are paused/)).toBeVisible();
   await retry.click();
