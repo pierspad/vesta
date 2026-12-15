@@ -10,7 +10,7 @@ function render(source: string) {
 
 describe("release Markdown", () => {
   it("formats release headings, lists, emphasis and commit links", () => {
-    const root = render("## [0.28.0](https://github.com/pierspad/vesta/releases/tag/v0.28.0)\n\n### Fixes\n\n* **audio:** improved previews ([123](https://github.com/pierspad/vesta/commit/123))\n* Second fix");
+    const root = render("## [0.28.0](https://github.com/vesta-learning/vesta/releases/tag/v0.28.0)\n\n### Fixes\n\n* **audio:** improved previews ([123](https://github.com/vesta-learning/vesta/commit/123))\n* Second fix");
     expect(root.querySelector("h2 a")?.textContent).toBe("0.28.0");
     expect(root.querySelector("h3")?.textContent).toBe("Fixes");
     expect(root.querySelectorAll("li")).toHaveLength(2);

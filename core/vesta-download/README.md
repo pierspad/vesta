@@ -8,7 +8,7 @@ The crate is GUI-independent and depends on `anyhow`, `futures`, `reqwest`, `tem
 
 ```toml
 [dependencies]
-vesta-download = { git = "https://github.com/pierspad/vesta" }
+vesta-download = { git = "https://github.com/vesta-learning/vesta" }
 ```
 
 ```bash

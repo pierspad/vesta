@@ -20,7 +20,7 @@ SubRip (`.srt`) files.
 
 ```toml
 [dependencies]
-vesta-parser = { git = "https://github.com/pierspad/vesta" }
+vesta-parser = { git = "https://github.com/vesta-learning/vesta" }
 anyhow = "1"
 ```
 

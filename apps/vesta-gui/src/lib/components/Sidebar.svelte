@@ -42,7 +42,7 @@
   let appVersionNum = $state("");
   let appLicense = $state("");
 
-  const repoUrl = "https://github.com/pierspad/vesta";
+  const repoUrl = "https://github.com/vesta-learning/vesta";
   let showSupportModal = $state(false);
   let showInbox = $state(false);
   let seenUpdate = $state(vestaConfig.getItem("vesta-inbox-seen-update") || "");
@@ -57,10 +57,10 @@
 
   let releasesUrl = $derived(
     appVersionNum
-      ? `https://github.com/pierspad/vesta/releases/tag/${appVersionNum}`
-      : "https://github.com/pierspad/vesta/releases"
+      ? `https://github.com/vesta-learning/vesta/releases/tag/${appVersionNum}`
+      : "https://github.com/vesta-learning/vesta/releases"
   );
-  const licenseUrl = "https://github.com/pierspad/vesta/blob/main/LICENSE";
+  const licenseUrl = "https://github.com/vesta-learning/vesta/blob/main/LICENSE";
   const authorUrl = "https://pierspad.com";
   const authorIconUrl = authorAvatar;
   let hasUpdateNotification = $derived(updateCheckerStore.updateStatus === "available");

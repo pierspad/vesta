@@ -23,7 +23,7 @@ beforeEach(() => {
   updates.latestVersion = "v9.0.0";
   updates.appVersionNum = "v0.33.0";
   updates.releaseNotes = "Newer v9.0.0 notes";
-  updates.installedReleaseNotes = "## Changes\n\n* **Audio:** improved previews ([commit](https://github.com/pierspad/vesta/commit/123))\n\n<img src=x onerror=alert(1)>";
+  updates.installedReleaseNotes = "## Changes\n\n* **Audio:** improved previews ([commit](https://github.com/vesta-learning/vesta/commit/123))\n\n<img src=x onerror=alert(1)>";
   vi.clearAllMocks();
 });
 afterEach(async () => {
@@ -39,7 +39,7 @@ afterEach(async () => {
 async function renderInbox(hash = "whisper-model-missing:v1|llm-default-unready:v1|itt-model-missing:v1") {
   const target = document.createElement("div"); document.body.append(target);
   const onsettings = vi.fn(), onclose = vi.fn();
-  components.push(mount(NotificationInbox, { target, props: { hash, releaseUrl: "https://github.com/pierspad/vesta/releases/tag/v1.0.0", onsettings, onclose } }));
+  components.push(mount(NotificationInbox, { target, props: { hash, releaseUrl: "https://github.com/vesta-learning/vesta/releases/tag/v1.0.0", onsettings, onclose } }));
   await tick();
   return { target, onsettings, onclose };
 }

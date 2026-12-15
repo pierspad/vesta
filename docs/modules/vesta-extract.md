@@ -26,8 +26,8 @@ Pass `--json` (across SRT formatting, `--list-tracks`, and `--track`) to keep `s
 
 ```toml
 [dependencies]
-vesta-parser  = { git = "https://github.com/pierspad/vesta" }
-vesta-extract = { git = "https://github.com/pierspad/vesta" }
+vesta-parser  = { git = "https://github.com/vesta-learning/vesta" }
+vesta-extract = { git = "https://github.com/vesta-learning/vesta" }
 anyhow = "1"
 ```
 

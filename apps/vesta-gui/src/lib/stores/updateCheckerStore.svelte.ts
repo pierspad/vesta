@@ -11,7 +11,7 @@ export type UpdateStatus = "idle" | "checking" | "available" | "current" | "erro
 
 const RELEASE_API_URL = "https://api.github.com/repositories/1087904685/releases/latest";
 const RELEASES_LIST_API_URL = "https://api.github.com/repositories/1087904685/releases?per_page=10";
-const RELEASES_PAGE_URL = "https://github.com/pierspad/vesta/releases";
+const RELEASES_PAGE_URL = "https://github.com/vesta-learning/vesta/releases";
 
 /** Self-contained "overview" card: startup auto-check toggle + manual check
  * button. `init()` is called once from SettingsTab.svelte's app-lifetime

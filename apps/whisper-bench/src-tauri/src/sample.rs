@@ -14,7 +14,7 @@ use futures::{Stream, StreamExt};
 use tauri::{AppHandle, Manager};
 use tokio::io::{AsyncWriteExt, BufWriter};
 
-const SAMPLE_ZIP_URL: &str = "https://github.com/pierspad/vesta/releases/download/whisper-bench-latest/whisper-bench-sample.zip";
+const SAMPLE_ZIP_URL: &str = "https://github.com/vesta-learning/vesta/releases/download/whisper-bench-latest/whisper-bench-sample.zip";
 
 const SAMPLE_MEDIA_FILE: &str = "detour_clip_90s.mp4";
 const MAX_SAMPLE_ZIP_BYTES: u64 = 128 * 1024 * 1024;

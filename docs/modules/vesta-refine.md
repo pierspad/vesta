@@ -58,7 +58,7 @@ exit codes.
 
 ```toml
 [dependencies]
-vesta-refine = { git = "https://github.com/pierspad/vesta" }
+vesta-refine = { git = "https://github.com/vesta-learning/vesta" }
 tokio      = { version = "1", features = ["full"] }
 ```
 

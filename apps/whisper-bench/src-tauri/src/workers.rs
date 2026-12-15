@@ -55,7 +55,7 @@ fn parse_sha256_checksum(text: &str) -> Result<String, String> {
 use vesta_transcribe::pipeline::{ProgressUpdate, TranscriptionConfig, TranscriptionOutcome};
 
 const RELEASE_BASE: &str =
-    "https://github.com/pierspad/vesta/releases/download/whisper-bench-latest";
+    "https://github.com/vesta-learning/vesta/releases/download/whisper-bench-latest";
 
 #[derive(Clone, Copy)]
 pub struct Backend {

@@ -75,8 +75,8 @@ and [`docs/CLI.md`](../CLI.md) for configuration and exit codes.
 
 ```toml
 [dependencies]
-vesta-parser    = { git = "https://github.com/pierspad/vesta" }
-vesta-translate = { git = "https://github.com/pierspad/vesta" }
+vesta-parser    = { git = "https://github.com/vesta-learning/vesta" }
+vesta-translate = { git = "https://github.com/vesta-learning/vesta" }
 anyhow        = "1"
 tokio         = { version = "1", features = ["full"] }
 tokio-util    = "0.7"

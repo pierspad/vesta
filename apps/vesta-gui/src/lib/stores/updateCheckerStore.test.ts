@@ -7,8 +7,8 @@ vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: mocks.open }));
 vi.mock('$lib/stores/snackbarStore.svelte', () => ({ snackbar: { show: mocks.snackbar } }));
 vi.mock('$lib/i18n', () => ({ t: (key: string) => key }));
 vi.mock('$lib/config/vestaConfig', () => ({ getItem: () => 'false', setItem: vi.fn() }));
-const defaultAsset = { name: 'vesta_1.2.3_amd64.deb', size: 100, browser_download_url: 'https://github.com/pierspad/vesta/releases/download/v1.2.3/vesta_1.2.3_amd64.deb' };
-const release = (assets: unknown[] = [defaultAsset]) => ({ tag_name: 'v1.2.3', html_url: 'https://github.com/pierspad/vesta/releases/tag/v1.2.3', assets });
+const defaultAsset = { name: 'vesta_1.2.3_amd64.deb', size: 100, browser_download_url: 'https://github.com/vesta-learning/vesta/releases/download/v1.2.3/vesta_1.2.3_amd64.deb' };
+const release = (assets: unknown[] = [defaultAsset]) => ({ tag_name: 'v1.2.3', html_url: 'https://github.com/vesta-learning/vesta/releases/tag/v1.2.3', assets });
 const response = (data: unknown) => ({ ok: true, json: async () => data });
 async function store() {
   const { updateCheckerStore } = await import('./updateCheckerStore.svelte');
@@ -26,13 +26,13 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe('update checker', () => {
   it('opens the verified release URL with the opener plugin', async () => {
     const updates = await store();
-    updates.releaseUrl = 'https://github.com/pierspad/vesta/releases/tag/v1.2.3';
+    updates.releaseUrl = 'https://github.com/vesta-learning/vesta/releases/tag/v1.2.3';
     await updates.openRelease();
     expect(mocks.open).toHaveBeenCalledWith(updates.releaseUrl);
     mocks.open.mockClear();
     updates.releaseUrl = 'https://example.com/untrusted';
     await updates.openRelease();
-    expect(mocks.open).toHaveBeenCalledWith('https://github.com/pierspad/vesta/releases');
+    expect(mocks.open).toHaveBeenCalledWith('https://github.com/vesta-learning/vesta/releases');
   });
   it('retains release notes for the inbox without interpreting them as markup', async () => {
     mocks.fetch.mockResolvedValue(response({ ...release(), body: '<img src=x> Notes' }));
@@ -63,11 +63,11 @@ describe('update checker', () => {
     expect(updates.updateStatus).toBe('error');
   });
   it('uses the official release redirect, never an unpublished package version', async () => {
-    mocks.fetch.mockRejectedValueOnce(new Error('rate limited')).mockResolvedValueOnce({ status: 302, ok: false, headers: { get: () => 'https://github.com/pierspad/vesta/releases/tag/v1.2.3' } });
+    mocks.fetch.mockRejectedValueOnce(new Error('rate limited')).mockResolvedValueOnce({ status: 302, ok: false, headers: { get: () => 'https://github.com/vesta-learning/vesta/releases/tag/v1.2.3' } });
     const updates = await store();
     await updates.checkForUpdates();
     expect(updates.updateStatus).toBe('available');
-    expect(mocks.fetch.mock.calls.map(call => call[0])).toEqual(['https://api.github.com/repositories/1087904685/releases/latest', 'https://github.com/pierspad/vesta/releases/latest']);
+    expect(mocks.fetch.mock.calls.map(call => call[0])).toEqual(['https://api.github.com/repositories/1087904685/releases/latest', 'https://github.com/vesta-learning/vesta/releases/latest']);
   });
   it('deduplicates concurrent update checks', async () => {
     let resolve!: (value: unknown) => void;
@@ -81,7 +81,7 @@ describe('update checker', () => {
     expect(updates.updateStatus).toBe('available');
   });
   it('allows only direct installers and cleans up listeners after failure', async () => {
-    const asset = { name: 'vesta_1.2.3_x64-setup.exe', size: 100, digest: `sha256:${'a'.repeat(64)}`, browser_download_url: 'https://github.com/pierspad/vesta/releases/download/v1.2.3/vesta_1.2.3_x64-setup.exe' };
+    const asset = { name: 'vesta_1.2.3_x64-setup.exe', size: 100, digest: `sha256:${'a'.repeat(64)}`, browser_download_url: 'https://github.com/vesta-learning/vesta/releases/download/v1.2.3/vesta_1.2.3_x64-setup.exe' };
     mocks.fetch.mockResolvedValue(response(release([asset])));
     const updates = await store();
     updates.installation = { channel: 'aur', os: 'linux', arch: 'x86_64' };
@@ -107,9 +107,9 @@ describe('update checker', () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
   it('fetches release notes strictly for the installed version rather than overwriting with newer latest notes', async () => {
-    const asset = { name: 'vesta_0.34.1_amd64.deb', size: 100, browser_download_url: 'https://github.com/pierspad/vesta/releases/download/v0.34.1/vesta_0.34.1_amd64.deb' };
+    const asset = { name: 'vesta_0.34.1_amd64.deb', size: 100, browser_download_url: 'https://github.com/vesta-learning/vesta/releases/download/v0.34.1/vesta_0.34.1_amd64.deb' };
     mocks.fetch
-      .mockResolvedValueOnce(response({ tag_name: 'v0.34.1', html_url: 'https://github.com/pierspad/vesta/releases/tag/v0.34.1', body: 'Newer v0.34.1 notes', assets: [asset] }))
+      .mockResolvedValueOnce(response({ tag_name: 'v0.34.1', html_url: 'https://github.com/vesta-learning/vesta/releases/tag/v0.34.1', body: 'Newer v0.34.1 notes', assets: [asset] }))
       .mockResolvedValueOnce(response({ tag_name: 'v0.33.0', body: 'Installed v0.33.0 notes', draft: false }));
     const updates = await store();
     updates.appVersionNum = 'v0.33.0';
@@ -122,12 +122,12 @@ describe('update checker', () => {
     expect(updates.installedReleaseNotes).toBe('Installed v0.33.0 notes');
   });
   it('skips an incomplete latest release with no binary assets and falls back to the latest release with assets', async () => {
-    const asset33 = { name: 'vesta_0.33.0_amd64.deb', size: 1024, browser_download_url: 'https://github.com/pierspad/vesta/releases/download/v0.33.0/vesta_0.33.0_amd64.deb' };
+    const asset33 = { name: 'vesta_0.33.0_amd64.deb', size: 1024, browser_download_url: 'https://github.com/vesta-learning/vesta/releases/download/v0.33.0/vesta_0.33.0_amd64.deb' };
     mocks.fetch
-      .mockResolvedValueOnce(response({ tag_name: 'v0.34.1', html_url: 'https://github.com/pierspad/vesta/releases/tag/v0.34.1', body: 'Broken assetless release', assets: [] }))
+      .mockResolvedValueOnce(response({ tag_name: 'v0.34.1', html_url: 'https://github.com/vesta-learning/vesta/releases/tag/v0.34.1', body: 'Broken assetless release', assets: [] }))
       .mockResolvedValueOnce(response([
-        { tag_name: 'v0.34.1', html_url: 'https://github.com/pierspad/vesta/releases/tag/v0.34.1', draft: false, prerelease: false, assets: [] },
-        { tag_name: 'v0.33.0', html_url: 'https://github.com/pierspad/vesta/releases/tag/v0.33.0', draft: false, prerelease: false, body: 'v0.33.0 notes', assets: [asset33] },
+        { tag_name: 'v0.34.1', html_url: 'https://github.com/vesta-learning/vesta/releases/tag/v0.34.1', draft: false, prerelease: false, assets: [] },
+        { tag_name: 'v0.33.0', html_url: 'https://github.com/vesta-learning/vesta/releases/tag/v0.33.0', draft: false, prerelease: false, body: 'v0.33.0 notes', assets: [asset33] },
       ]));
     const updates = await store();
     updates.appVersionNum = 'v0.33.0';

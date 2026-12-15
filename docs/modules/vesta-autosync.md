@@ -41,9 +41,9 @@ With local providers (`--provider local` / `whisper` / `local_whisper`), the Whi
 
 ```toml
 [dependencies]
-vesta-autosync   = { git = "https://github.com/pierspad/vesta" }
-vesta-sync       = { git = "https://github.com/pierspad/vesta" }
-vesta-transcribe = { git = "https://github.com/pierspad/vesta" }
+vesta-autosync   = { git = "https://github.com/vesta-learning/vesta" }
+vesta-sync       = { git = "https://github.com/vesta-learning/vesta" }
+vesta-transcribe = { git = "https://github.com/vesta-learning/vesta" }
 anyhow          = "1"
 tokio          = { version = "1", features = ["full"] }
 tokio-util     = "0.7"

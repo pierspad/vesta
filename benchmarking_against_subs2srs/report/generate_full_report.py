@@ -402,7 +402,7 @@ def generate_markdown_summary(media, subcount, series, seconds, out_md, measured
         f"- **Dataset date**: {measured_date}. The published 2026-10-08 run uses three repetitions per cell and median wall-clock times; repetition metadata is retained separately.",
         "- **Scope**: same subtitle/video inputs and requested media types, but product encoding defaults differ (JPEG versus WebP and different clip settings). This is not a byte-identical or controlled equal-quality comparison.",
         f"- **Counts**: Vesta multicore TSV produced {vesta_count:,} audio clips; subs2srs produced {reference_count:,}. See the raw CSV for all media types. The reported lines count is the parsed input count, not proof of exported media completeness.",
-        "- **Causality**: use [the native A/B results](https://github.com/pierspad/vesta/blob/main/docs/BENCHMARK_NATIVE.md) to isolate the snapshot technique at identical quality; this full pipeline also includes video preparation and other changes.",
+        "- **Causality**: use [the native A/B results](https://github.com/vesta-learning/vesta/blob/main/docs/BENCHMARK_NATIVE.md) to isolate the snapshot technique at identical quality; this full pipeline also includes video preparation and other changes.",
         "",
         "## Charts Overview",
         "",

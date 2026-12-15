@@ -24,7 +24,7 @@ For an application that consumes the whole library set, pin a Git dependency to 
 
 ```toml
 [dependencies]
-vesta-parser = { git = "https://github.com/pierspad/vesta", rev = "<commit-sha>" }
+vesta-parser = { git = "https://github.com/vesta-learning/vesta", rev = "<commit-sha>" }
 ```
 
 This pattern is convenient for a small consumer of one crate. For several crates from one repository, a Cargo workspace dependency table or a local checkout with path dependencies can avoid repeating the repository and revision. Check each crate's manifest for its dependency and feature requirements.
@@ -35,7 +35,7 @@ The repository root contains a `[patch.crates-io]` override for `whisper-rs-sys`
 
 ```toml
 [patch.crates-io]
-whisper-rs-sys = { git = "https://github.com/pierspad/vesta", rev = "<same-commit-sha>" }
+whisper-rs-sys = { git = "https://github.com/vesta-learning/vesta", rev = "<same-commit-sha>" }
 ```
 
 Cargo discovers the nested `whisper-rs-sys` package in that repository. Keep the patch revision aligned with the Vesta crate revision. This patch is required to reproduce Vesta's supported build configuration for those crates; it is not a transitive promise made by their manifests.

@@ -49,7 +49,7 @@ def check_shell_behavior(build, arm64):
                 {path.name for path in artifacts.iterdir()},
                 'release must collect Linux, Windows, Arch, and Flatpak installers')
 
-        env = {**os.environ, 'GITHUB_REPOSITORY': 'pierspad/vesta'}
+        env = {**os.environ, 'GITHUB_REPOSITORY': 'vesta-learning/vesta'}
         for tag, succeeds in [('v0.29.1', True), ('v0.29.0', False)]:
             for script, label in [(tag_check, 'build.yml'), (arm64_tag_check, 'build-arm64.yml')]:
                 result = subprocess.run(['bash', '-c', script], cwd=root, env={**env, 'RELEASE_TAG': tag}, capture_output=True)
@@ -59,7 +59,7 @@ def check_shell_behavior(build, arm64):
         subprocess.run(['bash', '-c', fallback], cwd=root, env={**env, 'RELEASE_TAG': tag}, check=True)
         body = (root / 'release-notes-for-tag.md').read_text(encoding='utf-8')
         sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-        require(tag in body and f'https://github.com/pierspad/vesta/commit/{sha}' in body,
+        require(tag in body and f'https://github.com/vesta-learning/vesta/commit/{sha}' in body,
                 'fallback must contain the literal tag and the checked-out source commit')
         require(not (root / 'unexpected-file').exists(), 'fallback interpreted the tag as shell code')
 

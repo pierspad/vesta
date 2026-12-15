@@ -22,7 +22,7 @@ media manifests; `vesta-flashcards` owns APKG deck creation:
 
 ```toml
 [dependencies]
-vesta-apkg = { git = "https://github.com/pierspad/vesta" }
+vesta-apkg = { git = "https://github.com/vesta-learning/vesta" }
 tempfile = "3"
 anyhow = "1"
 ```

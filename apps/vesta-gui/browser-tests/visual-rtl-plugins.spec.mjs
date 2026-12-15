@@ -239,7 +239,7 @@ function buildAll26WidgetsMainScreen() {
               type: "link",
               id: "repo_link",
               label: "Vesta Repository",
-              url: "https://github.com/pierspad/vesta",
+              url: "https://github.com/vesta-learning/vesta",
             },
             {
               type: "externalLink",

@@ -8,7 +8,7 @@ The crate is GUI-independent and depends on `anyhow`, `serde`, `encoding_rs`,
 
 ```toml
 [dependencies]
-vesta-parser = { git = "https://github.com/pierspad/vesta" }
+vesta-parser = { git = "https://github.com/vesta-learning/vesta" }
 ```
 
 ```rust

@@ -69,7 +69,7 @@ context, media/video-padding parameters, `--note-type`, `--target-language`,
 
 ```toml
 [dependencies]
-vesta-flashcards = { git = "https://github.com/pierspad/vesta" }
+vesta-flashcards = { git = "https://github.com/vesta-learning/vesta" }
 tokio          = { version = "1", features = ["full"] }
 tokio-util     = "0.7"
 ```

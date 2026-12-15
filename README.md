@@ -1,6 +1,6 @@
 # <img src="docs/fireplace.svg" alt="Vesta" height="42" align="absmiddle"> Vesta
 
-[![CI](https://github.com/pierspad/vesta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pierspad/vesta/actions/workflows/ci.yml) [![Build and Release](https://github.com/pierspad/vesta/actions/workflows/build.yml/badge.svg)](https://github.com/pierspad/vesta/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/pierspad/vesta)](https://github.com/pierspad/vesta/releases/latest)
+[![CI](https://github.com/vesta-learning/vesta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vesta-learning/vesta/actions/workflows/ci.yml) [![Build and Release](https://github.com/vesta-learning/vesta/actions/workflows/build.yml/badge.svg)](https://github.com/vesta-learning/vesta/actions/workflows/build.yml) [![Release](https://img.shields.io/github/v/release/vesta-learning/vesta)](https://github.com/vesta-learning/vesta/releases/latest)
 
 [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=github&style=flat)](https://github.com/sponsors/pierspad) [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Donate-yellow?logo=buymeacoffee)](https://buymeacoffee.com/pierspad) [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-ff5e5b?logo=ko-fi)](https://ko-fi.com/pierspad)
 
@@ -24,7 +24,7 @@ Deck generation, subtitle editing, local Whisper transcription, and PaddleOCR ru
 
 ## Get started
 
-[Download the latest release](https://github.com/pierspad/vesta/releases/latest) for **Windows** (x64 / ARM64), **macOS** (Apple silicon), or **Linux** (DEB, RPM, Arch, Flatpak). Branch build artifacts and installer tests are covered in [setup and installer testing](docs/SETUP_TESTING.md).
+[Download the latest release](https://github.com/vesta-learning/vesta/releases/latest) for **Windows** (x64 / ARM64), **macOS** (Apple silicon), or **Linux** (DEB, RPM, Arch, Flatpak). Branch build artifacts and installer tests are covered in [setup and installer testing](docs/SETUP_TESTING.md).
 
 1. Install **FFmpeg** and **FFprobe**, then complete the short first-run language setup.
 2. Open **Flashcards**, load your video or audio, and add your study-language subtitles (plus native subtitles if available).
@@ -93,7 +93,7 @@ For MCP clients, run `vesta-cli mcp` (or standalone `vesta-mcp`) as a local stdi
 Requires **Rust 1.99+**, **Node.js 22.12+**, npm, FFmpeg, and FFprobe (on Linux also a C/C++ compiler, CMake, pkg-config, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, and `librsvg2-dev`; see [whisper build requirements](docs/modules/vesta-transcribe.md) for GPU backends).
 
 ```bash
-git clone https://github.com/pierspad/vesta.git
+git clone https://github.com/vesta-learning/vesta.git
 cd vesta/apps/vesta-gui
 npm ci
 npx tauri dev
@@ -116,7 +116,7 @@ Tests, linters, Playwright checks, and release gates live in [CONTRIBUTING.md](C
 
 ## Plugins
 
-Plugins run out-of-process over JSON-RPC 2.0 stdio and render native UI through Vesta's declarative widgets without touching frontend code. Install from **Plugins → Local Folder / Repository URL**, use the first-party [Subtitles plugin](https://github.com/pierspad/subtitles-veplugin), or read the [Plugin SDK spec](docs/PLUGINS.md).
+Plugins run out-of-process over JSON-RPC 2.0 stdio and render native UI through Vesta's declarative widgets without touching frontend code. Install from **Plugins → Local Folder / Repository URL**, use the first-party [Subtitles plugin](https://github.com/vesta-learning/subtitles-veplugin), or read the [Plugin SDK spec](docs/PLUGINS.md).
 
 ## Contributing
 

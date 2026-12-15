@@ -87,7 +87,7 @@ Requires `ffmpeg` on PATH (or `--ffmpeg /path/to/ffmpeg`).
 
 ```toml
 [dependencies]
-vesta-transcribe = { git = "https://github.com/pierspad/vesta" }
+vesta-transcribe = { git = "https://github.com/vesta-learning/vesta" }
 anyhow = "1"
 tokio          = { version = "1", features = ["full"] }
 tokio-util     = "0.7"

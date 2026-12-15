@@ -13,8 +13,8 @@ edition = "2024"
 rust-version = "1.99"
 authors = ["Pierpaolo Spadafora <pierpaolospadafora@proton.me>"]
 license = "GPL-3.0-only"
-repository = "https://github.com/pierspad/vesta"
-homepage = "https://github.com/pierspad/vesta#readme"
+repository = "https://github.com/vesta-learning/vesta"
+homepage = "https://github.com/vesta-learning/vesta#readme"
 
 [workspace.dependencies]
 anyhow = "1.0"

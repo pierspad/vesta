@@ -587,7 +587,7 @@ External plugins execute untrusted code on the user's host machine. Vesta enforc
 
 ## 11. Developing with the Python SDK
 
-[Subtitles](https://github.com/pierspad/subtitles-veplugin) is a complete example
+[Subtitles](https://github.com/vesta-learning/subtitles-veplugin) is a complete example
 of a plugin maintained in its own repository. It demonstrates settings,
 credential guidance, native widgets, and integration with Vesta Flashcards.
 
@@ -661,6 +661,6 @@ python3 docs/plugin-sdk/vesta_plugin.py test ./my-plugin
    cd apps/vesta-gui && npx tauri dev
    ```
 2. Open the **Plugins** tab in the sidebar.
-3. Switch the install bar to **Local Folder** and select a plugin generated with the SDK, or choose **Repository URL** and paste `https://github.com/pierspad/subtitles-veplugin` for the first-party Subtitles example.
+3. Switch the install bar to **Local Folder** and select a plugin generated with the SDK, or choose **Repository URL** and paste `https://github.com/vesta-learning/subtitles-veplugin` for the first-party Subtitles example.
 4. Click **Install Plugin**, review the manifest and requested permissions, and click **Confirm & Install**.
 5. Click **Open** on the installed plugin card (or use the 2x2 action icons to update, view details, open settings, or uninstall).

@@ -43,7 +43,7 @@ The optional `vesta-mcp` server lets compatible assistants inspect subtitles, li
 **As a binary** — build the CLI you need and its required dependency closure:
 
 ```bash
-git clone https://github.com/pierspad/vesta && cd vesta
+git clone https://github.com/vesta-learning/vesta && cd vesta
 cargo build --release -p vesta-flashcards-cli
 ./target/release/vesta-flashcards --help
 ```
@@ -53,7 +53,7 @@ cargo build --release -p vesta-flashcards-cli
 
 ```toml
 [dependencies]
-vesta-flashcards = { git = "https://github.com/pierspad/vesta" }
+vesta-flashcards = { git = "https://github.com/vesta-learning/vesta" }
 ```
 
 Vendoring requires the crate's dependency closure, not only its folder:

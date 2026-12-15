@@ -20,7 +20,7 @@ and concurrent publication. No real remote assets are needed.
 
 ```toml
 [dependencies]
-vesta-download = { git = "https://github.com/pierspad/vesta" }
+vesta-download = { git = "https://github.com/vesta-learning/vesta" }
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
 ```

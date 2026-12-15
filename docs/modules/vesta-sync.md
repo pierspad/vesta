@@ -49,7 +49,7 @@ For automatic anchor discovery from media use the
 
 ```toml
 [dependencies]
-vesta-sync = { git = "https://github.com/pierspad/vesta" }
+vesta-sync = { git = "https://github.com/vesta-learning/vesta" }
 anyhow = "1"
 ```
 

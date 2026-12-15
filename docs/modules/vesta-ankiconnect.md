@@ -22,7 +22,7 @@ Asynchronous HTTP client for direct integration with local Anki instances via th
 
 ```toml
 [dependencies]
-vesta-ankiconnect = { git = "https://github.com/pierspad/vesta" }
+vesta-ankiconnect = { git = "https://github.com/vesta-learning/vesta" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 

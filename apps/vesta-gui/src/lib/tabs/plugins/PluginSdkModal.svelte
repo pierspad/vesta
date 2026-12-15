@@ -36,7 +36,7 @@
       <div class="flex items-center gap-2">
         <button
           type="button"
-          onclick={() => void openUrl("https://github.com/pierspad/vesta/blob/main/docs/PLUGINS.md")}
+          onclick={() => void openUrl("https://github.com/vesta-learning/vesta/blob/main/docs/PLUGINS.md")}
           class="btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1.5 cursor-pointer"
           title="docs/PLUGINS.md"
         >

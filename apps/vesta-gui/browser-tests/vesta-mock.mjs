@@ -201,7 +201,7 @@ mockIPC((command, args) => {
         headers: [["content-type", "application/json"]],
         body: JSON.stringify({
           tag_name: "v0.34.0",
-          html_url: "https://github.com/pierspad/vesta/releases/tag/v0.34.0",
+          html_url: "https://github.com/vesta-learning/vesta/releases/tag/v0.34.0",
           body: "Release notes fixture",
           data: [],
           models: [],
