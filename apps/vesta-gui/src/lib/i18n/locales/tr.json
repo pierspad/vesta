@@ -168,7 +168,7 @@
   "flashcards.cancelled": "Oluşturma iptal edildi",
   "flashcards.skipDuplicates": "Bu bölümde tekrarlanan cümleleri atla",
   "flashcards.skipAnki": "Anki’de bulunan cümleleri atla",
-  "flashcards.ankiRequired": "AnkiConnect’i yükleyin ve Anki’yi istediğiniz profille açın.",
+  "flashcards.ankiRequired": "Anki çevrimdışı. Koleksiyon kontrolü duraklatıldı. AnkiConnect (2055492159) eklentisini kurun, Anki’yi doğru profille yeniden başlatın ve tekrar deneyin.",
   "flashcards.ankiMatchHint": "Expression, Sentence ve seçilen not türünün ifade alanındaki tam cümleleri karşılaştırır.",
   "flashcards.cardFilters": "Kart Filtreleri",
   "flashcards.cardsGenerated": "kart oluşturuldu",

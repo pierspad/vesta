@@ -2,12 +2,13 @@
   import type { Snippet } from "svelte";
   import WorkflowWorkspace from "$lib/components/WorkflowWorkspace.svelte";
   import type { PanelId } from "$lib/utils/flashcardLayout";
-  let { columns, easyMode, files, panel }: {
-    columns: 1 | 2 | 3; easyMode: boolean; files: Snippet; panel: Snippet<[PanelId]>;
+  let { columns, easyMode, files, sentences, panel }: {
+    columns: 1 | 2 | 3; easyMode: boolean; files: Snippet; sentences?: Snippet; panel: Snippet<[PanelId]>;
   } = $props();
 </script>
 
 <WorkflowWorkspace {files}>
+  {@render sentences?.()}
   <div class="panels-grid" data-columns={columns} data-easy={easyMode} role="list">
     <div class="relative min-w-0 self-start z-40" role="listitem">{@render panel("audioClips")}</div>
     <div class="secondary">

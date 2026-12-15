@@ -168,7 +168,7 @@
   "flashcards.cancelled": "Generazione annullata",
   "flashcards.skipDuplicates": "Salta le frasi ripetute nello stesso episodio",
   "flashcards.skipAnki": "Salta le frasi già presenti in Anki",
-  "flashcards.ankiRequired": "Installa AnkiConnect e apri Anki con il profilo desiderato.",
+  "flashcards.ankiRequired": "Anki non è raggiungibile. Il controllo della raccolta è sospeso. Installa AnkiConnect (2055492159), riavvia Anki con il profilo giusto e riprova.",
   "flashcards.ankiMatchHint": "Confronta la frase intera nei campi Expression, Sentence e nel campo della frase del tipo di nota selezionato.",
   "flashcards.cardFilters": "Filtri delle schede",
   "flashcards.cardsGenerated": "schede generate",

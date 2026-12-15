@@ -168,7 +168,7 @@
   "flashcards.cancelled": "Generación cancelada",
   "flashcards.skipDuplicates": "Omitir frases repetidas en este episodio",
   "flashcards.skipAnki": "Omitir frases que ya están en Anki",
-  "flashcards.ankiRequired": "Instala AnkiConnect y abre Anki con el perfil deseado.",
+  "flashcards.ankiRequired": "Anki no responde. Se ha pausado la revisión de la colección. Instala AnkiConnect (2055492159), reinicia Anki con el perfil correcto y vuelve a intentarlo.",
   "flashcards.ankiMatchHint": "Compara frases completas en Expression, Sentence y el campo de expresión del tipo de nota elegido.",
   "flashcards.cardFilters": "Filtros de tarjetas",
   "flashcards.cardsGenerated": "tarjetas generadas",

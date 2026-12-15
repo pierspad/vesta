@@ -168,7 +168,7 @@
   "flashcards.cancelled": "生成已取消",
   "flashcards.skipDuplicates": "跳过本集中的重复句子",
   "flashcards.skipAnki": "跳过 Anki 中已有的句子",
-  "flashcards.ankiRequired": "请安装 AnkiConnect 并用所需的配置文件打开 Anki。",
+  "flashcards.ankiRequired": "无法连接到 Anki，已暂停检查集合。请安装 AnkiConnect（2055492159），使用正确的用户配置重启 Anki 后重试。",
   "flashcards.ankiMatchHint": "匹配 Expression、Sentence 和所选笔记类型的表达字段中的完整句子。",
   "flashcards.cardFilters": "卡片过滤器",
   "flashcards.cardsGenerated": "张卡片已生成",

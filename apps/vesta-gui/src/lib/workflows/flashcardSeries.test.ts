@@ -195,7 +195,7 @@ it("uses the saved global language when a resolved manual note type has no langu
 
 it("reuses Anki matches across episodes and skips fully filtered episodes", async () => {
  const run = options();
- Object.assign(run.cardFilters, {enabled: true, excludeDuplicates: true, excludeInAnki: true});
+ Object.assign(run.cardFilters, {enabled: false, excludeDuplicates: true, excludeInAnki: true});
  run.ankiStore.sentenceHashes = vi.fn().mockResolvedValue(["hash"]);
  run.invoke = vi.fn().mockResolvedValueOnce({success: false, message: "No active subtitle lines after filtering", cards_generated: 0}).mockResolvedValue(response);
  await runFlashcardSeries(run);

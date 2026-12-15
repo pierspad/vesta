@@ -168,7 +168,7 @@
   "flashcards.cancelled": "Генерация отменена",
   "flashcards.skipDuplicates": "Пропускать повторные фразы в этой серии",
   "flashcards.skipAnki": "Пропускать фразы, уже имеющиеся в Anki",
-  "flashcards.ankiRequired": "Установите AnkiConnect и откройте нужный профиль в Anki.",
+  "flashcards.ankiRequired": "Anki недоступен. Проверка коллекции приостановлена. Установите AnkiConnect (2055492159), перезапустите Anki с нужным профилем и повторите попытку.",
   "flashcards.ankiMatchHint": "Сравниваются целые фразы в полях Expression, Sentence и поле выражения выбранного типа заметки.",
   "flashcards.cardFilters": "Фильтры карт",
   "flashcards.cardsGenerated": "карточек создано",

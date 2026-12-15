@@ -168,7 +168,7 @@
   "flashcards.cancelled": "Generowanie anulowane",
   "flashcards.skipDuplicates": "Pomiń powtarzające się zdania w tym odcinku",
   "flashcards.skipAnki": "Pomiń zdania już dostępne w Anki",
-  "flashcards.ankiRequired": "Zainstaluj AnkiConnect i otwórz Anki z wybranym profilem.",
+  "flashcards.ankiRequired": "Anki jest niedostępne. Sprawdzanie kolekcji wstrzymano. Zainstaluj AnkiConnect (2055492159), uruchom ponownie Anki z właściwym profilem i spróbuj jeszcze raz.",
   "flashcards.ankiMatchHint": "Porównuje całe zdania w polach Expression, Sentence i polu wyrażenia wybranego typu notatki.",
   "flashcards.cardFilters": "Filtry fiszek",
   "flashcards.cardsGenerated": "kart wygenerowano",

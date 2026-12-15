@@ -26,6 +26,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("previews selected files and exports flashcards", async ({ page }, testInfo) => {
+  await page.getByRole("switch", { name: "Skip repeated sentences in this episode" }).click();
+  await page.getByRole("switch", { name: "Skip sentences already in Anki" }).click();
   await previewButton(page).click();
   const dialog = page.getByRole("dialog", { name: "Preview Cards" });
   await expect(dialog).toBeFocused();
@@ -42,6 +44,8 @@ test("previews selected files and exports flashcards", async ({ page }, testInfo
   await expect.poll(() => callsFor(page, "flashcard_generate")).toMatchObject([{
     args: { config: { ...config, target_subs_path: "/fixtures/preview-target.srt" } },
   }]);
+  expect(await callsFor(page, "ankiconnect_sentence_hashes")).toHaveLength(0);
+  expect((await callsFor(page, "flashcard_generate"))[0].args.config.filters.exclude_duplicates_subs1).toBe(false);
   expect(await callsFor(page, "save_temp_subtitles")).toMatchObject([{
     args: { useNative: false, lines: [{ subs1_text: "Synthetic subtitle for the browser test" }] },
   }]);
@@ -93,8 +97,9 @@ test("exports bilingual dueling subtitles from preview", async ({ page }) => {
   await expect.poll(() => callsFor(page, "flashcard_export_dueling")).toMatchObject([{
     args: {
       config: {
-        target_subs_path: "/fixtures/preview-target.srt",
-        native_subs_path: "/fixtures/preview-native.srt",
+        target_subs_path: "/fixtures/Episode01.ja.srt",
+        native_subs_path: "/fixtures/Episode01.en.srt",
+        filters: { exclude_duplicates_subs1: true, excluded_sentence_hashes: ["sample-hash"] },
       },
       options: {
         format: "ass",
@@ -151,20 +156,26 @@ test("supports per-episode media overrides, unified multi-episode APKG merge, an
 });
 
 test("sentence filters recover from offline Anki and reach preview and export", async ({ page }) => {
-  await page.evaluate(() => { window.browserFixture.ankiOffline = true; });
-  await page.getByRole("switch", { name: "Expert Mode" }).click();
-  await page.getByRole("button", { name: "Card Filters", exact: true }).click();
+  await page.evaluate(() => {
+    window.browserFixture.ankiOffline = true;
+    window.dispatchEvent(new Event("focus"));
+  });
   const repeated = page.getByRole("switch", { name: "Skip repeated sentences in this episode" });
   const collection = page.getByRole("switch", { name: "Skip sentences already in Anki" });
-  await expect(repeated).not.toBeChecked();
-  await expect(collection).toBeDisabled();
-  await expect(page.getByText(/Install AnkiConnect and open Anki/)).toBeVisible();
-  await repeated.click();
+  await expect(repeated).toBeChecked();
+  await expect(collection).toBeChecked();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(page.getByText(/Collection checks are paused/)).toBeVisible();
+  await retry.click();
+  await expect(page.getByText(/Collection checks are paused/)).toHaveCount(2);
+  await previewButton(page).click();
+  await expect(page.getByRole("dialog", { name: "Preview Cards" })).toBeVisible();
+  expect((await callsFor(page, "ankiconnect_sentence_hashes"))).toHaveLength(0);
+  await page.keyboard.press("Escape");
   await page.evaluate(() => { window.browserFixture.ankiOffline = false; });
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(collection).toBeEnabled();
-  await expect(collection).not.toBeChecked();
-  await collection.click();
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await expect(collection).toBeChecked();
   await previewButton(page).click();
   await expect(page.getByRole("dialog", { name: "Preview Cards" })).toBeVisible();
   const filters = { exclude_duplicates_subs1: true, excluded_sentence_hashes: ["sample-hash"] };

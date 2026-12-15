@@ -168,7 +168,7 @@
   "flashcards.cancelled": "Generierung abgebrochen",
   "flashcards.skipDuplicates": "Wiederholte Sätze in dieser Folge überspringen",
   "flashcards.skipAnki": "Bereits in Anki vorhandene Sätze überspringen",
-  "flashcards.ankiRequired": "Installiere AnkiConnect und öffne Anki mit dem gewünschten Profil.",
+  "flashcards.ankiRequired": "Anki ist nicht erreichbar. Die Sammlungsprüfung pausiert. Installiere AnkiConnect (2055492159), starte Anki mit dem richtigen Profil neu und versuche es erneut.",
   "flashcards.ankiMatchHint": "Vergleicht ganze Sätze in Expression, Sentence und dem Ausdrucksfeld des gewählten Notiztyps.",
   "flashcards.cardFilters": "Lernkartenfilter",
   "flashcards.cardsGenerated": "Karten generiert",

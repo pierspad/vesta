@@ -168,7 +168,7 @@
   "flashcards.cancelled": "生成をキャンセルしました",
   "flashcards.skipDuplicates": "このエピソード内で重複する文をスキップ",
   "flashcards.skipAnki": "Anki にある文をスキップ",
-  "flashcards.ankiRequired": "AnkiConnect をインストールし、使用するプロファイルで Anki を開いてください。",
+  "flashcards.ankiRequired": "Anki に接続できないため、コレクションの照合を一時停止しています。AnkiConnect（2055492159）をインストールし、目的のプロファイルで Anki を再起動して再試行してください。",
   "flashcards.ankiMatchHint": "Expression、Sentence、選択したノートタイプの表現フィールドで文全体を照合します。",
   "flashcards.cardFilters": "カードフィルター",
   "flashcards.cardsGenerated": "枚のカードを生成",

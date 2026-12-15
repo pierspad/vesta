@@ -168,7 +168,7 @@
   "flashcards.cancelled": "Generatie geannuleerd",
   "flashcards.skipDuplicates": "Herhaalde zinnen in deze aflevering overslaan",
   "flashcards.skipAnki": "Zinnen overslaan die al in Anki staan",
-  "flashcards.ankiRequired": "Installeer AnkiConnect en open Anki met het gewenste profiel.",
+  "flashcards.ankiRequired": "Anki is offline. De collectiecontrole is gepauzeerd. Installeer AnkiConnect (2055492159), herstart Anki met het juiste profiel en probeer het opnieuw.",
   "flashcards.ankiMatchHint": "Vergelijkt volledige zinnen in Expression, Sentence en het uitdrukkingsveld van het gekozen notitietype.",
   "flashcards.cardFilters": "Kaartfilters",
   "flashcards.cardsGenerated": "kaarten gegenereerd",

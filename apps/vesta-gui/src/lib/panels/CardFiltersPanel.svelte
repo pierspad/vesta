@@ -1,8 +1,5 @@
 <script lang="ts">
-  import { ankiStore } from "$lib/stores/ankiStore.svelte";
   import PluginSlot from "$lib/components/PluginSlot.svelte";
-  import ToggleRow from "$lib/components/ToggleRow.svelte";
-  import { untrack } from "svelte";
   import { numberControl } from "$lib/utils/numberControl";
   import { locale } from "$lib/i18n";
   import type { CardFilterSettings } from "$lib/types/flashcardFilterTypes";
@@ -16,18 +13,6 @@
   let { active = true, filters = $bindable(), hasAnyFiles, hintLoadTargetFirst }: Props = $props();
 
   let t = $derived($locale);
-  let online = $derived(ankiStore.status === "online");
-  $effect(() => {
-    if (hasAnyFiles && filters.enabled) {
-      const refresh = () => { void ankiStore.checkConnection(true); };
-      untrack(refresh);
-      window.addEventListener("focus", refresh);
-      return () => window.removeEventListener("focus", refresh);
-    }
-  });
-  $effect(() => {
-    if (ankiStore.status === "offline" && filters.excludeInAnki) filters.excludeInAnki = false;
-  });
 </script>
 
 <div
@@ -62,22 +47,6 @@
 
   {#if filters.enabled}
   <div class="space-y-3">
-    <div class="space-y-2 text-sm">
-      <ToggleRow label={t("flashcards.skipDuplicates")} accent="amber" wrapLabel
-        checked={!!filters.excludeDuplicates} onchange={(value) => { filters.excludeDuplicates = value; }} />
-      <div title={online ? t("flashcards.ankiMatchHint") : t("flashcards.ankiRequired")}>
-        <ToggleRow label={t("flashcards.skipAnki")} accent="amber" wrapLabel disabled={!online}
-          checked={online && !!filters.excludeInAnki} onchange={(value) => { filters.excludeInAnki = value; }} />
-      </div>
-      {#if ankiStore.status === "offline" || filters.excludeInAnki}
-        <p class="text-xs text-gray-400">{t(online ? "flashcards.ankiMatchHint" : "flashcards.ankiRequired")}</p>
-      {/if}
-      {#if ankiStore.status === "offline"}
-        <button type="button" class="text-xs underline" onclick={() => void ankiStore.checkConnection()}>
-          {t("common.retry")}
-        </button>
-      {/if}
-    </div>
     <PluginSlot point="flashcards.filter" {active} bind:requests={filters.pluginFilters} />
     <!-- Length Filter -->
     <div class="space-y-2">

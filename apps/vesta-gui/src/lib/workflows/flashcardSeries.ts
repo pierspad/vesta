@@ -129,7 +129,7 @@ export async function runFlashcardSeries(options: FlashcardSeriesOptions) {
       if (isCancelled()) { recordCancellation(); break; }
 
       epConfig.dictionary_lookup = ankiStore.dictionaryLookup ?? true;
-      if (cardFilters.enabled && cardFilters.excludeInAnki) {
+      if (cardFilters.excludeInAnki) {
         if (!ankiStore.sentenceHashes) throw new Error(t("flashcards.ankiRequired"));
         const field = epConfig.field_names.expression;
         const hashes = sentenceSets.get(field) ?? await ankiStore.sentenceHashes(field);
@@ -156,7 +156,7 @@ export async function runFlashcardSeries(options: FlashcardSeriesOptions) {
             `✓ #${epNum}: ${res.cards_generated} ${t("flashcards.cardsGenerated")}`,
             "success",
           );
-        } else if (cardFilters.enabled && (cardFilters.excludeInAnki || cardFilters.pluginFilters?.length) &&
+        } else if ((cardFilters.excludeInAnki || epConfig.plugin_filters?.length) &&
           res.message === "No active subtitle lines after filtering") {
           generationStore.addLog(`#${epNum}: ${t("flashcards.noActiveLines")}`, "info");
         } else {

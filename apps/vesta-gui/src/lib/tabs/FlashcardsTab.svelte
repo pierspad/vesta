@@ -16,6 +16,7 @@
   import type { AudioTrackInfo } from "$lib/types/flashcardMediaTypes";
   import { ankiStore } from "$lib/stores/ankiStore.svelte";
   import PluginSlot from "$lib/components/PluginSlot.svelte";
+  import SentenceOptions from "$lib/panels/SentenceOptions.svelte";
   import CardFiltersPanel from "$lib/panels/CardFiltersPanel.svelte";
   import AudioClipsPanel from "$lib/panels/AudioClipsPanel.svelte";
   import SnapshotsPanel from "$lib/panels/SnapshotsPanel.svelte";
@@ -296,13 +297,20 @@
     });
   }
 
+  // Only a confirmed offline state can bypass the requested collection check.
+  const useAnkiSentences = $derived(settings.cardFilters.excludeInAnki && ankiStore.status !== "offline");
+
+  function exportFilters() {
+    return { ...$state.snapshot(settings.cardFilters), excludeInAnki: useAnkiSentences };
+  }
+
   const flashcardPreview = new FlashcardPreviewController({
     isBusy: () => generationStore.isBusy,
     canPreview: () => canRunFlashcards,
     isLoading: () => previewStore.loading,
     buildConfig,
     load: (config, onLoaded) => previewStore.load(config, onLoaded,
-      settings.cardFilters.enabled && settings.cardFilters.excludeInAnki
+      useAnkiSentences
         ? async () => {
             config.filters.excluded_sentence_hashes = await ankiStore.sentenceHashes(config.field_names.expression);
           }
@@ -331,7 +339,7 @@
       ep,
       fromPreview,
       outputDir,
-      cardFilters: $state.snapshot(settings.cardFilters),
+      cardFilters: exportFilters(),
       mediaSettings: $state.snapshot(settings.mediaSettings),
       videoHwAccel: settings.videoHwAccel,
       activeNoteType,
@@ -348,7 +356,7 @@
       episodes: $state.snapshot(episodeCtrl.episodes),
       subtitleLanguages: settings.subtitleLanguages,
       outputDir,
-      cardFilters: $state.snapshot(settings.cardFilters),
+      cardFilters: exportFilters(),
       mediaSettings: $state.snapshot(settings.mediaSettings),
       videoHwAccel: settings.videoHwAccel,
       activeNoteType,
@@ -556,6 +564,9 @@
 
   <div bind:this={layoutHostEl} class="flex min-h-0 flex-1 flex-col">
     <FlashcardsWorkspace columns={effectiveColumnCount} {easyMode} panel={panelContent}>
+      {#snippet sentences()}
+        <SentenceOptions {hasAnyFiles} bind:filters={settings.cardFilters} />
+      {/snippet}
       {#snippet files()}{@render panelContent("files")}{/snippet}
     </FlashcardsWorkspace>
   </div>
