@@ -9,8 +9,8 @@ import * as vestaConfig from "$lib/config/vestaConfig";
 
 export type UpdateStatus = "idle" | "checking" | "available" | "current" | "error" | "disabled" | "offline";
 
-const RELEASE_API_URL = "https://api.github.com/repos/pierspad/vesta/releases/latest";
-const RELEASES_LIST_API_URL = "https://api.github.com/repos/pierspad/vesta/releases?per_page=10";
+const RELEASE_API_URL = "https://api.github.com/repositories/1087904685/releases/latest";
+const RELEASES_LIST_API_URL = "https://api.github.com/repositories/1087904685/releases?per_page=10";
 const RELEASES_PAGE_URL = "https://github.com/pierspad/vesta/releases";
 
 /** Self-contained "overview" card: startup auto-check toggle + manual check
@@ -81,7 +81,7 @@ class UpdateCheckerStore {
 
     this.installedNotesInFlight = true;
     try {
-      const url = `https://api.github.com/repos/pierspad/vesta/releases/tags/${encodeURIComponent(tag)}`;
+      const url = `https://api.github.com/repositories/1087904685/releases/tags/${encodeURIComponent(tag)}`;
       const response = await tauriFetch(url, {
         method: "GET",
         headers: { "Accept": "application/vnd.github+json", "User-Agent": "Vesta-update-check" },

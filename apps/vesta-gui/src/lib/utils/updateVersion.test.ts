@@ -16,6 +16,7 @@ describe('update versions', () => {
   });
   it('accepts only official stable release pages', () => {
     expect(officialReleaseUrl('https://github.com/pierspad/vesta/releases/tag/v1.2.3')).toBeTruthy();
+    expect(officialReleaseUrl('https://github.com/vesta-learning/vesta/releases/tag/v1.2.3')).toBeTruthy();
     for (const url of ['https://example.com/pierspad/vesta/releases/tag/v1.2.3', 'https://github.com/other/app/releases/tag/v1.2.3', 'https://github.com/pierspad/vesta/releases/tag/v1.2.3-dev.1', 'https://user@github.com/pierspad/vesta/releases/tag/v1.2.3', 'javascript:alert(1)']) expect(officialReleaseUrl(url)).toBeNull();
   });
 });
@@ -25,6 +26,8 @@ describe('installer availability', () => {
     const { selectInstaller } = await import('./updateVersion');
     const asset = { name: 'vesta_1.2.3_x64-setup.exe', browser_download_url: 'https://github.com/pierspad/vesta/releases/download/v1.2.3/vesta_1.2.3_x64-setup.exe', digest: `sha256:${'a'.repeat(64)}`, size: 100 };
     expect(selectInstaller([asset], 'windows', 'x86_64', 'v1.2.3')).toBe(asset);
+    const moved = { ...asset, browser_download_url: asset.browser_download_url.replace('pierspad', 'vesta-learning') };
+    expect(selectInstaller([moved], 'windows', 'x86_64', 'v1.2.3')).toBe(moved);
     expect(selectInstaller([asset], 'windows', 'aarch64', 'v1.2.3')).toBeUndefined();
     expect(selectInstaller([asset], 'aur', 'x86_64', 'v1.2.3')).toBeUndefined();
     expect(selectInstaller([{ ...asset, digest: undefined }], 'windows', 'x86_64', 'v1.2.3')).toBeUndefined();

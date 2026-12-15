@@ -31,7 +31,7 @@ export function officialReleaseUrl(url: string | undefined): string | null {
   try {
     const parsed = new URL(url);
     return parsed.origin === 'https://github.com' && !parsed.username && !parsed.password &&
-      /^\/pierspad\/vesta\/releases\/tag\/v?\d+\.\d+\.\d+$/.test(parsed.pathname)
+      /^\/(?:pierspad|vesta-learning)\/vesta\/releases\/tag\/v?\d+\.\d+\.\d+$/.test(parsed.pathname)
       ? parsed.href : null;
   } catch { return null; }
 }
@@ -58,6 +58,10 @@ export function selectInstaller(assets: UpdateAsset[], channel: string, arch: st
     const name = asset.name.toLowerCase();
     return name.endsWith(extension) && markers.some(marker => name.includes(marker)) &&
       /^sha256:[a-f\d]{64}$/i.test(asset.digest || '') && asset.size > 0 && asset.size <= 512 * 1024 * 1024 &&
-      asset.browser_download_url.startsWith(`https://github.com/pierspad/vesta/releases/download/${version}/`);
+      ['pierspad', 'vesta-learning'].some(owner => {
+        const prefix = `https://github.com/${owner}/vesta/releases/download/${version}/`;
+        const url = asset.browser_download_url;
+        return url.startsWith(prefix) && /^[^/?#\\]+$/.test(url.slice(prefix.length));
+      });
   });
 }

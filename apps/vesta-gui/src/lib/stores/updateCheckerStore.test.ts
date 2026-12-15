@@ -67,7 +67,7 @@ describe('update checker', () => {
     const updates = await store();
     await updates.checkForUpdates();
     expect(updates.updateStatus).toBe('available');
-    expect(mocks.fetch.mock.calls.map(call => call[0])).toEqual(['https://api.github.com/repos/pierspad/vesta/releases/latest', 'https://github.com/pierspad/vesta/releases/latest']);
+    expect(mocks.fetch.mock.calls.map(call => call[0])).toEqual(['https://api.github.com/repositories/1087904685/releases/latest', 'https://github.com/pierspad/vesta/releases/latest']);
   });
   it('deduplicates concurrent update checks', async () => {
     let resolve!: (value: unknown) => void;
@@ -118,7 +118,7 @@ describe('update checker', () => {
     expect(updates.releaseNotes).toBe('Newer v0.34.1 notes');
     expect(updates.installedReleaseNotes).toBe('');
     await updates.loadInstalledReleaseNotes();
-    expect(mocks.fetch.mock.calls[1][0]).toBe('https://api.github.com/repos/pierspad/vesta/releases/tags/v0.33.0');
+    expect(mocks.fetch.mock.calls[1][0]).toBe('https://api.github.com/repositories/1087904685/releases/tags/v0.33.0');
     expect(updates.installedReleaseNotes).toBe('Installed v0.33.0 notes');
   });
   it('skips an incomplete latest release with no binary assets and falls back to the latest release with assets', async () => {

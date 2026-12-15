@@ -13,8 +13,10 @@ static UPDATE_CLIENT: std::sync::LazyLock<Result<reqwest::Client, String>> =
             .map_err(|e| e.to_string())
     });
 
-const RELEASE_API: &str = "https://api.github.com/repos/pierspad/vesta/releases/latest";
-const RELEASE_TAG_API_PREFIX: &str = "https://api.github.com/repos/pierspad/vesta/releases/tags/";
+// Repository ID survives a GitHub ownership transfer.
+const RELEASE_API: &str = "https://api.github.com/repositories/1087904685/releases/latest";
+const RELEASE_TAG_API_PREFIX: &str =
+    "https://api.github.com/repositories/1087904685/releases/tags/";
 static INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 struct InstallGuard;
 impl Drop for InstallGuard {
@@ -117,14 +119,18 @@ fn expected_digest(asset: &ReleaseAsset) -> Result<String, String> {
 
 fn validate_installer_url(url_str: &str, tag_name: &str) -> Result<(), String> {
     let parsed = reqwest::Url::parse(url_str).map_err(|_| "Invalid installer URL".to_string())?;
-    let expected_prefix = format!("/pierspad/vesta/releases/download/{tag_name}/");
+    let valid_path = ["pierspad", "vesta-learning"].iter().any(|owner| {
+        parsed
+            .path()
+            .strip_prefix(&format!("/{owner}/vesta/releases/download/{tag_name}/"))
+            .is_some_and(|asset| !asset.is_empty() && !asset.contains('/'))
+    });
     if parsed.scheme() != "https"
         || parsed.host_str() != Some("github.com")
         || parsed.port().is_some()
         || !parsed.username().is_empty()
         || parsed.password().is_some()
-        || !parsed.path().starts_with(&expected_prefix)
-        || parsed.path().len() <= expected_prefix.len()
+        || !valid_path
         || parsed
             .path_segments()
             .is_some_and(|mut segs| segs.any(|segment| segment == ".."))
@@ -307,7 +313,16 @@ mod tests {
             )
             .is_ok()
         );
+        assert!(
+            validate_installer_url(
+                "https://github.com/vesta-learning/vesta/releases/download/v0.34.1/vesta.deb",
+                "v0.34.1"
+            )
+            .is_ok()
+        );
         for bad in [
+            "https://github.com/vesta-learning/other/releases/download/v0.34.1/vesta.deb",
+            "https://github.com/unrelated/vesta/releases/download/v0.34.1/vesta.deb",
             "http://github.com/pierspad/vesta/releases/download/v0.34.1/a.deb",
             "https://github.com@evil.example/pierspad/vesta/releases/download/v0.34.1/a.deb",
             "https://github.com:8443/pierspad/vesta/releases/download/v0.34.1/a.deb",
