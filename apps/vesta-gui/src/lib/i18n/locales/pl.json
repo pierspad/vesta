@@ -168,6 +168,7 @@
   "flashcards.cancelled": "Generowanie anulowane",
   "flashcards.duplicates": "Powtarzające się zdania",
   "flashcards.ankiPaused": "Sprawdzanie wstrzymane. Otwórz Anki z AnkiConnect (2055492159). Vesta ponawia próbę co 30 sekund.",
+  "flashcards.skipDuplicatesEach": "Pomijaj powtarzające się zdania w każdym pliku osobno",
   "flashcards.skipDuplicates": "Pomiń powtarzające się zdania w tym odcinku",
   "flashcards.skipAnki": "Pomiń zdania już dostępne w Anki",
   "flashcards.ankiRequired": "Anki jest niedostępne. Sprawdzanie kolekcji wstrzymano. Zainstaluj AnkiConnect (2055492159), uruchom ponownie Anki z właściwym profilem i spróbuj jeszcze raz.",

@@ -168,6 +168,7 @@
   "flashcards.cancelled": "Oluşturma iptal edildi",
   "flashcards.duplicates": "Tekrarlanan cümleler",
   "flashcards.ankiPaused": "Kontrol duraklatıldı. Anki’yi AnkiConnect (2055492159) ile açın. Vesta her 30 saniyede bir yeniden dener.",
+  "flashcards.skipDuplicatesEach": "Her dosyadaki tekrarlanan cümleleri atla",
   "flashcards.skipDuplicates": "Bu bölümde tekrarlanan cümleleri atla",
   "flashcards.skipAnki": "Anki’de bulunan cümleleri atla",
   "flashcards.ankiRequired": "Anki çevrimdışı. Koleksiyon kontrolü duraklatıldı. AnkiConnect (2055492159) eklentisini kurun, Anki’yi doğru profille yeniden başlatın ve tekrar deneyin.",

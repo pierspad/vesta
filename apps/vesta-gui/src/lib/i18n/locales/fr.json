@@ -168,6 +168,7 @@
   "flashcards.cancelled": "Génération annulée",
   "flashcards.duplicates": "Phrases en double",
   "flashcards.ankiPaused": "Vérification suspendue. Ouvrez Anki avec AnkiConnect (2055492159). Vesta réessaie toutes les 30 secondes.",
+  "flashcards.skipDuplicatesEach": "Ignorer les phrases répétées dans chaque fichier",
   "flashcards.skipDuplicates": "Ignorer les phrases répétées dans cet épisode",
   "flashcards.skipAnki": "Ignorer les phrases déjà dans Anki",
   "flashcards.ankiRequired": "Anki est inaccessible. La vérification de la collection est suspendue. Installez AnkiConnect (2055492159), redémarrez Anki avec le bon profil et réessayez.",

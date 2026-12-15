@@ -13,6 +13,7 @@
   import { uiMode } from "$lib/stores/uiModeStore.svelte";
   import { fontStore } from "$lib/stores/fontStore.svelte";
   import { previewStore } from "$lib/stores/previewStore.svelte";
+  import { mediaForMode } from "$lib/types/flashcardMediaTypes";
   import type { AudioTrackInfo } from "$lib/types/flashcardMediaTypes";
   import { ankiStore } from "$lib/stores/ankiStore.svelte";
   import PluginSlot from "$lib/components/PluginSlot.svelte";
@@ -289,7 +290,7 @@
       ep: episodeCtrl.episodes[0],
       outputDir,
       cardFilters: settings.cardFilters,
-      mediaSettings: settings.mediaSettings,
+      mediaSettings: mediaForMode(settings.mediaSettings, easyMode),
       videoHwAccel: settings.videoHwAccel,
       activeNoteType,
       getEpisodeNoteType: settings.getEpisodeNoteType,
@@ -341,6 +342,7 @@
       outputDir,
       cardFilters: exportFilters(),
       mediaSettings: $state.snapshot(settings.mediaSettings),
+      easyMode,
       videoHwAccel: settings.videoHwAccel,
       activeNoteType,
       getEpisodeNoteType: settings.getEpisodeNoteType,
@@ -358,6 +360,7 @@
       outputDir,
       cardFilters: exportFilters(),
       mediaSettings: $state.snapshot(settings.mediaSettings),
+      easyMode,
       videoHwAccel: settings.videoHwAccel,
       activeNoteType,
       automaticNoteType,
@@ -565,7 +568,7 @@
   <div bind:this={layoutHostEl} class="flex min-h-0 flex-1 flex-col">
     <FlashcardsWorkspace columns={effectiveColumnCount} {easyMode} panel={panelContent}>
       {#snippet sentences()}
-        <SentenceOptions {hasAnyFiles} bind:filters={settings.cardFilters} />
+        <SentenceOptions multiple={episodeCtrl.episodes.length > 1} {hasAnyFiles} bind:filters={settings.cardFilters} />
       {/snippet}
       {#snippet files()}{@render panelContent("files")}{/snippet}
     </FlashcardsWorkspace>

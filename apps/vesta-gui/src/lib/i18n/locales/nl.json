@@ -168,6 +168,7 @@
   "flashcards.cancelled": "Generatie geannuleerd",
   "flashcards.duplicates": "Dubbele zinnen",
   "flashcards.ankiPaused": "Controle gepauzeerd. Open Anki met AnkiConnect (2055492159). Vesta probeert het elke 30 seconden opnieuw.",
+  "flashcards.skipDuplicatesEach": "Dubbele zinnen per bestand overslaan",
   "flashcards.skipDuplicates": "Herhaalde zinnen in deze aflevering overslaan",
   "flashcards.skipAnki": "Zinnen overslaan die al in Anki staan",
   "flashcards.ankiRequired": "Anki is offline. De collectiecontrole is gepauzeerd. Installeer AnkiConnect (2055492159), herstart Anki met het juiste profiel en probeer het opnieuw.",

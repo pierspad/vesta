@@ -168,6 +168,7 @@
   "flashcards.cancelled": "Generierung abgebrochen",
   "flashcards.duplicates": "Doppelte Sätze",
   "flashcards.ankiPaused": "Prüfung pausiert. Öffne Anki mit AnkiConnect (2055492159). Vesta versucht es alle 30 Sekunden erneut.",
+  "flashcards.skipDuplicatesEach": "Wiederholte Sätze pro Datei überspringen",
   "flashcards.skipDuplicates": "Wiederholte Sätze in dieser Folge überspringen",
   "flashcards.skipAnki": "Bereits in Anki vorhandene Sätze überspringen",
   "flashcards.ankiRequired": "Anki ist nicht erreichbar. Die Sammlungsprüfung pausiert. Installiere AnkiConnect (2055492159), starte Anki mit dem richtigen Profil neu und versuche es erneut.",

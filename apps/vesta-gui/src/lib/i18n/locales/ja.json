@@ -168,6 +168,7 @@
   "flashcards.cancelled": "生成をキャンセルしました",
   "flashcards.duplicates": "重複する例文",
   "flashcards.ankiPaused": "照合を一時停止中です。AnkiConnect（2055492159）を有効にして Anki を開いてください。Vesta は30秒ごとに再試行します。",
+  "flashcards.skipDuplicatesEach": "ファイルごとに重複する文をスキップ",
   "flashcards.skipDuplicates": "このエピソード内で重複する文をスキップ",
   "flashcards.skipAnki": "Anki にある文をスキップ",
   "flashcards.ankiRequired": "Anki に接続できないため、コレクションの照合を一時停止しています。AnkiConnect（2055492159）をインストールし、目的のプロファイルで Anki を再起動して再試行してください。",

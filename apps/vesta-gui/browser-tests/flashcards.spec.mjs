@@ -213,3 +213,44 @@ test("opt-in plugin screens extend Flashcards and Synchronize and pass filter va
   await page.getByRole("switch", {name: /Timing help/}).click();
   await expect(page.getByText("Check timing first")).toBeVisible();
 });
+
+test("uses MP3 in simple mode and restores the expert codec and bitrate", async ({page}) => {
+  const expert = page.getByRole("switch", { name: "Expert Mode" });
+  const formats = page.getByRole("group", { name: "Audio format", exact: true });
+  await expect(formats).toBeHidden();
+  await expert.click();
+  await expect(formats.getByRole("button", {name:"MP3"})).toHaveAttribute("aria-pressed", "true");
+  const opus = formats.getByRole("button", {name:"Opus"});
+  await opus.click();
+  await expert.click();
+  await expect(formats).toBeHidden();
+  await previewButton(page).click();
+  await expect(page.getByRole("dialog", { name: "Preview Cards" })).toBeVisible();
+  expect((await callsFor(page, "flashcard_preview")).at(-1).args.config).toMatchObject({audio_format:"mp3",audio_bitrate:128});
+  await page.keyboard.press("Escape");
+  await expert.click();
+  await expect(opus).toHaveAttribute("aria-pressed", "true");
+  await generateButton(page).click();
+  await expect.poll(() => callsFor(page, "flashcard_generate")).toMatchObject([{args:{config:{audio_format:"opus",audio_bitrate:64}}}]);
+});
+
+test("twenty files scroll below an opaque header with the output picker pinned", async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  const files = Array.from({length:19}, (_, i) => "/fixtures/Episode" + String(i+2).padStart(2,"0") + ".ja.srt");
+  await page.evaluate(paths => window.browserFixture.selectFile(paths), files);
+  await page.getByRole("button", {name:"Upload media"}).click();
+  const region = page.locator(".episode-table-scroll");
+  await expect(region.locator("tbody tr")).toHaveCount(20);
+  await expect(page.getByRole("switch", {name:"Skip repeated sentences within each file"})).toBeChecked();
+  const pinned = page.getByTestId("pinned-files").filter({has:region});
+  for (const height of [900, 720]) {
+    await page.setViewportSize({width: 1280, height});
+    expect(await pinned.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  }
+  await region.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  expect(await region.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  const header = region.locator("thead");
+  expect(await header.evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
+  expect(Math.abs((await header.boundingBox()).y - (await region.boundingBox()).y)).toBeLessThan(2);
+  await expect(page.getByRole("button", {name:"/exports",exact:true})).toBeInViewport();
+});

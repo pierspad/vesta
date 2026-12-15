@@ -5,7 +5,8 @@
   import { AudioPreview } from "$lib/services/audioPreview.svelte";
   import { locale } from "$lib/i18n";
   import SearchableSelect from "$lib/components/SearchableSelect.svelte";
-  import { formatAudioTrackLabel, type EpisodeMediaOverrideKey } from "$lib/types/flashcardMediaTypes";
+  import { uiMode } from "$lib/stores/uiModeStore.svelte";
+  import { mediaForMode, formatAudioTrackLabel, type EpisodeMediaOverrideKey } from "$lib/types/flashcardMediaTypes";
   import { episodeMediaEditorStore as editor } from "$lib/stores/episodeMediaEditorStore.svelte";
   import { getFileName } from "$lib/utils/models";
   import { generationStore } from "$lib/stores/generationStore.svelte";
@@ -36,7 +37,7 @@
     }
     if (isPreviewLoading || !editor.episode?.mediaPath || !editor.overrides) return;
     const episode = editor.episode;
-    const settings = $state.snapshot(editor.overrides);
+    const settings = mediaForMode($state.snapshot(editor.overrides), uiMode.easyMode);
     const args = {
       mediaPath: episode.mediaPath,
       subPath: episode.targetSubsPath || null,

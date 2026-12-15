@@ -168,6 +168,7 @@
   "flashcards.cancelled": "Geração cancelada",
   "flashcards.duplicates": "Frases duplicadas",
   "flashcards.ankiPaused": "Verificação pausada. Abra o Anki com AnkiConnect (2055492159). O Vesta tenta novamente a cada 30 segundos.",
+  "flashcards.skipDuplicatesEach": "Ignorar frases repetidas dentro de cada arquivo",
   "flashcards.skipDuplicates": "Ignorar frases repetidas neste episódio",
   "flashcards.skipAnki": "Ignorar frases já presentes no Anki",
   "flashcards.ankiRequired": "Anki está offline. A verificação da coleção foi pausada. Instale o AnkiConnect (2055492159), reinicie o Anki com o perfil correto e tente novamente.",

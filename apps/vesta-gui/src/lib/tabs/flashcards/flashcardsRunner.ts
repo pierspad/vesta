@@ -1,3 +1,4 @@
+import { mediaForMode } from "$lib/types/flashcardMediaTypes";
 import { invokeCommand as invoke } from "$lib/services/tauriClient";
 import { listen } from "@tauri-apps/api/event";
 import { join } from "@tauri-apps/api/path";
@@ -247,6 +248,7 @@ export async function exportDuelingForEpisode({
   outputDir,
   cardFilters,
   mediaSettings,
+  easyMode = false,
   videoHwAccel,
   activeNoteType,
   getEpisodeNoteType,
@@ -260,6 +262,7 @@ export async function exportDuelingForEpisode({
   outputDir: string;
   cardFilters: CardFilterSettings;
   mediaSettings: MediaSettings;
+  easyMode?: boolean;
   videoHwAccel: string;
   activeNoteType: NoteTypeDef;
   getEpisodeNoteType: (ep: Pick<EpisodeEntry, "targetSubsPath" | "noteTypeId" | "detectedLanguage" | "subtitleLanguage">) => NoteTypeDef;
@@ -286,7 +289,7 @@ export async function exportDuelingForEpisode({
     ep,
     outputDir,
     cardFilters,
-    mediaSettings: { ...mediaSettings, ...ep.mediaOverrides },
+    mediaSettings: mediaForMode({ ...mediaSettings, ...ep.mediaOverrides }, easyMode),
     videoHwAccel,
     activeNoteType,
     getEpisodeNoteType,
@@ -336,6 +339,7 @@ export async function runFlashcardsGenerationFlow({
   outputDir,
   cardFilters,
   mediaSettings,
+  easyMode = false,
   videoHwAccel,
   activeNoteType,
   automaticNoteType,
@@ -356,6 +360,7 @@ export async function runFlashcardsGenerationFlow({
   outputDir: string;
   cardFilters: CardFilterSettings;
   mediaSettings: MediaSettings;
+  easyMode?: boolean;
   videoHwAccel: string;
   activeNoteType: NoteTypeDef;
   automaticNoteType: boolean;
@@ -404,10 +409,10 @@ export async function runFlashcardsGenerationFlow({
         embedCardFont: ankiStore.embedCardFont,
       },
       previewStore,
-      getEpisodeMediaSettings: (episode) => ({
+      getEpisodeMediaSettings: (episode) => mediaForMode({
         ...mediaSettings,
         ...episode.mediaOverrides,
-      }),
+      }, easyMode),
       getAudioTrackLanguageForEpisode: getPreferredAudioLanguageCodeForEpisode,
       pickAudioTrackIndexForEpisode: pickAudioTrackIndex,
       getStudiedLanguagePreference,

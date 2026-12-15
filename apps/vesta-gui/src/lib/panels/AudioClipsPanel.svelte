@@ -16,6 +16,7 @@
   import {
     bitratesFor,
     equivalentBitrate,
+    mediaForMode,
     formatAudioTrackLabel,
     type AudioFormat,
     type AudioTrackInfo,
@@ -349,6 +350,7 @@
       endMs = Math.min(previewTimeSec + 4, maxDurationSec) * 1000;
     }
 
+    const audio = mediaForMode(settings, easyMode);
     const args = {
       mediaPath: media,
       subPath: currentSubsPath || null,
@@ -357,11 +359,11 @@
       audioTrackIndex: effectiveTrackIndex,
       padStartMs: settings.audioPadStart,
       padEndMs: settings.audioPadEnd,
-      format: settings.audioFormat,
+      format: audio.audioFormat,
       normalize: effectiveNormalize,
       boost: effectiveBoost,
       gainDb: effectiveGainDb,
-      bitrate: settings.audioBitrate,
+      bitrate: audio.audioBitrate,
     };
     await audioPreview.play(args, () => media === currentMediaPath && settings.generateAudio);
   }
@@ -482,31 +484,19 @@
       {/if}
     </div>
 
-    <!-- Compact Audio (Opus) Toggle Button -->
-    <div>
-      <button
-        type="button"
-        onclick={() => setAudioFormat(settings.audioFormat === "opus" ? "mp3" : "opus")}
-        class="w-full h-8.5 px-3 rounded-lg border transition-all duration-200 flex items-center justify-between text-xs font-semibold cursor-pointer select-none
-          {settings.audioFormat === 'opus'
-            ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 shadow-md shadow-cyan-950/40 ring-1 ring-cyan-400/40'
-            : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10 hover:text-gray-200 hover:border-white/20'}"
-        aria-pressed={settings.audioFormat === "opus"}
-        title={t("flashcards.opusWarning")}
-      >
-        <span class="flex items-center gap-2">
-          <svg class="w-3.5 h-3.5 text-white shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 100-6 3 3 0 000 6z" />
-          </svg>
-          <span>{t("flashcards.compactAudio")}</span>
-        </span>
-        <span class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded {settings.audioFormat === 'opus' ? 'bg-cyan-400/20 text-cyan-200' : 'bg-white/10 text-gray-400'}">
-          {settings.audioFormat.toUpperCase()}
-        </span>
-      </button>
-    </div>
-    {#if settings.audioFormat === "opus"}
-      <p class="text-[10px] text-amber-500/80 leading-snug">{t("flashcards.opusWarning")}</p>
+    {#if !easyMode}
+      <div role="group" aria-label={t("setup.audioFormat")} class="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/20 p-1">
+        {#each ["mp3", "opus"] as format}
+          <button type="button" aria-pressed={settings.audioFormat === format}
+            class="rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer {settings.audioFormat === format ? 'bg-cyan-700 text-white' : 'text-gray-300 hover:bg-white/10'}"
+            onclick={() => setAudioFormat(format === "opus" ? "opus" : "mp3")}>
+            {format === "opus" ? "Opus" : "MP3"}
+          </button>
+        {/each}
+      </div>
+      {#if settings.audioFormat === "opus"}
+        <p class="text-xs text-amber-300 leading-snug">{t("flashcards.opusWarning")}</p>
+      {/if}
     {/if}
 
     {#if !easyMode}

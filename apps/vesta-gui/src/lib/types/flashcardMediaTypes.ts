@@ -173,3 +173,9 @@ export function equivalentBitrate(from: AudioFormat, to: AudioFormat, bitrate: n
   const rank = source.indexOf(bitrate);
   return rank >= 0 ? target[rank] : (to === "opus" ? 64 : 128);
 }
+
+/** Simple mode projects the saved preference onto MP3 without overwriting it. */
+export function mediaForMode<T extends EpisodeMediaOverrides>(settings: T, easyMode: boolean): T {
+  if (!easyMode || settings.audioFormat !== "opus") return settings;
+  return { ...settings, audioFormat: "mp3", audioBitrate: equivalentBitrate("opus", "mp3", settings.audioBitrate ?? 64) };
+}

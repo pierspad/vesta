@@ -5,7 +5,8 @@
   import { snackbar } from "$lib/stores/snackbarStore.svelte";
   import type { CardFilterSettings } from "$lib/types/flashcardFilterTypes";
 
-  let { hasAnyFiles, filters = $bindable() }: {
+  let { multiple, hasAnyFiles, filters = $bindable() }: {
+    multiple: boolean;
     hasAnyFiles: boolean;
     filters: CardFilterSettings;
   } = $props();
@@ -32,7 +33,7 @@
     {t("flashcards.duplicates")}
   </h3>
   <div class="space-y-3">
-    <ToggleRow label={t("flashcards.skipDuplicates")} accent="rose" wrapLabel
+    <ToggleRow label={t(multiple ? "flashcards.skipDuplicatesEach" : "flashcards.skipDuplicates")} accent="rose" wrapLabel
       disabled={!hasAnyFiles} checked={!!filters.excludeDuplicates} onchange={(value) => { filters.excludeDuplicates = value; }} />
     <div title={t(offline ? "flashcards.ankiRequired" : "flashcards.ankiMatchHint")}>
       <ToggleRow label={t("flashcards.skipAnki")} accent="rose" wrapLabel

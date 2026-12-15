@@ -168,6 +168,7 @@
   "flashcards.cancelled": "تم إلغاء التوليد",
   "flashcards.duplicates": "الجمل المكررة",
   "flashcards.ankiPaused": "توقف الفحص مؤقتًا. افتح Anki مع AnkiConnect (2055492159). يعيد Vesta المحاولة كل 30 ثانية.",
+  "flashcards.skipDuplicatesEach": "تخطَّ الجمل المكررة داخل كل ملف",
   "flashcards.skipDuplicates": "تخطّي الجمل المكررة في هذه الحلقة",
   "flashcards.skipAnki": "تخطّي الجمل الموجودة في Anki",
   "flashcards.ankiRequired": "تعذّر الاتصال بـ Anki وتوقف فحص المجموعة مؤقتًا. ثبّت AnkiConnect (2055492159) ثم أعد تشغيل Anki بالملف الشخصي الصحيح وحاول مجددًا.",

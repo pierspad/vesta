@@ -168,6 +168,7 @@
   "flashcards.cancelled": "Generazione annullata",
   "flashcards.duplicates": "Frasi duplicate",
   "flashcards.ankiPaused": "Controllo della raccolta sospeso. Apri Anki con AnkiConnect (2055492159). Vesta riprova ogni 30 secondi.",
+  "flashcards.skipDuplicatesEach": "Salta le frasi ripetute all’interno di ciascun file",
   "flashcards.skipDuplicates": "Salta le frasi ripetute nello stesso episodio",
   "flashcards.skipAnki": "Salta le frasi già presenti in Anki",
   "flashcards.ankiRequired": "Anki non è raggiungibile. Il controllo della raccolta è sospeso. Installa AnkiConnect (2055492159), riavvia Anki con il profilo giusto e riprova.",
