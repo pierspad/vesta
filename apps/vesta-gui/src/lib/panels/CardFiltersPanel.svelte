@@ -33,14 +33,14 @@
       onclick={() => {
         filters.enabled = !filters.enabled;
       }}
-      class="w-10 h-5 rounded-full transition-all duration-200 relative
-        {filters.enabled ? 'bg-amber-500' : 'bg-gray-600'}"
+      class="w-10 h-6 rounded-full transition-colors duration-200 relative cursor-pointer disabled:cursor-not-allowed
+        {filters.enabled ? 'bg-amber-500' : 'bg-white/10'}"
       aria-label={t("flashcards.cardFilters")}
       aria-expanded={filters.enabled}
     >
       <div
-        class="absolute w-4 h-4 bg-white rounded-full top-0.5 transition-all duration-200
-        {filters.enabled ? 'left-5' : 'left-0.5'}"
+        class="absolute w-4 h-4 bg-white rounded-full top-1 shadow-md transition-all duration-200
+        {filters.enabled ? 'start-5' : 'start-1'}"
       ></div>
     </button>
   </div>
@@ -67,12 +67,13 @@
             </span>
             <button
               onclick={() => { filters.minCharsEnabled = !filters.minCharsEnabled; }}
-              class="w-10 h-5 rounded-full transition-all duration-200 relative
-                {filters.minCharsEnabled ? 'bg-amber-500' : 'bg-gray-600'}"
+              aria-pressed={!!filters.minCharsEnabled}
+              class="w-10 h-6 rounded-full transition-colors duration-200 relative cursor-pointer disabled:cursor-not-allowed
+                {filters.minCharsEnabled ? 'bg-amber-500' : 'bg-white/10'}"
               aria-label={t("flashcards.filterMinChars")}
             >
-              <div class="absolute w-4 h-4 bg-white rounded-full top-0.5 transition-all duration-200
-                {filters.minCharsEnabled ? 'left-5' : 'left-0.5'}"></div>
+              <div class="absolute w-4 h-4 bg-white rounded-full top-1 shadow-md transition-all duration-200
+                {filters.minCharsEnabled ? 'start-5' : 'start-1'}"></div>
             </button>
           </div>
           <div class="space-y-1.5">
@@ -104,12 +105,13 @@
             </span>
             <button
               onclick={() => { filters.maxCharsEnabled = !filters.maxCharsEnabled; }}
-              class="w-10 h-5 rounded-full transition-all duration-200 relative
-                {filters.maxCharsEnabled ? 'bg-amber-500' : 'bg-gray-600'}"
+              aria-pressed={!!filters.maxCharsEnabled}
+              class="w-10 h-6 rounded-full transition-colors duration-200 relative cursor-pointer disabled:cursor-not-allowed
+                {filters.maxCharsEnabled ? 'bg-amber-500' : 'bg-white/10'}"
               aria-label={t("flashcards.filterMaxChars")}
             >
-              <div class="absolute w-4 h-4 bg-white rounded-full top-0.5 transition-all duration-200
-                {filters.maxCharsEnabled ? 'left-5' : 'left-0.5'}"></div>
+              <div class="absolute w-4 h-4 bg-white rounded-full top-1 shadow-md transition-all duration-200
+                {filters.maxCharsEnabled ? 'start-5' : 'start-1'}"></div>
             </button>
           </div>
           <div class="space-y-1.5">
@@ -153,12 +155,13 @@
             </span>
             <button
               onclick={() => { filters.minDurationEnabled = !filters.minDurationEnabled; }}
-              class="w-10 h-5 rounded-full transition-all duration-200 relative
-                {filters.minDurationEnabled ? 'bg-amber-500' : 'bg-gray-600'}"
+              aria-pressed={!!filters.minDurationEnabled}
+              class="w-10 h-6 rounded-full transition-colors duration-200 relative cursor-pointer disabled:cursor-not-allowed
+                {filters.minDurationEnabled ? 'bg-amber-500' : 'bg-white/10'}"
               aria-label={t("flashcards.filterMinDuration")}
             >
-              <div class="absolute w-4 h-4 bg-white rounded-full top-0.5 transition-all duration-200
-                {filters.minDurationEnabled ? 'left-5' : 'left-0.5'}"></div>
+              <div class="absolute w-4 h-4 bg-white rounded-full top-1 shadow-md transition-all duration-200
+                {filters.minDurationEnabled ? 'start-5' : 'start-1'}"></div>
             </button>
           </div>
           <div class="space-y-1.5">
@@ -190,12 +193,13 @@
             </span>
             <button
               onclick={() => { filters.maxDurationEnabled = !filters.maxDurationEnabled; }}
-              class="w-10 h-5 rounded-full transition-all duration-200 relative
-                {filters.maxDurationEnabled ? 'bg-amber-500' : 'bg-gray-600'}"
+              aria-pressed={!!filters.maxDurationEnabled}
+              class="w-10 h-6 rounded-full transition-colors duration-200 relative cursor-pointer disabled:cursor-not-allowed
+                {filters.maxDurationEnabled ? 'bg-amber-500' : 'bg-white/10'}"
               aria-label={t("flashcards.filterMaxDuration")}
             >
-              <div class="absolute w-4 h-4 bg-white rounded-full top-0.5 transition-all duration-200
-                {filters.maxDurationEnabled ? 'left-5' : 'left-0.5'}"></div>
+              <div class="absolute w-4 h-4 bg-white rounded-full top-1 shadow-md transition-all duration-200
+                {filters.maxDurationEnabled ? 'start-5' : 'start-1'}"></div>
             </button>
           </div>
           <div class="space-y-1.5">
@@ -231,12 +235,13 @@
         </span>
         <button
           onclick={() => (filters.combineSentences = !filters.combineSentences)}
-          class="w-10 h-5 rounded-full transition-all duration-200 relative shrink-0 ml-3
-            {filters.combineSentences ? 'bg-amber-500' : 'bg-gray-600'}"
+          aria-pressed={!!filters.combineSentences}
+          class="w-10 h-6 rounded-full transition-colors duration-200 relative cursor-pointer disabled:cursor-not-allowed shrink-0 ml-3
+            {filters.combineSentences ? 'bg-amber-500' : 'bg-white/10'}"
           aria-label={t("flashcards.combineSentences")}
         >
-          <div class="absolute w-4 h-4 bg-white rounded-full top-0.5 transition-all duration-200
-            {filters.combineSentences ? 'left-5' : 'left-0.5'}"></div>
+          <div class="absolute w-4 h-4 bg-white rounded-full top-1 shadow-md transition-all duration-200
+            {filters.combineSentences ? 'start-5' : 'start-1'}"></div>
         </button>
       </div>
       <div class="transition-opacity duration-200 {!filters.combineSentences ? 'opacity-40' : ''}">

@@ -52,6 +52,7 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
                 && !words.iter().any(|w| text_lower.contains(w))
             {
                 line.active = false;
+                line.excluded_by = Some(Exclusion::IncludeWords);
                 continue;
             }
 
@@ -59,6 +60,7 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
                 && words.iter().any(|w| text_lower.contains(w))
             {
                 line.active = false;
+                line.excluded_by = Some(Exclusion::ExcludeWords);
                 continue;
             }
         }
@@ -69,6 +71,7 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
             let normalized = s2.text.trim();
             if !seen_subs2.insert(normalized) {
                 line.active = false;
+                line.excluded_by = Some(Exclusion::DuplicateTranslation);
                 continue;
             }
         }
@@ -79,12 +82,14 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
                 && char_count < min
             {
                 line.active = false;
+                line.excluded_by = Some(Exclusion::MinChars);
                 continue;
             }
             if let Some(max) = filters.max_chars
                 && char_count > max
             {
                 line.active = false;
+                line.excluded_by = Some(Exclusion::MaxChars);
                 continue;
             }
         }
@@ -93,12 +98,14 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
             && duration < min
         {
             line.active = false;
+            line.excluded_by = Some(Exclusion::MinDuration);
             continue;
         }
         if let Some(max) = filters.max_duration_ms
             && duration > max
         {
             line.active = false;
+            line.excluded_by = Some(Exclusion::MaxDuration);
             continue;
         }
 
@@ -113,17 +120,20 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
                 }))
         {
             line.active = false;
+            line.excluded_by = Some(Exclusion::Styled);
             continue;
         }
 
         if let Some(ref actors) = actor_filter {
             let Some(ref actor) = line.subs1.actor else {
                 line.active = false;
+                line.excluded_by = Some(Exclusion::Actor);
                 continue;
             };
             let actor_lower = actor.to_lowercase();
             if !actors.contains(&actor_lower) {
                 line.active = false;
+                line.excluded_by = Some(Exclusion::Actor);
                 continue;
             }
         }
@@ -144,12 +154,14 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
             });
             if !has_cjk {
                 line.active = false;
+                line.excluded_by = Some(Exclusion::Cjk);
                 continue;
             }
         }
 
         if filters.remove_no_match && line.subs2.is_none() {
             line.active = false;
+            line.excluded_by = Some(Exclusion::Unmatched);
         }
     }
 }
@@ -167,10 +179,12 @@ pub(crate) fn filter_sentences(lines: &mut [MatchedLine], filters: &SubtitleFilt
     let mut seen = HashSet::new();
     for line in lines.iter_mut().filter(|line| line.active) {
         let hash = sentence_hash(&line.subs1.text);
-        if filters.excluded_sentence_hashes.contains(&hash)
-            || (filters.exclude_duplicates_subs1 && !seen.insert(hash))
-        {
+        if filters.excluded_sentence_hashes.contains(&hash) {
             line.active = false;
+            line.excluded_by = Some(Exclusion::Anki);
+        } else if filters.exclude_duplicates_subs1 && !seen.insert(hash) {
+            line.active = false;
+            line.excluded_by = Some(Exclusion::Duplicate);
         }
     }
 }
@@ -287,11 +301,13 @@ pub(crate) fn apply_span(
             && line.subs1.end_ms < start
         {
             line.active = false;
+            line.excluded_by = Some(Exclusion::Span);
         }
         if let Some(end) = span_end
             && line.subs1.start_ms > end
         {
             line.active = false;
+            line.excluded_by = Some(Exclusion::Span);
         }
     }
 }
@@ -314,6 +330,7 @@ mod tests {
             },
             subs2: None,
             active: true,
+            excluded_by: None,
             leading_context: Vec::new(),
             trailing_context: Vec::new(),
         }
@@ -383,6 +400,9 @@ mod tests {
             lines.iter().map(|line| line.active).collect::<Vec<_>>(),
             [false, true, false, false, true]
         );
+        assert_eq!(lines[0].excluded_by, Some(Exclusion::MinDuration));
+        assert_eq!(lines[2].excluded_by, Some(Exclusion::Duplicate));
+        assert_eq!(lines[3].excluded_by, Some(Exclusion::Anki));
         assert_ne!(sentence_hash("Case"), sentence_hash("case"));
     }
 

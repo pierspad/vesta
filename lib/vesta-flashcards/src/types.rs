@@ -22,6 +22,8 @@ pub struct MatchedLine {
     pub subs2: Option<SubEntry>,
     pub active: bool,
 
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excluded_by: Option<Exclusion>,
     pub leading_context: Vec<usize>,
 
     pub trailing_context: Vec<usize>,
@@ -658,6 +660,29 @@ pub struct PreviewLine {
     pub duration_ms: i64,
     pub active: bool,
     pub actor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excluded_by: Option<Exclusion>,
     pub leading_context: Vec<usize>,
     pub trailing_context: Vec<usize>,
+}
+
+/// First rule to exclude a preview candidate, in pipeline order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exclusion {
+    Span,
+    IncludeWords,
+    ExcludeWords,
+    DuplicateTranslation,
+    MinChars,
+    MaxChars,
+    MinDuration,
+    MaxDuration,
+    Styled,
+    Actor,
+    Cjk,
+    Unmatched,
+    Anki,
+    Duplicate,
+    Plugin(String),
 }

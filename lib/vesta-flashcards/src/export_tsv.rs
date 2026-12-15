@@ -320,6 +320,7 @@ mod tests {
             },
             subs2: None,
             active: true,
+            excluded_by: None,
             leading_context: leading,
             trailing_context: trailing,
         }

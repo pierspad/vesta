@@ -357,6 +357,7 @@ mod tests {
             subs1: sub(a),
             subs2: b.map(sub),
             active: true,
+            excluded_by: None,
             leading_context: vec![],
             trailing_context: vec![],
         }
@@ -848,6 +849,7 @@ mod tests {
                 subs1: sub("<script>alert(1)</script> & x < 5 > 3\nNext line"),
                 subs2: Some(sub("Meaning <img src=x> & ok")),
                 active: true,
+                excluded_by: None,
                 leading_context: vec![0],
                 trailing_context: vec![2],
             },

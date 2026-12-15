@@ -12,6 +12,7 @@ export interface PreviewLine {
   subs1_text: string;
   subs2_text: string | null;
   active: boolean;
+  excluded_by?: string | { plugin: string };
   leading_context: unknown[];
   trailing_context: unknown[];
   [key: string]: unknown;
@@ -170,6 +171,7 @@ export class PreviewStore {
   toggleLineActive(line: PreviewLine) {
     this.pushUndo();
     line.active = !line.active;
+    if (!line.active) line.excluded_by = "manual";
   }
 
   openContextMenu(e: MouseEvent, line: PreviewLine) {

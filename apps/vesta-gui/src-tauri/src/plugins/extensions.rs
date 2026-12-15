@@ -117,7 +117,12 @@ impl PluginManager {
                 .and_then(|value| decisions(value, page))
                 .map_err(|e| format!("Filter '{plugin_id}/{id}': {e}"))?;
                 for decision in response {
-                    lines[decision.id].active = decision.include;
+                    if !decision.include {
+                        lines[decision.id].active = false;
+                        lines[decision.id].excluded_by = Some(vesta_flashcards::Exclusion::Plugin(
+                            format!("{plugin_id}/{id}"),
+                        ));
+                    }
                 }
             }
         }

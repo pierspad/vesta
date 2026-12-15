@@ -680,6 +680,7 @@ mockIPC((command, args) => {
       }];
     case "flashcard_preview":
       if (previewError) throw new Error(previewError);
+      if (window.browserFixture.previewRows) return window.browserFixture.previewRows;
       return [{
         index: 0,
         start_ms: 500,

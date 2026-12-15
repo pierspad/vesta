@@ -9,7 +9,11 @@
   import { previewStore, type PreviewLine } from "$lib/stores/previewStore.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
 
+  import PreviewCounts from "./PreviewCounts.svelte";
+
   interface Props {
+    files?: number;
+    loadFile?: (index: number) => Promise<PreviewLine[]>;
     /** Media backing the previewed subtitles, if any (movie mode: the
      * selected file; series mode: the first episode's). */
     mediaPath: string | null;
@@ -21,7 +25,7 @@
     exportingDueling?: boolean;
     onExportDueling?: () => void;
   }
-  let { mediaPath, mediaType, nativeSubsPath, active = true, exportingDueling = false, onExportDueling }: Props = $props();
+  let { files = 1, loadFile, mediaPath, mediaType, nativeSubsPath, active = true, exportingDueling = false, onExportDueling }: Props = $props();
   let videoPlayerElement = $state<HTMLVideoElement | null>(null);
   let audioPlayerElement = $state<HTMLAudioElement | null>(null);
   let modalElement = $state<HTMLDivElement | null>(null);
@@ -166,6 +170,9 @@
       </div>
     </div>
 
+    {#if !previewStore.loading}
+      <PreviewCounts {files} {loadFile} {close} />
+    {/if}
     <!-- Dialog Body: Columns layout -->
     <div class="flex-1 flex overflow-hidden min-h-0">
       <!-- Left Column: Table of cards, filters, pagination -->

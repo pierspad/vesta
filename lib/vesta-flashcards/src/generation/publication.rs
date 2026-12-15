@@ -165,6 +165,7 @@ mod tests {
             },
             subs2: None,
             active: true,
+            excluded_by: None,
             leading_context: Vec::new(),
             trailing_context: Vec::new(),
         }];

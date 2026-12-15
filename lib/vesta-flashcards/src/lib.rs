@@ -130,6 +130,7 @@ pub fn build_matched_lines(config: &FlashcardConfig) -> Result<Vec<MatchedLine>,
                 subs1: s,
                 subs2: None,
                 active: true,
+                excluded_by: None,
                 leading_context: Vec::new(),
                 trailing_context: Vec::new(),
             })
@@ -181,6 +182,7 @@ pub fn preview_matched(matched: Vec<MatchedLine>) -> Vec<PreviewLine> {
             duration_ms: m.subs1.end_ms.saturating_sub(m.subs1.start_ms),
             active: m.active,
             actor: m.subs1.actor,
+            excluded_by: m.excluded_by,
             leading_context: m.leading_context,
             trailing_context: m.trailing_context,
         })

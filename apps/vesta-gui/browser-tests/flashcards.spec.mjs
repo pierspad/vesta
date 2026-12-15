@@ -135,7 +135,16 @@ test("supports per-episode media overrides, unified multi-episode APKG merge, an
 
   await previewButton(page).click();
   await expect(page.getByRole("dialog", { name: "Preview Cards" })).toBeVisible();
+  const modal = page.getByRole("dialog", { name: "Preview Cards" });
+  await expect(modal.getByText("Cards 1", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.browserFixture.failPreview("Cannot read Episode02"));
+  await modal.getByRole("button", { name: "Count all files" }).click();
+  await expect(modal.getByRole("alert")).toContainText("Cannot read Episode02");
+  await page.evaluate(() => window.browserFixture.failPreview(null));
+  await modal.getByRole("button", { name: "Retry" }).click();
+  await expect(modal.getByText("Cards 2", { exact: true })).toBeVisible();
   const previewCalls = await callsFor(page, "flashcard_preview");
+  expect(previewCalls.at(-1).args.config.target_subs_path).toContain("Episode02");
   expect(previewCalls.at(-1)?.args?.config).toMatchObject({
     filters: { min_chars: 8 },
     combine_sentences: true,
@@ -222,6 +231,7 @@ test("uses MP3 in simple mode and restores the expert codec and bitrate", async 
   await expect(formats.getByRole("button", {name:"MP3"})).toHaveAttribute("aria-pressed", "true");
   const opus = formats.getByRole("button", {name:"Opus"});
   await opus.click();
+  await expect(page.getByText(/Opus saves space/)).toHaveCount(0);
   await expert.click();
   await expect(formats).toBeHidden();
   await previewButton(page).click();
@@ -253,4 +263,23 @@ test("twenty files scroll below an opaque header with the output picker pinned",
   expect(await header.evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
   expect(Math.abs((await header.boundingBox()).y - (await region.boundingBox()).y)).toBeLessThan(2);
   await expect(page.getByRole("button", {name:"/exports",exact:true})).toBeInViewport();
+});
+
+test("counts the first exclusion per candidate independently of preview search", async ({ page }) => {
+  await page.evaluate(() => {
+    window.browserFixture.previewRows = ["duplicate", "duplicate", "anki", "min_chars", { plugin: "sample/text" }]
+      .map((excluded_by, index) => ({
+        index, excluded_by, active: false, subs1_text: "Row " + index,
+        start_ms: 0, end_ms: 1000, duration_ms: 1000, leading_context: [], trailing_context: [],
+      }));
+  });
+  await previewButton(page).click();
+  const dialog = page.getByRole("dialog", { name: "Preview Cards" });
+  await dialog.getByText("Excluded 5").click();
+  await dialog.getByRole("textbox").fill("missing");
+  await expect(dialog.getByText("Cards 0", { exact: true })).toBeVisible();
+  await expect(dialog.locator("dl dd")).toHaveText(["2", "1", "1", "1"]);
+  await expect(dialog.locator("dl")).toContainText("sample/text");
+  await dialog.getByRole("button", { name: "Review filters" }).click();
+  await expect(dialog).toBeHidden();
 });

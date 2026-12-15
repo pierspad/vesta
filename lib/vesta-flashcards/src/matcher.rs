@@ -74,6 +74,7 @@ pub(crate) fn match_subtitles(subs1: Vec<SubEntry>, subs2: &[SubEntry]) -> Vec<M
             active: s1.active,
             subs1: s1,
             subs2: best_match.cloned(),
+            excluded_by: None,
             leading_context: Vec::new(),
             trailing_context: Vec::new(),
         });
@@ -266,6 +267,7 @@ mod tests {
                 subs1: s1.clone(),
                 subs2: best_match.cloned(),
                 active: s1.active,
+                excluded_by: None,
                 leading_context: Vec::new(),
                 trailing_context: Vec::new(),
             });

@@ -417,14 +417,15 @@
       onclick={() => {
         if (hasAudio) settings.generateAudio = !settings.generateAudio;
       }}
-      class="w-10 h-5 rounded-full transition-all duration-200 relative
-        {settings.generateAudio ? 'bg-cyan-500' : 'bg-gray-600'}"
+      aria-expanded={!!settings.generateAudio}
+      class="w-10 h-6 rounded-full transition-colors duration-200 relative cursor-pointer disabled:cursor-not-allowed
+        {settings.generateAudio ? 'bg-cyan-500' : 'bg-white/10'}"
       aria-label={t("flashcards.generateAudioClips")}
       disabled={!hasAudio}
     >
       <div
-        class="absolute w-4 h-4 bg-white rounded-full top-0.5 transition-all duration-200
-        {settings.generateAudio ? 'left-5' : 'left-0.5'}"
+        class="absolute w-4 h-4 bg-white rounded-full top-1 shadow-md transition-all duration-200
+        {settings.generateAudio ? 'start-5' : 'start-1'}"
       ></div>
     </button>
   </div>
@@ -488,15 +489,21 @@
       <div role="group" aria-label={t("setup.audioFormat")} class="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/20 p-1">
         {#each ["mp3", "opus"] as format}
           <button type="button" aria-pressed={settings.audioFormat === format}
-            class="rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer {settings.audioFormat === format ? 'bg-cyan-700 text-white' : 'text-gray-300 hover:bg-white/10'}"
+            class="inline-flex items-center justify-center gap-2 rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer {settings.audioFormat === format ? 'bg-cyan-700 text-white' : 'text-gray-300 hover:bg-white/10'}"
             onclick={() => setAudioFormat(format === "opus" ? "opus" : "mp3")}>
+            <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              {#if format === "opus"}
+                <path d="M4 10v4m4-8v12m4-15v18m4-14v10m4-7v4" />
+              {:else}
+                <path d="M9 17V6l11-3v11" />
+                <ellipse cx="6" cy="17" rx="3" ry="2.5" />
+                <ellipse cx="17" cy="14" rx="3" ry="2.5" />
+              {/if}
+            </svg>
             {format === "opus" ? "Opus" : "MP3"}
           </button>
         {/each}
       </div>
-      {#if settings.audioFormat === "opus"}
-        <p class="text-xs text-amber-300 leading-snug">{t("flashcards.opusWarning")}</p>
-      {/if}
     {/if}
 
     {#if !easyMode}

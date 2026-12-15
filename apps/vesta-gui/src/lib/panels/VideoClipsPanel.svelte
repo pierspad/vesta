@@ -65,27 +65,28 @@
           d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
         />
       </svg>
-      <span class="flex flex-col">
-        <span>{t("flashcards.generateVideoClips")}</span>
-        {#if effectiveExportFormat === "apkg"}
-          <span class="text-[10px] text-orange-300/60 font-normal normal-case mt-0.5">
-            {t("flashcards.videoExclusiveHint")}
-          </span>
-        {/if}
-      </span>
+      {t("flashcards.generateVideoClips")}
+      {#if effectiveExportFormat === "apkg"}
+        <button type="button" class="inline-flex items-center justify-center size-6 shrink-0 rounded-full text-gray-400 hover:text-white" title={t("flashcards.videoExclusiveHint")} aria-label={t("flashcards.videoExclusiveHint")}>
+          <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-9v.5" />
+          </svg>
+        </button>
+      {/if}
     </h3>
     <button
       onclick={() => {
         if (hasVideo) settings.generateVideoClips = !settings.generateVideoClips;
       }}
-      class="w-10 h-5 rounded-full transition-all duration-200 relative
-        {settings.generateVideoClips ? 'bg-orange-500' : 'bg-gray-600'}"
+      aria-expanded={!!settings.generateVideoClips}
+      class="w-10 h-6 rounded-full transition-colors duration-200 relative cursor-pointer disabled:cursor-not-allowed
+        {settings.generateVideoClips ? 'bg-orange-500' : 'bg-white/10'}"
       aria-label={t("flashcards.generateVideoClips")}
       disabled={!hasVideo}
     >
       <div
-        class="absolute w-4 h-4 bg-white rounded-full top-0.5 transition-all duration-200
-        {settings.generateVideoClips ? 'left-5' : 'left-0.5'}"
+        class="absolute w-4 h-4 bg-white rounded-full top-1 shadow-md transition-all duration-200
+        {settings.generateVideoClips ? 'start-5' : 'start-1'}"
       ></div>
     </button>
   </div>

@@ -64,27 +64,28 @@
           d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
         />
       </svg>
-      <span class="flex flex-col">
-        <span>{t("flashcards.generateSnapshots")}</span>
-        {#if effectiveExportFormat === "apkg"}
-          <span class="text-[10px] text-purple-300/60 font-normal normal-case mt-0.5">
-            {t("flashcards.snapshotsExclusiveHint")}
-          </span>
-        {/if}
-      </span>
+      {t("flashcards.generateSnapshots")}
+      {#if effectiveExportFormat === "apkg"}
+        <button type="button" class="inline-flex items-center justify-center size-6 shrink-0 rounded-full text-gray-400 hover:text-white" title={t("flashcards.snapshotsExclusiveHint")} aria-label={t("flashcards.snapshotsExclusiveHint")}>
+          <svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-9v.5" />
+          </svg>
+        </button>
+      {/if}
     </h3>
     <button
       onclick={() => {
         if (hasVideo) settings.generateSnapshots = !settings.generateSnapshots;
       }}
-      class="w-10 h-5 rounded-full transition-all duration-200 relative
-        {settings.generateSnapshots ? 'bg-purple-500' : 'bg-gray-600'}"
+      aria-expanded={!!settings.generateSnapshots}
+      class="w-10 h-6 rounded-full transition-colors duration-200 relative cursor-pointer disabled:cursor-not-allowed
+        {settings.generateSnapshots ? 'bg-purple-500' : 'bg-white/10'}"
       aria-label={t("flashcards.generateSnapshots")}
       disabled={!hasVideo}
     >
       <div
-        class="absolute w-4 h-4 bg-white rounded-full top-0.5 transition-all duration-200
-        {settings.generateSnapshots ? 'left-5' : 'left-0.5'}"
+        class="absolute w-4 h-4 bg-white rounded-full top-1 shadow-md transition-all duration-200
+        {settings.generateSnapshots ? 'start-5' : 'start-1'}"
       ></div>
     </button>
   </div>

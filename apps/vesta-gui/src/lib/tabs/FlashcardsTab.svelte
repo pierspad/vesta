@@ -12,7 +12,7 @@
   import { smartMatchingStore } from "$lib/stores/smartMatchingStore.svelte";
   import { uiMode } from "$lib/stores/uiModeStore.svelte";
   import { fontStore } from "$lib/stores/fontStore.svelte";
-  import { previewStore } from "$lib/stores/previewStore.svelte";
+  import { previewStore, type PreviewLine } from "$lib/stores/previewStore.svelte";
   import { mediaForMode } from "$lib/types/flashcardMediaTypes";
   import type { AudioTrackInfo } from "$lib/types/flashcardMediaTypes";
   import { ankiStore } from "$lib/stores/ankiStore.svelte";
@@ -285,9 +285,9 @@
     requirementFeedback.clear();
   });
 
-  function buildConfig() {
+  function buildConfig(index = 0) {
     return buildFirstEpisodeFlashcardConfig({
-      ep: episodeCtrl.episodes[0],
+      ep: episodeCtrl.episodes[index],
       outputDir,
       cardFilters: settings.cardFilters,
       mediaSettings: mediaForMode(settings.mediaSettings, easyMode),
@@ -305,18 +305,37 @@
     return { ...$state.snapshot(settings.cardFilters), excludeInAnki: useAnkiSentences };
   }
 
+  // Share one collection snapshot per expression field for this preview only.
+  let previewSession = { checkAnki: false, hashes: new Map<string, string[]>() };
+
+  $effect(() => {
+    if (!previewStore.visible) previewSession.hashes.clear();
+  });
+
+  async function preparePreview(config: ReturnType<typeof buildConfig>, session: typeof previewSession) {
+    if (!session.checkAnki) return;
+    const field = config.field_names.expression;
+    const hashes = session.hashes.get(field) ?? await ankiStore.sentenceHashes(field);
+    session.hashes.set(field, hashes);
+    config.filters.excluded_sentence_hashes = hashes;
+  }
+
+  async function loadFile(index: number) {
+    const config = buildConfig(index);
+    await preparePreview(config, previewSession);
+    return invoke<PreviewLine[]>("flashcard_preview", { config });
+  }
+
   const flashcardPreview = new FlashcardPreviewController({
     isBusy: () => generationStore.isBusy,
     canPreview: () => canRunFlashcards,
     isLoading: () => previewStore.loading,
     buildConfig,
-    load: (config, onLoaded) => previewStore.load(config, onLoaded,
-      useAnkiSentences
-        ? async () => {
-            config.filters.excluded_sentence_hashes = await ankiStore.sentenceHashes(config.field_names.expression);
-          }
-        : undefined),
-
+    load: (config, onLoaded) => {
+      const session = { checkAnki: !!useAnkiSentences, hashes: new Map<string, string[]>() };
+      previewSession = session;
+      return previewStore.load(config, onLoaded, () => preparePreview(config, session));
+    },
     close: () => previewStore.close(),
     setError: (message) => {
       generationStore.error = message;
@@ -492,6 +511,8 @@
   {#if previewStore.visible && previewModal}
     {@const FlashcardsPreviewModal = previewModal}
     <FlashcardsPreviewModal
+      files={episodeCtrl.episodes.length}
+      {loadFile}
       mediaPath={previewMediaPath}
       mediaType={previewMediaType}
       nativeSubsPath={episodeCtrl.episodes[0]?.nativeSubsPath || ""}

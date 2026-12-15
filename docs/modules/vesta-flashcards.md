@@ -160,3 +160,5 @@ individual seeks. Batch operations share the worker semaphore with audio/video
 tasks and terminate child processes on cancellation. See
 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md#native-snapshot-extraction-and-verification)
 and [`docs/BENCHMARK_NATIVE.md`](../BENCHMARK_NATIVE.md).
+
+Preview rows expose an optional `excluded_by` value (the first matching `Exclusion` rule). Counts refer to candidates after sentence combination. Plugin exclusions identify the plugin and filter by ID.
