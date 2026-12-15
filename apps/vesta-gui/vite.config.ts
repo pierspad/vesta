@@ -1,9 +1,11 @@
-import { watch } from "node:fs";
+import { realpathSync, watch } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin, type WatchOptions } from "vite";
+
+const ankiAssets = realpathSync(fileURLToPath(new URL("../../lib/vesta-flashcards/assets/anki", import.meta.url)));
 
 function developmentWatchOptions(): WatchOptions {
   const options: WatchOptions = { ignored: ["**/src-tauri/**"] };
@@ -81,6 +83,7 @@ export default defineConfig(({ command, mode }) => ({
   resolve: {
     ...(mode === "test" ? { conditions: ["module", "browser", "development|production"] } : {}),
     alias: {
+      "$anki-assets": ankiAssets,
       $lib: fileURLToPath(new URL("./src/lib", import.meta.url)),
     },
   },
@@ -90,7 +93,7 @@ export default defineConfig(({ command, mode }) => ({
     fs: {
       allow: [
         fileURLToPath(new URL(".", import.meta.url)),
-        fileURLToPath(new URL("../../lib/vesta-flashcards/assets/anki", import.meta.url)),
+        ankiAssets,
       ],
     },
     watch: command === "serve" && mode !== "test"

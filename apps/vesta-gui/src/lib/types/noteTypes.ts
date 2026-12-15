@@ -1,8 +1,8 @@
 import { languages, normalizeLanguageCode } from "$lib/config/languages";
 import * as vestaConfig from "$lib/config/vestaConfig";
-import defaultFrontHtml from "../../../../../lib/vesta-flashcards/assets/anki/front.html?raw";
-import defaultBackHtml from "../../../../../lib/vesta-flashcards/assets/anki/back.html?raw";
-import defaultCardCss from "../../../../../lib/vesta-flashcards/assets/anki/card.css?raw";
+import defaultFrontHtml from "$anki-assets/front.html?raw";
+import defaultBackHtml from "$anki-assets/back.html?raw";
+import defaultCardCss from "$anki-assets/card.css?raw";
 
 // Note-type system: field names, note-type definitions (predefined +
 // custom), and card templates. Kept together (not split further) because
