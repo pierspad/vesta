@@ -20,10 +20,18 @@ const MIN_LINE_HEIGHT_PX: usize = 6;
 const LINE_PAD_PX: usize = 2;
 const MAX_TENSOR_ELEMENTS: usize = 64 * 1024 * 1024;
 
+mod tract;
+
+#[derive(Debug)]
+enum Runtime {
+    Tract(tract::PaddlePlan),
+    Compatible(ParsedModel),
+}
+
 /// Pure-Rust offline OCR backend powered by PaddleOCR CTC ONNX models.
 #[derive(Debug, Clone)]
 pub struct LocalOcrBackend {
-    model: Arc<ParsedModel>,
+    model: Arc<Runtime>,
 }
 
 impl LocalOcrBackend {
@@ -49,7 +57,11 @@ impl LocalOcrBackend {
 
     /// Parses an ONNX PaddleOCR recognition model directly from memory.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let parsed = parse_onnx_model(bytes)?;
+        let parsed = if tract::verified(bytes) {
+            Runtime::Tract(tract::PaddlePlan::load(bytes).context("Preparing Tract OCR plan")?)
+        } else {
+            Runtime::Compatible(parse_onnx_model(bytes)?)
+        };
         Ok(Self {
             model: Arc::new(parsed),
         })
@@ -58,11 +70,14 @@ impl LocalOcrBackend {
     /// Returns the loaded CTC character vocabulary (`[blank, chars..., " "]`).
     #[cfg(test)]
     pub(crate) fn vocab(&self) -> &[String] {
-        &self.model.vocab
+        match &*self.model {
+            Runtime::Tract(m) => &m.vocab,
+            Runtime::Compatible(m) => &m.vocab,
+        }
     }
 
     fn recognize_cue_sync(
-        model: &ParsedModel,
+        model: &Runtime,
         png_bytes: &[u8],
         cancel: &CancellationToken,
     ) -> Result<String> {
@@ -85,8 +100,15 @@ impl LocalOcrBackend {
         for line_box in line_boxes {
             anyhow::ensure!(!cancel.is_cancelled(), "OCR cancelled by user");
             let input_tensor = preprocess_line_strip(&rgba, width, bg, line_box);
-            let output = run_graph(model, input_tensor, cancel)?;
-            let decoded = ctc_greedy_decode(&output, &model.vocab)?;
+            let decoded = match model {
+                Runtime::Tract(plan) => plan.recognize(&input_tensor)?,
+                Runtime::Compatible(m) => {
+                    let output = run_graph(m, input_tensor, cancel)?;
+                    let (data, shape) = output.as_f32()?;
+                    decode_scores(data, shape, &m.vocab)?
+                }
+            };
+            anyhow::ensure!(!cancel.is_cancelled(), "OCR cancelled by user");
             let trimmed = decoded.trim();
             if !trimmed.is_empty() {
                 recognized_lines.push(trimmed.to_string());
@@ -3145,8 +3167,7 @@ fn ctc_greedy_decode_indices(indices: &[usize], vocab: &[String]) -> String {
     out.trim().to_string()
 }
 
-fn ctc_greedy_decode(logits: &TensorValue, vocab: &[String]) -> Result<String> {
-    let (data, shape) = logits.as_f32()?;
+fn decode_scores(data: &[f32], shape: &[usize], vocab: &[String]) -> Result<String> {
     let (timesteps, vocab_size) = match shape {
         [1, t, v] => (*t, *v),
         [t, v] => (*t, *v),
@@ -3433,8 +3454,11 @@ mod tests {
         let model_bytes = build_synthetic_ctc_onnx_model();
         let backend = LocalOcrBackend::from_bytes(&model_bytes).unwrap();
         assert_eq!(backend.vocab(), &["", "A", "B", "C", " "]);
-        assert_eq!(backend.model.initializers.len(), 9);
-        assert_eq!(backend.model.nodes.len(), 10);
+        let Runtime::Compatible(model) = &*backend.model else {
+            panic!("Expected compatibility backend")
+        };
+        assert_eq!(model.initializers.len(), 9);
+        assert_eq!(model.nodes.len(), 10);
     }
 
     #[test]

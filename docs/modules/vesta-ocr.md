@@ -13,11 +13,23 @@ and `CompositeOcrBackend` for tiered failover), and atomically publishes standar
 - `bitmap::parse_pgs_sup(bytes, limit)` → `Result<Vec<BitmapSubtitleCue>>` (pure-Rust Blu-ray `.sup` decoder)
 - `bitmap::extract_bitmap_subtitles(ffmpeg, ffprobe, input, stream_index, limit, cancel)` → `Result<Vec<BitmapSubtitleCue>>`
 - `hardcoded::{VideoRoi, VideoFramePreview, extract_video_preview_frame, extract_hardcoded_subtitles}` (normalized `0.0..=1.0` video ROI cropping, preview PNG extraction, FFmpeg `fps` sampling, and `32x12` spatial IoU cue deduplication)
-- `local::LocalOcrBackend` (pure-Rust ONNX protobuf parser, SVTR_LCNet tensor runtime, horizontal line segmentation, and CTC greedy decoder; zero C/C++ shared library dependencies)
+- `local::LocalOcrBackend` (PaddleOCR recognition via Tract, line segmentation and greedy CTC decoding)
 - `OcrBackend` trait, `VisionLlmBackend`, `CompositeOcrBackend`, and `build_backend_from_tiers(&tiers, diagnostics)`
 - `ocr_bitmap_track_to_srt(&config, callbacks, &cancel)` / `ocr_bitmap_track_with_backend(...)` / `preview_ocr_bitmap_track(&config, &cancel)`
 - `ocr_hardcoded_to_srt(&config, callbacks, &cancel)` / `ocr_hardcoded_with_backend(...)` / `preview_ocr_hardcoded(&config, &cancel)`
 - `model::{list_models, model_file_path, download_model, uninstall_model, validate_model_id, get_models_dir}` (`OcrModelInfo`, `OCR_MODELS`, `~/.cache/vesta/ocr/`)
+
+## Local inference
+
+The current Latin and Chinese PP-OCRv4 recognition exports use [Tract](https://github.com/sonos/tract).
+The CJK and multilingual catalog entries currently resolve to identical bytes.
+Each backend shares one optimized CPU plan across its workers. The input height is 48 pixels.
+Widths from 48 to 960 pixels use the same eight-pixel alignment as the compatibility engine.
+Five graph-specific shape expressions use an inferred sequence length to avoid recompiling for each new width.
+Model files stay unchanged. Only the exact SHA-256 digests in `src/local/tract.rs` use these rules.
+Other exports keep the existing Rust interpreter. No separate inference runtime is required.
+
+See the [OCR comparison instructions](../../lib/vesta-ocr/README.md) for a local parity test.
 
 ## Use as a binary
 

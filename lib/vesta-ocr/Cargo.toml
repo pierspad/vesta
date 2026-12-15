@@ -27,6 +27,8 @@ dirs.workspace = true
 png = "0.18"
 base64 = "0.23"
 tokio-util = { workspace = true, features = ["rt"] }
+sha2.workspace = true
+tract-onnx = { version = "0.23.11", default-features = false }
 
 [lib]
 name = "vesta_ocr"
