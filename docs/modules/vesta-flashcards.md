@@ -120,7 +120,7 @@ encode probe and uses a working platform encoder for H.264/pre-transcoding.
 Unsupported or failing hardware paths transparently use `libx264`. Audio
 encoding, still-image extraction, matching, and packaging remain CPU work.
 
-The benchmark harness in [`benchmarking_against_subs2srs/`](../../benchmarking_against_subs2srs) runs this
+The benchmark harness in [`benchmarking_against_subs2srs/`](https://github.com/vesta-learning/vesta-benchmarking/tree/main/benchmarking_against_subs2srs) runs this
 crate through the CLI against the original subs2srs implementation.
 
 ## Preparation and series export

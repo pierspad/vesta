@@ -36,10 +36,6 @@ Thumbs.db
 config.toml 
 !.cargo/config.toml
 
-# subs2srs is vendored as source under
-# benchmarking_against_subs2srs/subs2srs_source_code/ (GPLv3, kept whole
-# with its copyright notices + gpl.txt) for full benchmark reproducibility.
-
 # File video/audio grandi (Test_Subs media inclusi: si scaricano/generano
 # con gli script in Test_Subs/, mai committati)
 *.mkv

@@ -45,7 +45,7 @@ GUI operations, and do not promise an improvement for every input.
 
 - [All 480 timings](benchmarks/native-snapshots-2026-10-07.csv).
 - [Build/tool/settings metadata and raw-result digest](benchmarks/native-snapshots-2026-10-07.json).
-- [Runner, options and quality checks](../benchmarking/snapshot_batch/README.md).
+- [Runner, options and quality checks](https://github.com/vesta-learning/vesta-benchmarking/blob/main/benchmarking/snapshot_batch/README.md).
 
 The original raw JSON with every media hash is retained outside the repository;
 its digest is recorded in metadata. Python is only the measurement/validation

@@ -32,7 +32,7 @@ cargo run --locked --release -p vesta-translate --example checkpoint_bench -- /p
 cargo test --locked -p vesta commands::translate::context_tests::preview_cache_debug_timings_for_1k_10k_and_50k_subtitles --lib -- --nocapture
 ```
 
-The comparative suite, report generators, fixtures, and documentation in `benchmarking_against_subs2srs/` and `benchmarking/` are reproducibility tools, even when not imported by the main application. Do not remove them as disposable reports. Synthetic benchmark figures do not measure remote provider behavior, lock contention, or end-to-end performance, and do not justify arbitrary increases in concurrency defaults.
+The comparative suite, report generators, fixtures, and documentation in [vesta-benchmarking](https://github.com/vesta-learning/vesta-benchmarking) are reproducibility tools, even when not imported by the main application. Do not remove them as disposable reports. Synthetic benchmark figures do not measure remote provider behavior, lock contention, or end-to-end performance, and do not justify arbitrary increases in concurrency defaults.
 
 Pre-release validation requires installed smoke checks as detailed in QUALITY: Anki desktop integration, webview codecs, persistence, cooperative cancellation, authenticated providers, installers, and physical GPU hardware. Re-run lockfile advisory checks periodically; distinguish security vulnerabilities from maintenance notices or GTK/Tauri chain unsoundness without blindly adding ignores.
 
