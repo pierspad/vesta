@@ -64,11 +64,11 @@
     {t("flashcards.noFilesAdded")}
   </div>
 {:else}
-  <div class="border border-gray-700/50 rounded-lg overflow-hidden">
+  <div class="flex min-h-[8rem] flex-col border border-gray-700/50 rounded-lg overflow-hidden">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Focus makes the two-axis scroll region keyboard accessible.) -->
-    <div class="episode-table-scroll scrollbar-thin overflow-auto max-h-[min(22vh,240px)]" role="region" aria-label={t("common.filesAndOutput")} tabindex="0">
+    <div class="episode-table-scroll scrollbar-thin overflow-auto overscroll-contain max-h-[min(22vh,240px)]" role="region" aria-label={t("common.filesAndOutput")} tabindex="0">
       <table class="w-full min-w-[56rem] text-xs table-fixed">
-        <thead class="bg-gray-800/80 sticky top-0">
+        <thead class="sticky top-0 z-10 bg-[var(--control-menu-bg)]">
           <tr>
             <th class="p-1.5 text-center text-gray-400 w-10">#</th>
             <th class="p-1.5 text-center text-gray-400"
@@ -270,7 +270,7 @@
       </table>
     </div>
     <div
-      class="bg-gray-800/40 px-2 py-1 text-[10px] text-gray-500 flex items-center justify-between border-t border-gray-700/50"
+      class="shrink-0 bg-gray-800/40 px-2 py-1 text-[10px] text-gray-500 flex items-center justify-between border-t border-gray-700/50"
     >
       <span>{episodes.length} {t("flashcards.seriesEpisodes")}</span>
     </div>

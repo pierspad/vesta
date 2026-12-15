@@ -77,8 +77,8 @@
   let t = $derived($locale);
 </script>
 
-<div class="glass-card p-5 {highlightClass}">
-  <div class="mb-4 flex items-start justify-between gap-3">
+<div class="glass-card flex min-h-0 flex-col p-5 [@media(max-height:680px)]:shrink-0 {highlightClass}">
+  <div class="mb-4 flex shrink-0 items-start justify-between gap-3">
     <h3
       class="panel-title-files-output flex min-w-0 items-center gap-2 text-lg font-semibold"
     >
@@ -119,7 +119,7 @@
     </div>
   </div>
 
-  <div class="space-y-3">
+  <div class="flex min-h-0 flex-col gap-3">
     <!-- Episode table -->
     <EpisodeTable
       {contextTarget}

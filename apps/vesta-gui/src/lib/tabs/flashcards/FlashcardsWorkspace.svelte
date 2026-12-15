@@ -7,7 +7,7 @@
   } = $props();
 </script>
 
-<WorkflowWorkspace {files}>
+<WorkflowWorkspace {files} fitFiles>
   <div class="panels-grid" data-columns={columns} data-easy={easyMode} role="list">
     <div class="relative min-w-0 self-start z-40" role="listitem">{@render panel("audioClips")}</div>
     <div class="secondary">
