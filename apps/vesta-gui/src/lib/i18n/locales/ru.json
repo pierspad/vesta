@@ -166,6 +166,8 @@
   "flashcards.browse": "Обзор",
   "flashcards.cancel": "Отмена",
   "flashcards.cancelled": "Генерация отменена",
+  "flashcards.duplicates": "Повторяющиеся предложения",
+  "flashcards.ankiPaused": "Проверка приостановлена. Откройте Anki с AnkiConnect (2055492159). Vesta повторяет попытку каждые 30 секунд.",
   "flashcards.skipDuplicates": "Пропускать повторные фразы в этой серии",
   "flashcards.skipAnki": "Пропускать фразы, уже имеющиеся в Anki",
   "flashcards.ankiRequired": "Anki недоступен. Проверка коллекции приостановлена. Установите AnkiConnect (2055492159), перезапустите Anki с нужным профилем и повторите попытку.",

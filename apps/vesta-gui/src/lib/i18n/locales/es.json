@@ -166,6 +166,8 @@
   "flashcards.browse": "Examinar",
   "flashcards.cancel": "Cancelar",
   "flashcards.cancelled": "Generación cancelada",
+  "flashcards.duplicates": "Frases duplicadas",
+  "flashcards.ankiPaused": "Comprobación en pausa. Abre Anki con AnkiConnect (2055492159). Vesta reintenta cada 30 segundos.",
   "flashcards.skipDuplicates": "Omitir frases repetidas en este episodio",
   "flashcards.skipAnki": "Omitir frases que ya están en Anki",
   "flashcards.ankiRequired": "Anki no responde. Se ha pausado la revisión de la colección. Instala AnkiConnect (2055492159), reinicia Anki con el perfil correcto y vuelve a intentarlo.",

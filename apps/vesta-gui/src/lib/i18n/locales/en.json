@@ -166,6 +166,8 @@
   "flashcards.browse": "Browse",
   "flashcards.cancel": "Cancel",
   "flashcards.cancelled": "Generation cancelled",
+  "flashcards.duplicates": "Duplicate sentences",
+  "flashcards.ankiPaused": "Collection checks are paused. Open Anki with AnkiConnect (2055492159). Vesta retries every 30 seconds.",
   "flashcards.skipDuplicates": "Skip repeated sentences in this episode",
   "flashcards.skipAnki": "Skip sentences already in Anki",
   "flashcards.ankiRequired": "Anki is offline. Collection checks are paused. Install AnkiConnect (2055492159), restart Anki with the right profile and retry.",

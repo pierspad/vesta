@@ -166,6 +166,8 @@
   "flashcards.browse": "찾아보기",
   "flashcards.cancel": "취소",
   "flashcards.cancelled": "생성 취소됨",
+  "flashcards.duplicates": "중복 문장",
+  "flashcards.ankiPaused": "확인이 일시 중지되었습니다. AnkiConnect(2055492159)를 설치한 Anki를 여세요. Vesta가 30초마다 재시도합니다.",
   "flashcards.skipDuplicates": "이 에피소드에서 반복되는 문장 건너뛰기",
   "flashcards.skipAnki": "Anki에 이미 있는 문장 건너뛰기",
   "flashcards.ankiRequired": "Anki에 연결할 수 없어 컬렉션 확인을 일시 중지했습니다. AnkiConnect(2055492159)를 설치하고 올바른 프로필로 Anki를 다시 시작한 후 재시도하세요.",

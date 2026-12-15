@@ -18,6 +18,8 @@ const outputAction = (page) => page.getByRole("button", { name: "Open with defau
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/browser-tests/harness.html");
+  await expect(page.getByText("Duplicate sentences", {exact: true})).toBeVisible();
+  await expect(page.getByText("Duplicate sentences", {exact: true}).locator("..")).toHaveAttribute("inert", "");
   await page.getByRole("button", { name: "Upload media" }).click();
   await expect(page.getByRole("cell", { name: "Episode01.ja.srt", exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Episode01.mp4", exact: true })).toBeVisible();
@@ -167,7 +169,7 @@ test("sentence filters recover from offline Anki and reach preview and export", 
   const retry = page.getByRole("button", { name: "Retry", exact: true });
   await expect(page.getByText(/Collection checks are paused/)).toBeVisible();
   await retry.click();
-  await expect(page.getByText(/Collection checks are paused/)).toHaveCount(2);
+  await expect(page.getByText(/restart Anki with the right profile/)).toBeVisible();
   await previewButton(page).click();
   await expect(page.getByRole("dialog", { name: "Preview Cards" })).toBeVisible();
   expect((await callsFor(page, "ankiconnect_sentence_hashes"))).toHaveLength(0);

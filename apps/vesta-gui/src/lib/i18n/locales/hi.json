@@ -166,6 +166,8 @@
   "flashcards.browse": "ब्राउज़ करें",
   "flashcards.cancel": "रद्द करें",
   "flashcards.cancelled": "निर्माण रद्द",
+  "flashcards.duplicates": "दोहराए गए वाक्य",
+  "flashcards.ankiPaused": "जाँच रुकी हुई है। AnkiConnect (2055492159) के साथ Anki खोलें। Vesta हर 30 सेकंड में फिर कोशिश करेगा।",
   "flashcards.skipDuplicates": "इस एपिसोड में दोहराए गए वाक्य छोड़ें",
   "flashcards.skipAnki": "Anki में पहले से मौजूद वाक्य छोड़ें",
   "flashcards.ankiRequired": "Anki से कनेक्ट नहीं हो पाया। संग्रह की जाँच रुकी हुई है। AnkiConnect (2055492159) इंस्टॉल करें, सही प्रोफ़ाइल से Anki दोबारा खोलें और फिर कोशिश करें।",

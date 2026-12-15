@@ -166,6 +166,8 @@
   "flashcards.browse": "浏览",
   "flashcards.cancel": "取消",
   "flashcards.cancelled": "生成已取消",
+  "flashcards.duplicates": "重复句子",
+  "flashcards.ankiPaused": "已暂停检查。请打开装有 AnkiConnect（2055492159）的 Anki。Vesta 每 30 秒重试一次。",
   "flashcards.skipDuplicates": "跳过本集中的重复句子",
   "flashcards.skipAnki": "跳过 Anki 中已有的句子",
   "flashcards.ankiRequired": "无法连接到 Anki，已暂停检查集合。请安装 AnkiConnect（2055492159），使用正确的用户配置重启 Anki 后重试。",
