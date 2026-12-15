@@ -17,6 +17,7 @@ mod generation;
 pub use generation::generate;
 mod export_tsv;
 mod filters;
+pub use filters::sentence_hash;
 mod matcher;
 mod merge_apkg;
 pub use merge_apkg::merge_apkg;
@@ -140,6 +141,7 @@ pub fn build_matched_lines(config: &FlashcardConfig) -> Result<Vec<MatchedLine>,
     if config.combine_sentences {
         combine_sentences(&mut matched, &config.continuation_chars);
     }
+    filters::filter_sentences(&mut matched, &config.filters);
     compute_context(&mut matched, &config.context);
 
     Ok(matched)

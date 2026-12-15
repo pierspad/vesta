@@ -192,3 +192,24 @@ it("uses the saved global language when a resolved manual note type has no langu
   note_type_name: "Blank language type", target_language: "en",
  }) });
 });
+
+it("reuses Anki matches across episodes and skips fully filtered episodes", async () => {
+ const run = options();
+ Object.assign(run.cardFilters, {enabled: true, excludeDuplicates: true, excludeInAnki: true});
+ run.ankiStore.sentenceHashes = vi.fn().mockResolvedValue(["hash"]);
+ run.invoke = vi.fn().mockResolvedValueOnce({success: false, message: "No active subtitle lines after filtering", cards_generated: 0}).mockResolvedValue(response);
+ await runFlashcardSeries(run);
+ expect(run.ankiStore.sentenceHashes).toHaveBeenCalledOnce();
+ expect(run.generationStore.result).toMatchObject({success: true, cardsGenerated: 3});
+ for (const [, args] of vi.mocked(run.invoke).mock.calls) {
+   expect(args).toMatchObject({config: {filters: {exclude_duplicates_subs1: true, excluded_sentence_hashes: ["hash"]}}});
+ }
+});
+it("never silently exports unfiltered notes after an Anki lookup failure", async () => {
+ const run = options();
+ Object.assign(run.cardFilters, {enabled: true, excludeInAnki: true});
+ run.ankiStore.sentenceHashes = vi.fn().mockRejectedValue(new Error("offline"));
+ await runFlashcardSeries(run);
+ expect(run.invoke).not.toHaveBeenCalled();
+ expect(run.generationStore.error).toContain("offline");
+});

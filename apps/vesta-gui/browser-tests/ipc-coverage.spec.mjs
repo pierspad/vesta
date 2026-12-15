@@ -164,6 +164,7 @@ test("All registered IPC commands accept documented payloads and pass browser co
     });
 
     out.refineCancel = await inv("refine_cancel");
+    await inv("ankiconnect_sentence_hashes", { url: "http://127.0.0.1:8765", expression: "Expression" });
     out.ankiDecks = await inv("ankiconnect_deck_names", { url: "http://127.0.0.1:8765" });
     out.ankiImport = await inv("ankiconnect_import_package", {
       path: "/exports/deck.apkg",

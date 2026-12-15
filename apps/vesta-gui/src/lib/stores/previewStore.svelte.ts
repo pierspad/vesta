@@ -30,6 +30,7 @@ const TRANSCODE_EXTENSIONS = /\.(mkv|avi|mov|flv|ogm|vob|wma|m4b|m2ts|mpeg|mpg)$
  * see FlashcardsPreviewModal.svelte for the view.
  */
 export class PreviewStore {
+  private previewFilteredSentences = false;
   private loadRequests = new LatestRequest();
   private playbackRequests = new LatestRequest();
   private dialogSession = 0;
@@ -90,14 +91,20 @@ export class PreviewStore {
 
   /** Fetches preview lines for `config` and opens the dialog. Throws on
    * failure so the caller can surface its own error message. */
-  async load(config: Record<string, unknown>, onLoaded?: (lines: PreviewLine[]) => void) {
+  async load(config: Record<string, unknown>, onLoaded?: (lines: PreviewLine[]) => void, prepare?: () => Promise<void>) {
     const request = this.loadRequests.begin();
     this.stopPlayback();
     this.loading = true;
     this.visible = true;
     try {
+      if (prepare) {
+        await prepare();
+        if (!request.isCurrent()) return;
+      }
       const lines = await invoke<PreviewLine[]>("flashcard_preview", { config });
       if (!request.isCurrent()) return;
+      const filters = config.filters as { exclude_duplicates_subs1?: boolean; excluded_sentence_hashes?: string[] } | undefined;
+      this.previewFilteredSentences = !!(filters?.exclude_duplicates_subs1 || filters?.excluded_sentence_hashes);
       this.lines = lines;
       this.previewedSubsPath = config.target_subs_path as string;
       this.previewedNativeSubsPath = (config.native_subs_path as string | null) ?? null;
@@ -245,7 +252,8 @@ export class PreviewStore {
    * edits, but only where the config still targets what was previewed —
    * shared by both the single-file and per-episode generation paths. */
   async applyOverrides(config: { target_subs_path: string; native_subs_path?: string | null }) {
-    if (this.loading || this.lines.length === 0) return;
+    // An unchanged preview must not freeze automatic exclusions into a temporary SRT.
+    if (this.loading || (this.previewFilteredSentences && !this.canUndo) || this.lines.length === 0) return;
     const lines = $state.snapshot(this.lines);
     if (config.target_subs_path === this.previewedSubsPath) {
       config.target_subs_path = await invoke<string>("save_temp_subtitles", {

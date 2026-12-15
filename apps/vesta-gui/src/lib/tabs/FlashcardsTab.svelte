@@ -14,6 +14,7 @@
   import { fontStore } from "$lib/stores/fontStore.svelte";
   import { previewStore } from "$lib/stores/previewStore.svelte";
   import type { AudioTrackInfo } from "$lib/types/flashcardMediaTypes";
+  import { ankiStore } from "$lib/stores/ankiStore.svelte";
   import CardFiltersPanel from "$lib/panels/CardFiltersPanel.svelte";
   import AudioClipsPanel from "$lib/panels/AudioClipsPanel.svelte";
   import SnapshotsPanel from "$lib/panels/SnapshotsPanel.svelte";
@@ -299,7 +300,13 @@
     canPreview: () => canRunFlashcards,
     isLoading: () => previewStore.loading,
     buildConfig,
-    load: (config, onLoaded) => previewStore.load(config, onLoaded),
+    load: (config, onLoaded) => previewStore.load(config, onLoaded,
+      settings.cardFilters.enabled && settings.cardFilters.excludeInAnki
+        ? async () => {
+            config.filters.excluded_sentence_hashes = await ankiStore.sentenceHashes(config.field_names.expression);
+          }
+        : undefined),
+
     close: () => previewStore.close(),
     setError: (message) => {
       generationStore.error = message;

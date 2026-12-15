@@ -59,3 +59,13 @@ it("redo restores preview edits and new toggles discard the redo branch", () => 
  store.undo(); store.toggleLineActive(store.lines[0]);
  expect(store.redo()).toBe(false);
 });
+
+it("does not persist exclusions from an unedited preview when filters change", async () => {
+ const store = new PreviewStore();
+ const config = {target_subs_path:"film.srt", filters:{exclude_duplicates_subs1:true}};
+ vi.mocked(invokeCommand).mockResolvedValueOnce([{...line,active:false}]);
+ await store.load(config);
+ await store.applyOverrides(config);
+ expect(invokeCommand).toHaveBeenCalledOnce();
+ expect(config.target_subs_path).toBe("film.srt");
+});

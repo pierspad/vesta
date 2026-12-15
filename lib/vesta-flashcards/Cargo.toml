@@ -16,7 +16,7 @@ name = "vesta_flashcards"
 vesta-download.workspace = true
 anyhow = { workspace = true }
 vesta-parser = { workspace = true }
-serde = { workspace = true }
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tokio-util.workspace = true

@@ -149,3 +149,27 @@ test("supports per-episode media overrides, unified multi-episode APKG merge, an
     },
   }]);
 });
+
+test("sentence filters recover from offline Anki and reach preview and export", async ({ page }) => {
+  await page.evaluate(() => { window.browserFixture.ankiOffline = true; });
+  await page.getByRole("switch", { name: "Expert Mode" }).click();
+  await page.getByRole("button", { name: "Card Filters", exact: true }).click();
+  const repeated = page.getByRole("switch", { name: "Skip repeated sentences in this episode" });
+  const collection = page.getByRole("switch", { name: "Skip sentences already in Anki" });
+  await expect(repeated).not.toBeChecked();
+  await expect(collection).toBeDisabled();
+  await expect(page.getByText(/Install AnkiConnect and open Anki/)).toBeVisible();
+  await repeated.click();
+  await page.evaluate(() => { window.browserFixture.ankiOffline = false; });
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(collection).toBeEnabled();
+  await expect(collection).not.toBeChecked();
+  await collection.click();
+  await previewButton(page).click();
+  await expect(page.getByRole("dialog", { name: "Preview Cards" })).toBeVisible();
+  const filters = { exclude_duplicates_subs1: true, excluded_sentence_hashes: ["sample-hash"] };
+  expect((await callsFor(page, "flashcard_preview")).at(-1).args.config.filters).toMatchObject(filters);
+  await page.keyboard.press("Escape");
+  await generateButton(page).click();
+  await expect.poll(() => callsFor(page, "flashcard_generate")).toMatchObject([{args:{config:{filters}}}]);
+});

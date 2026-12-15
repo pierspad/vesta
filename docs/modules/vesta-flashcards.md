@@ -6,6 +6,8 @@ and video clips per card, exported as TSV + media folder or a self-contained
 `.apkg`. Media extraction runs concurrently across a semaphore-bounded FFmpeg
 worker pool.
 
+Optional sentence exclusions run after ordinary filters and sentence joining. `exclude_duplicates_subs1` keeps the first eligible target sentence per file. `SubtitleFilters.excluded_sentence_hashes` accepts a set of `sentence_hash` fingerprints from an external source. Matching collapses whitespace and preserves case and punctuation. Preview marks excluded rows inactive before media generation.
+
 **What's inside**
 
 - multi-format subtitle parsing (SRT / ASS / VTT), target+native matching by

@@ -343,6 +343,8 @@ pub struct SubtitleFilters {
     pub include_words: Option<String>,
     pub exclude_words: Option<String>,
     pub exclude_duplicates_subs1: bool,
+    #[serde(default)]
+    pub excluded_sentence_hashes: std::sync::Arc<std::collections::HashSet<String>>,
     pub exclude_duplicates_subs2: bool,
     pub min_chars: Option<usize>,
     pub max_chars: Option<usize>,

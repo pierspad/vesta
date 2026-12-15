@@ -225,6 +225,73 @@ pub async fn deck_names(url: &str) -> Result<Vec<String>, String> {
     serde_json::from_value(result).map_err(|e| format!("deckNames: {e}"))
 }
 
+/// Read selected fields from the open profile, discarding each page after processing.
+pub async fn visit_sentence_fields(
+    url: &str,
+    expression: &str,
+    mut visit: impl FnMut(&str) + Send,
+) -> Result<(), String> {
+    let expression = expression.trim();
+    // Only use simple field names in Anki's search grammar. For more unusual
+    // names, read all IDs and compare literal field names locally.
+    let mut query = String::new();
+    if expression
+        .chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+    {
+        query = r#""Expression:_*" or "Sentence:_*""#.to_string();
+        if !expression.is_empty()
+            && !["Expression", "Sentence"]
+                .iter()
+                .any(|key| key.eq_ignore_ascii_case(expression))
+        {
+            query.push_str(&format!(r#" or "{expression}:_*""#));
+        }
+    }
+    let ids: Vec<i64> = serde_json::from_value(
+        invoke(url, "findNotes", serde_json::json!({"query": query})).await?,
+    )
+    .map_err(|e| format!("findNotes: {e}"))?;
+    for page in ids.chunks(250) {
+        let notes = invoke(url, "notesInfo", serde_json::json!({"notes": page})).await?;
+        visit_sentence_page(&notes, page.len(), expression, &mut visit)?;
+    }
+    Ok(())
+}
+
+fn visit_sentence_page(
+    notes: &Value,
+    expected: usize,
+    expression: &str,
+    visit: &mut impl FnMut(&str),
+) -> Result<(), String> {
+    let rows = notes
+        .as_array()
+        .filter(|rows| rows.len() == expected)
+        .ok_or("Incomplete notesInfo response")?;
+    for row in rows {
+        let fields = row
+            .get("fields")
+            .and_then(Value::as_object)
+            .ok_or("Missing note fields")?;
+        for (name, field) in fields {
+            if [expression, "Expression", "Sentence"]
+                .iter()
+                .any(|key| !key.is_empty() && key.eq_ignore_ascii_case(name))
+            {
+                let text = field
+                    .get("value")
+                    .and_then(Value::as_str)
+                    .ok_or("Missing field value")?;
+                if !text.trim().is_empty() {
+                    visit(text);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub async fn import_package(url: &str, apkg_path: &str) -> Result<(), String> {
     let result = invoke_with_timeout(
         url,
@@ -379,6 +446,39 @@ mod protocol_tests {
             req_json
         });
         (url, handle)
+    }
+
+    #[test]
+    fn sentence_pages_ignore_translations_and_reject_partial_data() {
+        let page = json!([{"fields":{
+            "Sentence":{"value":"Hello"},
+            "Meaning":{"value":"Excluded"},
+            "expression":{"value":"World"},
+            "Target text":{"value":"Custom"}
+        }}]);
+        let mut fields = Vec::new();
+        visit_sentence_page(&page, 1, "Target text", &mut |text| {
+            fields.push(text.to_string())
+        })
+        .unwrap();
+        fields.sort();
+        assert_eq!(fields, ["Custom", "Hello", "World"]);
+        assert!(visit_sentence_page(&page, 2, "Target text", &mut |_| {}).is_err());
+        assert!(visit_sentence_page(&json!([{}]), 1, "Target text", &mut |_| {}).is_err());
+    }
+
+    #[tokio::test]
+    async fn sentence_scan_requests_only_relevant_fields_and_handles_empty_profiles() {
+        let (url, request) = spawn_server(200, r#"{"result":[],"error":null}"#).await;
+        visit_sentence_fields(&url, "Target text", |_| panic!("Unexpected field"))
+            .await
+            .unwrap();
+        let body = request.await.unwrap();
+        assert_eq!(body["action"], "findNotes");
+        assert_eq!(
+            body["params"]["query"],
+            r#""Expression:_*" or "Sentence:_*" or "Target text:_*""#
+        );
     }
 
     #[tokio::test]

@@ -48,6 +48,8 @@ Vesta is a modular Cargo workspace layered from foundational data formats to GUI
 
 ### 1. Flashcard Generation (`vesta-flashcards`)
 
+In Expert mode the optional Anki filter calls `ankiconnect_sentence_hashes` before preview or export. The desktop adapter reads the open profile via AnkiConnect, strips formatting and returns only sentence fingerprints. A series reuses the set for each expression field within that run. Lookup errors stop the requested export. No review history or persistent vocabulary database is needed.
+
 ```
 FlashcardConfig ──► build_matched_lines()  (Parse SRT/ASS/VTT ─► Normalize ─► Time Shift ─►
                            │                Match Target/Native ─► Span Bounds ─►

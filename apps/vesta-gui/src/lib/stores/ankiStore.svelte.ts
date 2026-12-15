@@ -54,6 +54,16 @@ class AnkiStore {
     } catch {}
   }
 
+  async sentenceHashes(expression: string): Promise<string[]> {
+    try {
+      return await invoke<string[]>("ankiconnect_sentence_hashes", { url: this.url, expression });
+    } catch (error) {
+      // A broken connection must never silently turn a filtered export into a full export.
+      void this.checkConnection(true);
+      throw error;
+    }
+  }
+
   async checkConnection(silent = false): Promise<boolean> {
     if (!silent || this.status === "unknown") {
       this.status = "checking";

@@ -317,6 +317,7 @@ fn main() -> std::process::ExitCode {
             refine_cancel,
             ankiconnect_ping,
             ankiconnect_deck_names,
+            ankiconnect_sentence_hashes,
             ankiconnect_import_package,
             config_load_all,
             config_set,

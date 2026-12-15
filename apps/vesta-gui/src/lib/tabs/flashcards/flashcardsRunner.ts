@@ -298,6 +298,9 @@ export async function exportDuelingForEpisode({
 
   setExporting(true);
   try {
+    if (cardFilters.enabled && cardFilters.excludeInAnki) {
+      config.filters.excluded_sentence_hashes = await ankiStore.sentenceHashes(config.field_names.expression);
+    }
     const result = await invoke<{
       output_path: string;
       format: "ass" | "srt";
@@ -395,6 +398,7 @@ export async function runFlashcardsGenerationFlow({
       activeNoteType,
       automaticNoteType,
       ankiStore: {
+        sentenceHashes: (field) => ankiStore.sentenceHashes(field),
         dictionaryLookup: ankiStore.dictionaryLookup,
         autoCardFont: ankiStore.autoCardFont,
         embedCardFont: ankiStore.embedCardFont,

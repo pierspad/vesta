@@ -20,7 +20,7 @@ export interface FlashcardSeriesOptions {
   /** Optional per-episode resolver; when supplied the workflow uses an explicit type per episode. */
   getEpisodeNoteType?: (episode: EpisodeEntry) => NoteTypeDef;
   automaticNoteType?: boolean;
-  ankiStore: { dictionaryLookup?: boolean; autoCardFont: boolean; embedCardFont: boolean };
+  ankiStore: { sentenceHashes?: (expression: string) => Promise<string[]>; dictionaryLookup?: boolean; autoCardFont: boolean; embedCardFont: boolean };
   previewStore: { applyOverrides: (config: ReturnType<typeof buildFlashcardConfig>) => Promise<unknown> };
   getEpisodeMediaSettings: (episode: EpisodeEntry) => Required<EpisodeMediaOverrides>;
   getAudioTrackLanguageForEpisode: (episode: EpisodeEntry) => string;
@@ -92,6 +92,7 @@ export async function runFlashcardSeries(options: FlashcardSeriesOptions) {
   };
 
   try {
+    const sentenceSets = new Map<string, string[]>();
     for (let i = 0; i < episodes.length; i++) {
       if (isCancelled()) { recordCancellation(); break; }
       setEpisodeProgress(i + 1, episodes.length);
@@ -128,6 +129,14 @@ export async function runFlashcardSeries(options: FlashcardSeriesOptions) {
       if (isCancelled()) { recordCancellation(); break; }
 
       epConfig.dictionary_lookup = ankiStore.dictionaryLookup ?? true;
+      if (cardFilters.enabled && cardFilters.excludeInAnki) {
+        if (!ankiStore.sentenceHashes) throw new Error(t("flashcards.ankiRequired"));
+        const field = epConfig.field_names.expression;
+        const hashes = sentenceSets.get(field) ?? await ankiStore.sentenceHashes(field);
+        if (isCancelled()) { recordCancellation(); break; }
+        sentenceSets.set(field, hashes);
+        epConfig.filters.excluded_sentence_hashes = hashes;
+      }
       await previewStore.applyOverrides(epConfig);
       if (isCancelled()) { recordCancellation(); break; }
 
@@ -147,6 +156,9 @@ export async function runFlashcardSeries(options: FlashcardSeriesOptions) {
             `✓ #${epNum}: ${res.cards_generated} ${t("flashcards.cardsGenerated")}`,
             "success",
           );
+        } else if (cardFilters.enabled && cardFilters.excludeInAnki &&
+          res.message === "No active subtitle lines after filtering") {
+          generationStore.addLog(`#${epNum}: ${t("flashcards.noActiveLines")}`, "info");
         } else {
           hadError = true;
           generationStore.addLog(`⚠ #${epNum}: ${res.message}`, "warning");

@@ -628,9 +628,12 @@ mockIPC((command, args) => {
       }
       return true;
     case "ankiconnect_ping":
+      if (window.browserFixture.ankiOffline) throw new Error("Anki offline");
       return 6;
     case "ankiconnect_import_package":
       return true;
+    case "ankiconnect_sentence_hashes":
+      return ["sample-hash"];
     case "ankiconnect_deck_names":
       return [];
     case "flashcard_list_fonts":

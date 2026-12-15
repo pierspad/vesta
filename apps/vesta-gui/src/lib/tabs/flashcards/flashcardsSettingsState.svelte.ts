@@ -86,6 +86,8 @@ export class FlashcardsSettingsState {
     maxDurationMs: 8000,
     minDurationEnabled: false,
     maxDurationEnabled: false,
+    excludeDuplicates: false,
+    excludeInAnki: false,
     combineSentences: false,
     continuationChars: ",、→",
   });

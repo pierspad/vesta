@@ -25,7 +25,6 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
         })
         .filter(|v| !v.is_empty());
 
-    let mut seen_subs1: HashSet<&str> = HashSet::new();
     let mut seen_subs2: HashSet<&str> = HashSet::new();
 
     let actor_filter: Option<HashSet<String>> = filters
@@ -59,14 +58,6 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
             if let Some(ref words) = exclude_set
                 && words.iter().any(|w| text_lower.contains(w))
             {
-                line.active = false;
-                continue;
-            }
-        }
-
-        if filters.exclude_duplicates_subs1 {
-            let normalized = line.subs1.text.trim();
-            if !seen_subs1.insert(normalized) {
                 line.active = false;
                 continue;
             }
@@ -158,6 +149,27 @@ pub(crate) fn apply_filters(lines: &mut [MatchedLine], filters: &SubtitleFilters
         }
 
         if filters.remove_no_match && line.subs2.is_none() {
+            line.active = false;
+        }
+    }
+}
+
+/// Compare whole sentences, preserving punctuation, spelling and case.
+pub fn sentence_hash(text: &str) -> String {
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    sha1_smol::Sha1::from(normalized).digest().to_string()
+}
+
+pub(crate) fn filter_sentences(lines: &mut [MatchedLine], filters: &SubtitleFilters) {
+    if !filters.exclude_duplicates_subs1 && filters.excluded_sentence_hashes.is_empty() {
+        return;
+    }
+    let mut seen = HashSet::new();
+    for line in lines.iter_mut().filter(|line| line.active) {
+        let hash = sentence_hash(&line.subs1.text);
+        if filters.excluded_sentence_hashes.contains(&hash)
+            || (filters.exclude_duplicates_subs1 && !seen.insert(hash))
+        {
             line.active = false;
         }
     }
@@ -347,6 +359,34 @@ mod tests {
     }
 
     #[test]
+    fn sentence_exclusions_keep_the_first_eligible_line_and_compare_complete_text() {
+        let mut lines = vec![
+            matched_line(0, 0, 50, "Again"),
+            matched_line(1, 100, 900, "Again"),
+            matched_line(2, 1000, 1900, "  Again  "),
+            matched_line(3, 2000, 3000, "I know..."),
+            matched_line(4, 3000, 4000, "this"),
+            matched_line(5, 4000, 5000, "I know... this!"),
+        ];
+        let filters = SubtitleFilters {
+            min_duration_ms: Some(100),
+            exclude_duplicates_subs1: true,
+            excluded_sentence_hashes: std::sync::Arc::new(HashSet::from([sentence_hash(
+                "I know...\nthis",
+            )])),
+            ..Default::default()
+        };
+        apply_filters(&mut lines, &filters);
+        combine_sentences(&mut lines, ".");
+        filter_sentences(&mut lines, &filters);
+        assert_eq!(
+            lines.iter().map(|line| line.active).collect::<Vec<_>>(),
+            [false, true, false, false, true]
+        );
+        assert_ne!(sentence_hash("Case"), sentence_hash("case"));
+    }
+
+    #[test]
     fn test_apply_filters_duplicates() {
         let mut lines = vec![
             matched_line(0, 1000, 2000, "Repeated text"),
@@ -359,7 +399,7 @@ mod tests {
             ..Default::default()
         };
 
-        apply_filters(&mut lines, &filters);
+        filter_sentences(&mut lines, &filters);
         assert!(lines[0].active);
         assert!(!lines[1].active); // Duplicate excluded
         assert!(lines[2].active);

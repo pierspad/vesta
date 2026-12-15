@@ -60,7 +60,8 @@ export function buildFlashcardConfig(i: FlashcardConfigInputs) {
     filters: {
       include_words: null,
       exclude_words: null,
-      exclude_duplicates_subs1: false,
+      exclude_duplicates_subs1: f.enabled && !!f.excludeDuplicates,
+      excluded_sentence_hashes: undefined as string[] | undefined,
       exclude_duplicates_subs2: false,
       min_chars: f.enabled && f.minCharsEnabled ? f.minChars : null,
       max_chars: f.enabled && f.maxCharsEnabled ? f.maxChars : null,

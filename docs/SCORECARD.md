@@ -8,14 +8,14 @@
 | Metric | Value | Source |
 |---|---|---|
 | Cargo workspace crates | 24 | `Cargo.toml` (`core/`, `lib/`, `cli/`, `apps/`) |
-| Rust production LOC (non-test) | 41,187 | `core/`, `lib/`, `cli/`, `apps/*/src-tauri/src/` |
-| Rust unit & integration `#[test]` cases | 778 | Workspace `*.rs` |
+| Rust production LOC (non-test) | 41,298 | `core/`, `lib/`, `cli/`, `apps/*/src-tauri/src/` |
+| Rust unit & integration `#[test]` cases | 782 | Workspace `*.rs` |
 | Rust prod `.unwrap()` / `.expect()` / `panic!()` / `unsafe` | 14 / 5 / 1 / 4 | Comment/test-stripped scan |
-| Registered Tauri IPC commands | 109 | `apps/vesta-gui/src-tauri/src/main.rs` |
-| Playwright mock handlers (`vesta-mock.mjs`) | 109/109 | `apps/vesta-gui/browser-tests/vesta-mock.mjs` |
-| IPC names referenced in Playwright specs | 109/109 | `apps/vesta-gui/browser-tests/*.spec.mjs` |
-| Vitest files / cases | 151 / 714 | `apps/vesta-gui/src/**/*.test.*` |
-| Playwright spec files / `test()` decls | 8 / 48 | `apps/vesta-gui/browser-tests/*.spec.mjs` |
+| Registered Tauri IPC commands | 110 | `apps/vesta-gui/src-tauri/src/main.rs` |
+| Playwright mock handlers (`vesta-mock.mjs`) | 110/110 | `apps/vesta-gui/browser-tests/vesta-mock.mjs` |
+| IPC names referenced in Playwright specs | 110/110 | `apps/vesta-gui/browser-tests/*.spec.mjs` |
+| Vitest files / cases | 151 / 717 | `apps/vesta-gui/src/**/*.test.*` |
+| Playwright spec files / `test()` decls | 8 / 49 | `apps/vesta-gui/browser-tests/*.spec.mjs` |
 | MCP tools (`vesta-mcp`) | 24 | `cli/vesta-mcp/src/lib.rs` |
 | Unified `vesta-cli` workflows | 9 | `cli/vesta-cli/src/lib.rs` |
 | Plugin SDK widget primitives | 26 | `PluginRenderer.svelte` |

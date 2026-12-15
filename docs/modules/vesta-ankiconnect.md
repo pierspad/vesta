@@ -6,6 +6,7 @@ Asynchronous HTTP client for direct integration with local Anki instances via th
 
 `vesta-ankiconnect` communicates with Anki's local JSON-RPC API (`DEFAULT_URL = "http://127.0.0.1:8765"`, `API_VERSION = 6`) to perform direct deck synchronization:
 - **Ping & Version Check (`ping`)**: Confirms Anki is running and reachable, returning the supported AnkiConnect API version.
+- **Sentence lookup (`visit_sentence_fields`)**: Read-only `findNotes` and `notesInfo` calls in pages of 250 notes. Visits Expression, Sentence and the caller's custom expression field across all decks of the open profile. Unusual field names use a full ID scan to avoid injecting search syntax.
 - **Deck Inspection (`deck_names`)**: Fetches existing deck names.
 - **Deck Creation (`create_deck`)**: Creates a deck when the caller explicitly invokes `create_deck`.
 - **Note Injection (`add_notes`)**: Pushes `AnkiNote` items into Anki and returns `Vec<Option<i64>>` (where `None` indicates a skipped duplicate).
