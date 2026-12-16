@@ -6319,6 +6319,7 @@ dependencies = [
  "vesta-flashcards",
  "vesta-ocr",
  "vesta-parser",
+ "vesta-plugins",
  "vesta-refine",
  "vesta-sync",
  "vesta-transcribe",
@@ -6484,6 +6485,7 @@ dependencies = [
  "vesta-flashcards",
  "vesta-ocr",
  "vesta-parser",
+ "vesta-plugins",
  "vesta-refine",
  "vesta-sync",
  "vesta-transcribe",
@@ -6538,6 +6540,15 @@ dependencies = [
  "same-file",
  "serde",
  "tempfile",
+]
+
+[[package]]
+name = "vesta-plugins"
+version = "1.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

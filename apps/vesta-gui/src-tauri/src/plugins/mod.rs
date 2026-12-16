@@ -1,6 +1,6 @@
 pub mod archive;
 pub mod extensions;
-pub mod manifest;
+pub use vesta_plugins::manifest;
 pub mod registry;
 pub mod runtime;
 pub mod url;

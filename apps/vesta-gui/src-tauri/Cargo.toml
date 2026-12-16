@@ -18,6 +18,7 @@ crate-type = ["lib", "cdylib", "staticlib"]
 tauri-build.workspace = true
 
 [dependencies]
+vesta-plugins.workspace = true
 vesta-cli.workspace = true
 tauri.workspace = true
 tauri-plugin-fs = "=2.7.1"

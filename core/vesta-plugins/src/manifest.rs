@@ -152,7 +152,7 @@ fn validate_icon_path(icon: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn normalize_plugin_scopes(
+pub fn normalize_plugin_scopes(
     plugin_id: &str,
     raw_scopes: &[String],
 ) -> Result<Vec<String>, String> {

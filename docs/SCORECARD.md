@@ -7,9 +7,9 @@
 
 | Metric | Value | Source |
 |---|---|---|
-| Cargo workspace crates | 25 | `Cargo.toml` (`core/`, `lib/`, `cli/`, `apps/`) |
-| Rust production LOC (non-test) | 42,005 | `core/`, `lib/`, `cli/`, `apps/*/src-tauri/src/` |
-| Rust unit & integration `#[test]` cases | 797 | Workspace `*.rs` |
+| Cargo workspace crates | 26 | `Cargo.toml` (`core/`, `lib/`, `cli/`, `apps/`) |
+| Rust production LOC (non-test) | 41,980 | `core/`, `lib/`, `cli/`, `apps/*/src-tauri/src/` |
+| Rust unit & integration `#[test]` cases | 798 | Workspace `*.rs` |
 | Rust prod `.unwrap()` / `.expect()` / `panic!()` / `unsafe` | 14 / 5 / 1 / 4 | Comment/test-stripped scan |
 | Registered Tauri IPC commands | 110 | `apps/vesta-gui/src-tauri/src/main.rs` |
 | Playwright mock handlers (`vesta-mock.mjs`) | 110/110 | `apps/vesta-gui/browser-tests/vesta-mock.mjs` |

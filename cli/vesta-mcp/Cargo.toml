@@ -10,6 +10,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+vesta-plugins.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 reqwest.workspace = true

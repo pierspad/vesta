@@ -530,7 +530,7 @@ def extract_plugin_contracts() -> Dict[str, Any]:
                     py_plugin_methods.append(item.name)
 
     manifest_rs = (
-        ROOT / "apps" / "vesta-gui" / "src-tauri" / "src" / "plugins" / "manifest.rs"
+        ROOT / "core" / "vesta-plugins" / "src" / "manifest.rs"
     ).read_text(encoding="utf-8")
     manifest_match = re.search(
         r"pub\s+struct\s+PluginManifest\s*\{(.*?)\}", manifest_rs, re.DOTALL

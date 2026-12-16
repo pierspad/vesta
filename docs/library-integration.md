@@ -49,6 +49,7 @@ Transcription needs a supported native toolchain and system libraries for the se
 | `vesta-parser` | Parse, save, and reload SRT data |
 | `vesta-apkg` | ZIP and unpack a package fixture |
 | `vesta-download` | Reuse a cached file without a network request |
+| `vesta-plugins` | Normalize plugin permissions without a desktop |
 | `vesta-resources` | Check the process job budget |
 | `vesta-ankiconnect` | Construct a public note value; no Anki server required |
 | `vesta-autosync` | Construct public outcome type; model/audio work requires external assets |

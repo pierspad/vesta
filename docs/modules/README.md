@@ -14,6 +14,7 @@ as a standalone binary or as a Rust dependency — without dragging in the GUI.
 | [vesta-flashcards](vesta-flashcards.md) | Flashcard generation and media cutting | `lib/vesta-flashcards` | `vesta-flashcards` | FFmpeg/ffprobe |
 | [vesta-parser](vesta-parser.md) | Parse/write SRT with charset detection | `core/vesta-parser` | — | — |
 | [vesta-download](vesta-download.md) | Cancellable atomic font/model downloads | `core/vesta-download` | — | HTTP endpoint |
+| [vesta-plugins](vesta-plugins.md) | Manifest validation and bounded JSON-RPC | `core/vesta-plugins` | — | — |
 | [vesta-resources](vesta-resources.md) | Shared job limits and model reuse | `core/vesta-resources` | — | — |
 | [vesta-apkg](vesta-apkg.md) | Anki package (`.apkg`) archive generator & reader | `core/vesta-apkg` | — | — |
 | [vesta-extract](vesta-extract.md) | Convert parsed subtitle data; discover/extract embedded text tracks | `lib/vesta-extract` | `vesta-extract` | FFmpeg/ffprobe for embedded tracks |

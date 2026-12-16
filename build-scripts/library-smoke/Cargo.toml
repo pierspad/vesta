@@ -14,6 +14,7 @@ tokio = { version = "1", features = ["full"] }
 vesta-parser = { path = "../../core/vesta-parser" }
 vesta-apkg = { path = "../../core/vesta-apkg" }
 vesta-download = { path = "../../core/vesta-download" }
+vesta-plugins = { path = "../../core/vesta-plugins" }
 vesta-resources = { path = "../../core/vesta-resources" }
 vesta-ankiconnect = { path = "../../lib/vesta-ankiconnect" }
 vesta-autosync = { path = "../../lib/vesta-autosync" }
