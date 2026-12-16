@@ -273,3 +273,9 @@ and profile must match. Warnings cover size growth over 5%, median time or
 RSS growth over 20% (at least 5 ms for time), and OCR error increases above
 one percentage point. Reproduce warnings on the same hardware before drawing
 conclusions about small changes. No report is pushed to another repository.
+
+### Developer-only export benchmark
+
+Run `cargo run --release -p vesta --example vesta-benchmark -- target.srt native.srt video.mp4 output apkg`.
+This Cargo example stays out of Tauri installers. Inspect duplicate dependencies
+with `cargo tree --locked -p vesta -d` before changing shared versions.

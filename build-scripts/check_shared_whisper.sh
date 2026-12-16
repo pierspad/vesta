@@ -3,6 +3,7 @@
 set -euo pipefail
 unset LD_LIBRARY_PATH
 prefix=$(realpath "${1:?expected extracted usr or app directory}")
+test ! -e "$prefix/bin/vesta-benchmark" || { echo "Developer benchmark in installer" >&2; exit 1; }
 library="$prefix/lib/vesta/libvesta-whisper.so"
 test -s "$library"
 for name in vesta vesta-cli; do
