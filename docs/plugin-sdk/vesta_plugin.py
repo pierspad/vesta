@@ -620,6 +620,11 @@ def Response(
 
 # Main Plugin Class
 
+PROVIDER_KINDS = ("translate", "ocr", "transcribe")
+EXTENSION_KINDS = ("flashcards.filter", "flashcards.panel", "synchronize.panel", "translate.panel", "transcribe.panel")
+SCOPES = ("flashcards:read", "network", "filesystem:downloads", "vesta:cli")
+
+
 class VestaPlugin:
     @staticmethod
     def _parse_scopes_env() -> List[str]:
@@ -637,6 +642,7 @@ class VestaPlugin:
         self.settings: Dict[str, Any] = {}
 
         self._render_handlers: Dict[str, Callable[[Dict[str, Any]], Any]] = {}
+        self._providers: Dict[str, Callable[[str, Dict[str, Any]], str]] = {}
         self._filter_handlers: Dict[str, Callable[..., List[bool]]] = {}
         self._event_handlers: Dict[str, Callable[[str, str, str, Dict[str, Any]], Any]] = {}
         self._prefix_event_handlers: List[Tuple[str, Callable[[str, str, str, Dict[str, Any]], Any]]] = []
@@ -653,6 +659,15 @@ class VestaPlugin:
             self._render_handlers[screen] = func
             return func
         return decorator
+
+    def on_provider(self, kind: str):
+        """Register (input text or media path, options) -> text."""
+        def register(handler):
+            if kind not in PROVIDER_KINDS or kind in self._providers:
+                raise ValueError(f"Unknown or duplicate provider: {kind}")
+            self._providers[kind] = handler
+            return handler
+        return register
 
     def on_flashcards_filter(self, extension_id: str):
         """Register a batch callback (sentences, language, values) -> list of booleans."""
@@ -932,6 +947,16 @@ class VestaPlugin:
                 else:
                     self._reply_error(req_id, -32601, f"No render handler for screen '{screen}'")
 
+            elif method == "provider.run":
+                try:
+                    kind = params["kind"]
+                    result = self._providers[kind](params["input"], params.get("options", {}))
+                    if not isinstance(result, str):
+                        raise ValueError("Provider must return text")
+                    self._reply(req_id, result={"text": result})
+                except Exception:
+                    self._reply_error(req_id, -32000, "Provider execution failed")
+
             elif method == "flashcards.filter":
                 self._sync_context(params)
                 handler = self._filter_handlers.get(params.get("id"))
@@ -1047,20 +1072,24 @@ def validate_manifest(plugin_dir: str) -> List[str]:
         return ["vesta-plugin.json root must be a JSON object"]
 
     plugin_id = manifest.get("id")
-    if not isinstance(plugin_id, str) or not re.match(r"^[a-zA-Z0-9_-]{1,64}$", plugin_id):
+    if not isinstance(plugin_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", plugin_id):
         errors.append("Manifest 'id' must match ^[a-zA-Z0-9_-]{1,64}$")
 
     name = manifest.get("name")
-    if not isinstance(name, str) or not name.strip() or len(name) > 100:
+    if not isinstance(name, str) or not name.strip() or len(name.encode()) > 100:
         errors.append("Manifest 'name' must be a non-empty string (max 100 chars)")
 
     version = manifest.get("version")
     if not isinstance(version, str) or not version.strip():
         errors.append("Manifest 'version' must be a non-empty SemVer string")
 
-    if manifest.get("apiVersion") != 1:
+    if type(manifest.get("apiVersion")) is not int or manifest["apiVersion"] != 1:
         errors.append("Manifest 'apiVersion' must be 1")
 
+    providers = manifest.get("providers", [])
+    if (not isinstance(providers, list) or any(kind not in PROVIDER_KINDS for kind in providers)
+            or len(set(providers)) != len(providers)):
+        errors.append("Invalid or duplicate provider kind")
     extensions = manifest.get("extensions", [])
     scopes = manifest.get("permissions", [])
     if isinstance(scopes, dict):
@@ -1073,7 +1102,7 @@ def validate_manifest(plugin_dir: str) -> List[str]:
                 ("sharedCredential:", "shared_credential:", "sharedCredentials:", "shared:")
             ):
                 continue
-            if scope.strip().lower() not in ("flashcards:read", "network", "filesystem:downloads", "vesta:cli"):
+            if scope.strip().lower() not in SCOPES:
                 errors.append("Unsupported permission scope")
 
     if not isinstance(extensions, list):
@@ -1081,7 +1110,7 @@ def validate_manifest(plugin_dir: str) -> List[str]:
     else:
         seen = set()
         for ext in extensions:
-            if not isinstance(ext, dict) or ext.get("type") not in ("flashcards.filter", "flashcards.panel", "synchronize.panel", "translate.panel", "transcribe.panel"):
+            if not isinstance(ext, dict) or ext.get("type") not in EXTENSION_KINDS:
                 errors.append("Invalid extension type")
                 continue
             key, label = ext.get("id"), ext.get("label")

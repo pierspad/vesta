@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vesta-plugin-sdk"
-version = "1.0.0"
+version = "1.1.0"
 description = "Python SDK for the Vesta plugin API v1"
 requires-python = ">=3.9"
 license = "GPL-3.0-only"
@@ -12,6 +12,7 @@ dependencies = []
 
 [project.scripts]
 vesta-plugin = "vesta_plugin:main"
+vesta-workflow = "vesta_workflows:main"
 
 [tool.setuptools]
-py-modules = ["vesta_plugin"]
+py-modules = ["vesta_plugin", "vesta_workflows"]

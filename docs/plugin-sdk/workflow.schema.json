@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "required": [
+    "version",
+    "steps"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": [
+          "plugin",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "plugin": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+          },
+          "kind": {
+            "enum": [
+              "translate",
+              "ocr",
+              "transcribe"
+            ]
+          },
+          "options": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

@@ -685,3 +685,60 @@ For a custom layout, list **all** other files explicitly with repeated
 `--file` arguments relative to the plugin directory. Use forward slashes.
 The manifest is always included. Existing ZIP files are never overwritten.
 Inspect the ZIP and test the extracted directory before distributing it.
+
+## Local provider workflows (Python SDK 1.1)
+
+Install the SDK as above. The separate `vesta-workflow` command runs
+trusted plugins directly from their directories. It does not install plugins,
+use the desktop registry, or alter the native provider selectors.
+
+Add `"providers": ["translate"]` to a manifest and put this example in
+`main.py` next to the SDK module. Replace the sample transformation with a
+translation engine to use it for real translations.
+
+```python
+from vesta_plugin import VestaPlugin
+
+plugin = VestaPlugin()
+
+@plugin.on_provider("translate")
+def sample(text, options):
+    return text.upper()
+
+if __name__ == "__main__":
+    plugin.run()
+```
+
+With a plugin ID of `my-plugin`, save the following as `recipe.json`:
+
+```json
+{"version":1,"steps":[{"plugin":"my-plugin","kind":"translate","options":{"language":"it"}}]}
+```
+
+```bash
+vesta-workflow catalog ./demo
+vesta-workflow run recipe.json --plugin ./demo --input input.txt > result.txt
+vesta-workflow schema manifest
+vesta-workflow schema workflow
+```
+
+Catalog reads metadata without starting processes. Repeat `--plugin` for
+each trusted directory. Review every recipe and its options before running
+it. A recipe names providers by ID and cannot supply an executable.
+The first step may use `ocr` or `transcribe` to receive an absolute file path,
+or `translate` to receive UTF-8 text. All later steps receive the preceding
+text through `translate`. The host validates all 1–16 steps before execution.
+No credentials are required by the protocol. Avoid secrets in recipes.
+
+Each step runs a fresh process with a temporary data directory, a restricted
+environment, a 120-second deadline (override with `--timeout SECONDS`) and
+4 MiB JSON line limits. The host calls `initialize`, then `provider.run` with
+`kind`, `input` and `options`, then `shutdown`. Return a string from the
+decorator callback. The wire result is `{"text":"..."}`. Host UI and CLI
+requests are unavailable. These processes still have local OS permissions.
+Only the final UTF-8 result goes to stdout. Failures return a nonzero status.
+
+The generated [manifest schema](plugin-sdk/manifest.schema.json) and
+[workflow schema](plugin-sdk/workflow.schema.json) describe structural
+constraints. Use `vesta-plugin validate` for permission and extension checks.
+Regenerate the two files with the schema commands after contract changes.

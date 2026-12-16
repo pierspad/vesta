@@ -225,6 +225,58 @@ vesta-cli refine inspect \\
             )
             self.assertEqual(res_test.returncode, 0, res_test.stderr)
 
+    def test_provider_catalog_schema_and_pipeline(self):
+        import json
+        import subprocess
+        import tempfile
+        sdk = cdc.ROOT / "docs/plugin-sdk"
+        host = [sys.executable, str(sdk/"vesta_workflows.py")]
+        for name in ("workflow", "manifest"):
+            actual = subprocess.check_output([*host, "schema", name], text=True)
+            self.assertEqual(json.loads(actual), json.loads((sdk/f"{name}.schema.json").read_text()))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run([sys.executable, str(sdk/"vesta_plugin.py"), "init", tmp], check=True, capture_output=True)
+            manifest = root/"vesta-plugin.json"
+            data = json.loads(manifest.read_text())
+            data["entry"] = {"command": [sys.executable, "main.py"]}
+            data["providers"] = ["translate", "ocr", "transcribe"]
+            manifest.write_text(json.dumps(data))
+            (root/"main.py").write_text("""
+from vesta_plugin import VestaPlugin
+from pathlib import Path
+import time
+app = VestaPlugin()
+@app.on_provider("ocr")
+@app.on_provider("transcribe")
+def media(value, options):
+    return Path(value).read_text(encoding="utf-8")
+@app.on_provider("translate")
+def language(value, options):
+    time.sleep(options.get("sleep", 0))
+    return value.upper()
+app.run()
+""")
+            listing = json.loads(subprocess.check_output([*host, "catalog", tmp]))
+            self.assertEqual(listing[0]["providers"], data["providers"])
+            recipe = root/"recipe.json"
+            source = root/"input.txt"
+            source.write_text("caffè", encoding="utf-8")
+            cmd = [*host, "run", str(recipe), "--plugin", tmp, "--input", str(source)]
+            step = {"plugin": data["id"], "kind": "translate"}
+            for kind in ("ocr", "transcribe", "translate"):
+                recipe.write_text(json.dumps({"version": 1, "steps": [dict(step, kind=kind), step]}))
+                self.assertEqual(subprocess.check_output(cmd).decode(), "CAFFÈ")
+            for bad in (dict(step, plugin="../other"), dict(step, kind="ocr"), dict(step, command="no")):
+                recipe.write_text(json.dumps({"version": 1, "steps": [step, bad]}))
+                result = subprocess.run(cmd, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+            recipe.write_text(json.dumps({"version": 1, "steps": [dict(step, options={"sleep": 30})]}))
+            result = subprocess.run([*cmd, "--timeout", "1"], capture_output=True, timeout=8)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"timed out", result.stderr)
+
     def test_plugin_sdk_package(self):
         import subprocess
         import tempfile

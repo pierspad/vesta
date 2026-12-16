@@ -91,6 +91,11 @@ Tests, linters, Playwright checks, and release gates live in [CONTRIBUTING.md](C
 
 Plugins run out-of-process over JSON-RPC 2.0 stdio and render native UI through Vesta's declarative widgets without touching frontend code. Install from **Plugins → Local Folder / Repository URL**, use [Subtitles](https://github.com/vesta-learning/subtitles-veplugin) or [Sentence Filter](https://github.com/vesta-learning/sentence-filter-veplugin), or read the [Plugin SDK spec](docs/PLUGINS.md).
 
+The [Python SDK](docs/PLUGINS.md#install-the-python-sdk-locally) includes a
+local provider catalog and sequential OCR, transcription and translation
+workflows. See [resource budgets](docs/modules/vesta-resources.md) for
+optional memory and concurrency settings.
+
 ## Documentation Map
 
 | Guide | Covers |
