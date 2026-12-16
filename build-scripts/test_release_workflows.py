@@ -145,6 +145,11 @@ def main():
     require('CHANGELOG.md' not in fallback,
             'fallback release notes must not link to a changelog that is not generated')
 
+    recovery = (ROOT / '.github/workflows/retry-arm64.yml').read_text(encoding='utf-8')
+    require("github.event.workflow_run.run_attempt == 1" in recovery and
+            "github.event.workflow_run.conclusion == 'failure'" in recovery and
+            arm64.count("github.run_attempt == 1 && 'macos-15' || 'macos-26'") == 2,
+            "Mac runner recovery must be limited to one fallback")
     for marker in ('build-windows-arm64:', 'smoke-windows-arm64:', 'build-macos-arm64:'):
         require(marker in arm64, f'ARM64 workflow must define {marker}')
     require("if: ${{ inputs.release_tag != '' }}" in arm64
