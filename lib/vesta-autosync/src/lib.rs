@@ -127,9 +127,7 @@ fn is_silent(samples: &[f32], threshold: f32) -> bool {
 }
 
 fn num_cpus() -> usize {
-    std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
+    vesta_resources::capacity()
 }
 
 fn format_mm_ss(total_seconds: f64) -> String {
@@ -755,7 +753,7 @@ pub async fn run_auto_sync_with_cloud(
     );
 
     let max_concurrency = if use_gpu {
-        num_cpus().clamp(4, 8)
+        num_cpus().min(8)
     } else {
         num_cpus().min(6)
     };
@@ -771,6 +769,10 @@ pub async fn run_auto_sync_with_cloud(
         let token = cancel_token.clone();
         prep_handles.spawn(async move {
             let _permit = sem.acquire().await.map_err(|e| e.to_string())?;
+            let _media = vesta_resources::Pool::Media
+                .acquire(1, Some(&token))
+                .await
+                .map_err(|e| e.to_string())?;
             prepare_single_segment(
                 idx,
                 start_pos,
@@ -874,15 +876,34 @@ pub async fn run_auto_sync_with_cloud(
     let token_clone = cancel_token.clone();
     let progress_clone = on_progress.clone();
 
+    let threads = if use_gpu {
+        vesta_resources::capacity().min(4)
+    } else {
+        vesta_transcribe::transcribe::default_n_threads()
+    };
+    let inference = if is_cloud {
+        None
+    } else {
+        Some(
+            vesta_resources::Pool::Inference
+                .acquire(threads, Some(cancel_token))
+                .await?,
+        )
+    };
     let spawn_res = tokio::task::spawn_blocking(
         move || -> Result<(Vec<MatchCandidate>, usize, bool), String> {
+            let _inference = inference;
             let mut all_matches: Vec<MatchCandidate> = Vec::new();
 
             let mut whisper_state = if is_cloud {
                 None
             } else {
-                let ctx = load_whisper_context_with_gpu(&model_path_str, use_gpu)
-                    .map_err(|e| format!("Failed to load Whisper model: {e:?}"))?;
+                let ctx = if use_gpu {
+                    load_whisper_context_with_gpu(&model_path_str, true).map(Arc::new)
+                } else {
+                    vesta_transcribe::model::cpu_context(&model_path_str)
+                }
+                .map_err(|e| format!("Failed to load Whisper model: {e:?}"))?;
                 let state = ctx
                     .create_state()
                     .map_err(|e| format!("Failed to create Whisper state: {e:?}"))?;
@@ -943,11 +964,7 @@ pub async fn run_auto_sync_with_cloud(
                 let options = TranscribeOptions {
                     language: language.clone(),
                     translate_to_english: false,
-                    n_threads: Some(if use_gpu {
-                        4
-                    } else {
-                        vesta_transcribe::transcribe::default_n_threads()
-                    }),
+                    n_threads: Some(threads),
                     word_timestamps: true,
                     webrtc_vad: true,
                     no_context: true,

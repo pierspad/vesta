@@ -44,6 +44,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Internal crates
 vesta-cli = { path = "./cli/vesta-cli", version = "1.5.1" }
 vesta-download = { path = "./core/vesta-download", version = "1.5.1" }
+vesta-resources = { path = "./core/vesta-resources", version = "1.5.1" }
 vesta-parser = { path = "./core/vesta-parser", version = "1.5.1" }
 vesta-apkg = { path = "./core/vesta-apkg", version = "1.5.1" }
 vesta-extract = { path = "./lib/vesta-extract", version = "1.5.1" }

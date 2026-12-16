@@ -42,9 +42,7 @@ fn cancelled_result(
 /// possible. An explicit request is honored up to the machine's logical core
 /// count; `1` is allowed for apples-to-apples single-worker benchmarks.
 fn resolve_worker_count(requested: Option<usize>) -> usize {
-    let num_cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
+    let num_cores = vesta_resources::capacity();
     resolve_worker_count_for(requested, num_cores)
 }
 

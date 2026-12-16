@@ -6356,6 +6356,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "vesta-resources",
  "vesta-transcribe",
  "whisper-rs",
 ]
@@ -6444,6 +6445,7 @@ dependencies = [
  "tokio-util",
  "vesta-download",
  "vesta-parser",
+ "vesta-resources",
  "zip",
 ]
 
@@ -6507,6 +6509,7 @@ dependencies = [
  "vesta-download",
  "vesta-extract",
  "vesta-parser",
+ "vesta-resources",
  "vesta-translate",
 ]
 
@@ -6568,6 +6571,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vesta-resources"
+version = "1.5.1"
+dependencies = [
+ "anyhow",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "vesta-sync"
 version = "1.5.1"
 dependencies = [
@@ -6606,6 +6618,7 @@ dependencies = [
  "tokio-util",
  "vesta-download",
  "vesta-parser",
+ "vesta-resources",
  "webrtc-vad",
  "whisper-rs",
 ]

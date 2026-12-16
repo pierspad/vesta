@@ -35,6 +35,9 @@ across two samples. Very brief, low-contrast or stylized subtitles may be missed
 
 ## Local inference
 
+File-backed verified models use a [shared Tract plan with idle expiry](vesta-resources.md).
+
+
 The current Latin and Chinese PP-OCRv4 recognition exports use [Tract](https://github.com/sonos/tract).
 The CJK and multilingual catalog entries currently resolve to identical bytes.
 Each backend shares one optimized CPU plan across its workers. The input height is 48 pixels.

@@ -52,12 +52,25 @@ impl LocalOcrBackend {
         let path = path.as_ref();
         let bytes = std::fs::read(path)
             .with_context(|| format!("Failed to read ONNX OCR model from {}", path.display()))?;
-        Self::from_bytes(&bytes)
+        // Cache only known exports. A replaced or deleted file must never hit by path.
+        if let Some(key) = tract::verified_digest(&bytes) {
+            static PLANS: vesta_resources::ModelCache<[u8; 32], Runtime> =
+                vesta_resources::ModelCache::new(std::time::Duration::from_secs(120));
+            let model = PLANS.load(key, false, || {
+                tract::PaddlePlan::load(&bytes)
+                    .map(Runtime::Tract)
+                    .context("Preparing Tract OCR plan")
+            })?;
+            return Ok(Self { model });
+        }
+        Ok(Self {
+            model: Arc::new(Runtime::Compatible(parse_onnx_model(&bytes)?)),
+        })
     }
 
     /// Parses an ONNX PaddleOCR recognition model directly from memory.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let parsed = if tract::verified(bytes) {
+        let parsed = if tract::verified_digest(bytes).is_some() {
             Runtime::Tract(tract::PaddlePlan::load(bytes).context("Preparing Tract OCR plan")?)
         } else {
             Runtime::Compatible(parse_onnx_model(bytes)?)
@@ -128,10 +141,14 @@ impl OcrBackend for LocalOcrBackend {
     ) -> Pin<Box<dyn Future<Output = Result<String>> + Send + 'a>> {
         Box::pin(async move {
             anyhow::ensure!(!cancel.is_cancelled(), "OCR cancelled by user");
+            let permit = vesta_resources::Pool::Inference
+                .acquire(1, Some(cancel))
+                .await?;
             let model = self.model.clone();
             let png_bytes = cue.png_bytes.clone();
             let token = cancel.clone();
             tokio::task::spawn_blocking(move || {
+                let _permit = permit;
                 Self::recognize_cue_sync(&model, &png_bytes, &token)
             })
             .await
@@ -140,10 +157,7 @@ impl OcrBackend for LocalOcrBackend {
     }
 
     fn recommended_concurrency(&self) -> usize {
-        std::thread::available_parallelism()
-            .map(std::num::NonZeroUsize::get)
-            .unwrap_or(4)
-            .clamp(1, 4)
+        vesta_resources::capacity().min(4)
     }
 }
 

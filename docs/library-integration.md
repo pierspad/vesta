@@ -14,7 +14,7 @@ Use `--offline` when all required crates are already cached:
 python3 /path/to/vesta/build-scripts/check_library_integration.py --offline
 ```
 
-The check resolves all 12 core and library crates, rejects Tauri/GTK/WebKit in the resolved dependency graph, confirms that no Whisper GPU backend is enabled (`vesta-transcribe`, `vesta-autosync`, `whisper-rs`, `whisper-rs-sys`), and compiles/runs a consumer binary locally without network requests, Anki, or FFmpeg.
+The check resolves all 13 core and library crates, rejects Tauri/GTK/WebKit in the resolved dependency graph, confirms that no Whisper GPU backend is enabled (`vesta-transcribe`, `vesta-autosync`, `whisper-rs`, `whisper-rs-sys`), and compiles/runs a consumer binary locally without network requests, Anki, or FFmpeg.
 
 The headless CPU CI job runs this command with `--individual`, which creates a separate temporary consumer and runs `cargo check` for each crate before the combined smoke project to catch dependency or feature assumptions hidden by feature unification.
 
@@ -49,6 +49,7 @@ Transcription needs a supported native toolchain and system libraries for the se
 | `vesta-parser` | Parse, save, and reload SRT data |
 | `vesta-apkg` | ZIP and unpack a package fixture |
 | `vesta-download` | Reuse a cached file without a network request |
+| `vesta-resources` | Check the process job budget |
 | `vesta-ankiconnect` | Construct a public note value; no Anki server required |
 | `vesta-autosync` | Construct public outcome type; model/audio work requires external assets |
 | `vesta-extract` | Calculate stats and export JSON |

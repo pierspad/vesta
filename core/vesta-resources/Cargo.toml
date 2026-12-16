@@ -1,0 +1,17 @@
+[package]
+name = "vesta-resources"
+version = "1.5.1"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Process-wide concurrency limits and bounded model reuse for Vesta engines."
+
+[dependencies]
+tokio.workspace = true
+tokio-util.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true

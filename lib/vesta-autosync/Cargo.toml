@@ -23,6 +23,7 @@ rocm = ["vesta-transcribe/rocm", "whisper-rs/hipblas"]
 sycl = ["vesta-transcribe/sycl", "whisper-rs/intel-sycl"]
 
 [dependencies]
+vesta-resources.workspace = true
 vesta-transcribe = { workspace = true }
 whisper-rs = { workspace = true }
 anyhow.workspace = true

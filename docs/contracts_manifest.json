@@ -766,7 +766,7 @@
       ]
     },
     "rust_libraries": {
-      "hash": "f2667b2b3b2d6d3a",
+      "hash": "b7725ad11eae56b0",
       "crates": {
         "vesta-ankiconnect": {
           "path": "lib/vesta-ankiconnect",
@@ -910,6 +910,19 @@
             "docs/modules/README.md"
           ]
         },
+        "vesta-resources": {
+          "path": "core/vesta-resources",
+          "symbol_count": 6,
+          "files": {
+            "src/lib.rs": "687ead6c71f67f27"
+          },
+          "hash": "beed9e2a34a89cd8",
+          "docs": [
+            "core/vesta-resources/README.md",
+            "docs/modules/vesta-resources.md",
+            "docs/modules/README.md"
+          ]
+        },
         "vesta-sync": {
           "path": "lib/vesta-sync",
           "symbol_count": 78,
@@ -930,16 +943,16 @@
         },
         "vesta-transcribe": {
           "path": "lib/vesta-transcribe",
-          "symbol_count": 66,
+          "symbol_count": 67,
           "files": {
             "src/audio.rs": "0de0f97320d4141e",
             "src/cloud.rs": "2789946161dd0328",
             "src/lib.rs": "2c4eff5dc5f44b9f",
-            "src/model.rs": "f92e284040c29893",
+            "src/model.rs": "e92bcf3e0120d614",
             "src/pipeline.rs": "4ac96fefce817af9",
             "src/transcribe.rs": "15ffea5c8e2372f6"
           },
-          "hash": "7a81cc3c7b6abb93",
+          "hash": "ec005b81ecf5ae59",
           "docs": [
             "lib/vesta-transcribe/README.md",
             "docs/modules/vesta-transcribe.md",

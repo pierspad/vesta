@@ -13,6 +13,7 @@ keywords = ["srt", "subtitles", "ocr", "pgs", "vobsub"]
 categories = ["multimedia", "text-processing"]
 
 [dependencies]
+vesta-resources.workspace = true
 vesta-parser.workspace = true
 vesta-download.workspace = true
 vesta-extract.workspace = true

@@ -7,6 +7,9 @@ primitives to a complete, GUI-agnostic **media → SRT pipeline**
 
 **Modules**
 
+Local transcription and auto-sync use `model::cpu_context` for [bounded CPU model reuse](vesta-resources.md).
+
+
 - `model` — Whisper ggml model catalogue: `list_models()`,
   `download_model(id, on_progress, cancel)` (Hugging Face →
   `~/.cache/whisper/`), `model_file_path(id)`, `uninstall_model(id)`; plus the

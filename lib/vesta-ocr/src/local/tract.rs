@@ -19,10 +19,11 @@ impl std::fmt::Debug for PaddlePlan {
 
 // These rewrites are specific to two ONNX exports. Never infer compatibility
 // from a file name or apply them to an arbitrary user-supplied graph.
-pub(super) fn verified(bytes: &[u8]) -> bool {
+pub(super) fn verified_digest(bytes: &[u8]) -> Option<[u8; 32]> {
     use std::fmt::Write;
     let mut digest = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
+    let key: [u8; 32] = Sha256::digest(bytes).into();
+    for byte in key {
         let _ = write!(digest, "{byte:02x}");
     }
     matches!(
@@ -30,6 +31,7 @@ pub(super) fn verified(bytes: &[u8]) -> bool {
         "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b"
             | "e8770c967605983d1570cdf5352041dfb68fa0c21664f49f47b155abd3e0e318"
     )
+    .then_some(key)
 }
 
 impl PaddlePlan {
@@ -126,6 +128,27 @@ mod tests {
         model.vocab.pop();
         let input = TensorValue::F32(row.to_vec(), vec![1, 1, 3]);
         assert!(model.recognize(&input).is_err());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires VESTA_TEST_ONNX pointing to a verified local model"]
+    fn measure_model_reuse() -> Result<()> {
+        use std::sync::Arc;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("model.onnx");
+        std::fs::copy(std::env::var("VESTA_TEST_ONNX")?, &path)?;
+        let start = Instant::now();
+        let first = LocalOcrBackend::from_path(&path)?;
+        let cold = start.elapsed();
+        let start = Instant::now();
+        let second = LocalOcrBackend::from_path(&path)?;
+        eprintln!("OCR cold {cold:?}, warm {:?}", start.elapsed());
+        assert!(Arc::ptr_eq(&first.model, &second.model));
+        std::fs::write(&path, b"not a model")?;
+        assert!(LocalOcrBackend::from_path(&path).is_err());
+        std::fs::remove_file(&path)?;
+        assert!(LocalOcrBackend::from_path(&path).is_err());
         Ok(())
     }
 

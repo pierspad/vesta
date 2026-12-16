@@ -28,6 +28,7 @@ Vesta is a modular Cargo workspace layered from foundational data formats to GUI
 │  • vesta-parser       (SRT parser/writer with automatic charset detection)  │
 │  • vesta-apkg         (Anki .apkg ZIP archive builder & extractor)          │
 │  • vesta-download     (Cancellable downloads & atomic publication)          │
+│  • vesta-resources    (Process-wide job limits and model reuse)            │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -37,7 +38,7 @@ Vesta is a modular Cargo workspace layered from foundational data formats to GUI
 
 | Layer | Crates | Responsibilities & Design Rules |
 |---|---|---|
-| **core** | `vesta-parser`, `vesta-apkg`, `vesta-download` | Foundational primitives with zero knowledge of higher engines or GUI: auto-charset detection (`chardetng` + `encoding_rs`), lossless timing math, atomic file replacement, direct ZIP/SQLite `.apkg` serialization, and cancellable resource downloads. |
+| **core** | `vesta-parser`, `vesta-apkg`, `vesta-download`, [vesta-resources](modules/vesta-resources.md) | Foundational primitives with zero knowledge of higher engines or GUI: auto-charset detection (`chardetng` + `encoding_rs`), lossless timing math, atomic file replacement, direct ZIP/SQLite `.apkg` serialization, and cancellable resource downloads. |
 | **lib** | `vesta-flashcards`, `vesta-translate`, `vesta-transcribe`, `vesta-autosync`, `vesta-extract`, `vesta-ocr`, `vesta-refine`, `vesta-sync`, `vesta-ankiconnect` | Self-contained domain engines with **zero GUI/Tauri coupling** and no global logger initialization. Long-running tasks accept a `tokio_util::sync::CancellationToken` and report progress/diagnostics via plain callbacks. Heavy runtime dependencies (FFmpeg subprocesses, `whisper-rs`, ONNX OCR, `rusqlite`, `reqwest`) stay encapsulated here. |
 | **cli** | `vesta-cli`, `vesta-mcp`, and `vesta-*-cli` (`flashcards`, `translate`, `transcribe`, `autosync`, `extract`, `ocr`, `sync`, `refine`) | Headless `clap` CLI adapters, the unified `vesta-cli` dispatcher, and the `vesta-mcp` stdio MCP server (24 tools). Adapters own `Ctrl+C` handling, CLI validation, and stderr/stdout formatting. |
 | **apps** | `apps/vesta-gui` (`vesta`), `apps/whisper-bench` | Desktop composition roots. Svelte owns presentation and workflow sequencing; Tauri commands adapt IPC to `lib/` crates and host desktop-only services (loopback media range server, out-of-process JSON-RPC plugin host, support logs, dialogs, and installer updates). |

@@ -117,6 +117,21 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
                                 })
                                 .collect();
                         };
+                        let Ok(_media) = vesta_resources::Pool::Media
+                            .acquire(1, Some(&task_cancel))
+                            .await
+                        else {
+                            return clips
+                                .iter()
+                                .map(|clip| {
+                                    (
+                                        "audio",
+                                        Err(anyhow::anyhow!("Media generation cancelled")),
+                                        clip.seq,
+                                    )
+                                })
+                                .collect();
+                        };
                         let extract = async |group: &[AudioClip]| {
                             extract_audio_clips(
                                 &source,
@@ -204,6 +219,16 @@ pub(super) async fn run_jobs(jobs: MediaJobs<'_>) -> Result<MediaOutcome, String
                                     seq_num,
                                 )];
                             }
+                        };
+                        let Ok(_media) = vesta_resources::Pool::Media
+                            .acquire(1, Some(&task_cancel))
+                            .await
+                        else {
+                            return vec![(
+                                "video",
+                                Err(anyhow::anyhow!("Media generation cancelled")),
+                                seq_num,
+                            )];
                         };
                         let mut result = extract_video_clip(
                             &source,

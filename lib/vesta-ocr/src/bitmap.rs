@@ -1000,6 +1000,7 @@ async fn extract_pgs_from_container(
     cancel: Option<&CancellationToken>,
     cues: CueSink,
 ) -> Result<Vec<BitmapSubtitleCue>> {
+    let permit = vesta_resources::Pool::Media.acquire(1, cancel).await?;
     let temp_dir = tempfile::tempdir().context("Failed to create temp dir for PGS extraction")?;
     let sup_path = temp_dir.path().join("track.sup");
 
@@ -1027,6 +1028,7 @@ async fn extract_pgs_from_container(
         );
     }
 
+    drop(permit);
     let file = tokio::fs::File::open(&sup_path).await?.into_std().await;
     tokio::task::spawn_blocking(move || {
         let length = file.metadata()?.len();
@@ -1099,10 +1101,7 @@ async fn extract_rendered_bitmap_cues(
             ),
         )
     };
-    let concurrency = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .clamp(2, 6);
+    let concurrency = vesta_resources::capacity().min(6);
     let chunk_size = limit
         .map(|max| max.clamp(1, concurrency * 2))
         .unwrap_or(concurrency * 2);
@@ -1137,6 +1136,9 @@ async fn extract_rendered_bitmap_cues(
                     bail!("Bitmap subtitle extraction cancelled");
                 }
 
+                let _media = vesta_resources::Pool::Media
+                    .acquire(1, cancel_tok.as_ref())
+                    .await?;
                 let rel_pts_sec = evt.pts_ms as f64 / 1000.0;
                 let seek_sec = (rel_pts_sec - 0.002).max(0.0);
                 let out_offset = (rel_pts_sec - seek_sec) + 0.05;

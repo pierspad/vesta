@@ -15,7 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "build-scripts" / "library-smoke"
 LIBRARIES = [
-    "vesta-apkg", "vesta-download", "vesta-parser", "vesta-ankiconnect",
+    "vesta-apkg", "vesta-download", "vesta-resources", "vesta-parser", "vesta-ankiconnect",
     "vesta-autosync", "vesta-extract", "vesta-flashcards", "vesta-ocr", "vesta-refine",
     "vesta-sync", "vesta-transcribe", "vesta-translate",
 ]
@@ -53,7 +53,7 @@ def main() -> None:
                 single = Path(temp) / f"single-{crate}"
                 single.mkdir()
                 single_manifest = single / "Cargo.toml"
-                relative = f"core/{crate}" if crate in {"vesta-apkg", "vesta-download", "vesta-parser"} else f"lib/{crate}"
+                relative = f"core/{crate}" if crate in {"vesta-apkg", "vesta-download", "vesta-resources", "vesta-parser"} else f"lib/{crate}"
                 single_manifest.write_text(
                     "[package]\nname = \"vesta-single-smoke\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"
                     f"[dependencies]\n{crate} = {{ path = {json.dumps(str(ROOT / relative))} }}\n"
@@ -100,6 +100,7 @@ def render_manifest(content: str, root: Path) -> str:
         "../../core/vesta-parser": root / "core/vesta-parser",
         "../../core/vesta-apkg": root / "core/vesta-apkg",
         "../../core/vesta-download": root / "core/vesta-download",
+        "../../core/vesta-resources": root / "core/vesta-resources",
         "../../lib/vesta-ankiconnect": root / "lib/vesta-ankiconnect",
         "../../lib/vesta-autosync": root / "lib/vesta-autosync",
         "../../lib/vesta-extract": root / "lib/vesta-extract",

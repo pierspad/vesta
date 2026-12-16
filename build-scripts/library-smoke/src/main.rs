@@ -4,6 +4,7 @@ use vesta_parser::{SrtParser, Subtitle, Timestamp};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    assert!(vesta_resources::capacity() >= 1);
     let source =
         "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n";
     let mut subtitles = SrtParser::parse_string(source)?;

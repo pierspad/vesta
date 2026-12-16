@@ -610,6 +610,7 @@ pub(crate) async fn produce_hardcoded(
         return Ok(Vec::new());
     }
 
+    let _media = vesta_resources::Pool::Media.acquire(1, cancel).await?;
     let filter = format!(
         "setpts=PTS-STARTPTS,crop=max(16\\,iw*{w:.6}):max(16\\,ih*{h:.6}):iw*{x:.6}:ih*{y:.6},fps={fps:.3},scale='min(960,iw)':-2",
         w = roi.width,

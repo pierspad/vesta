@@ -97,7 +97,9 @@ impl Clone for TranscribeOptions {
 /// contention without extra memory bandwidth, so using logical core count
 /// hurts throughput rather than helping it.
 pub fn default_n_threads() -> usize {
-    num_cpus::get_physical().clamp(1, 8)
+    num_cpus::get_physical()
+        .clamp(1, 8)
+        .min(vesta_resources::capacity())
 }
 
 pub fn transcribe_full(

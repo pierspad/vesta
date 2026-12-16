@@ -36,6 +36,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: python3 build-scripts/test_quality_check.py
+      - run: python3 build-scripts/test_performance.py
       - run: python3 build-scripts/test_release_workflows.py
       - run: python3 build-scripts/test_ci_apt.py
       - run: python3 build-scripts/test_tauri_versions.py
@@ -100,7 +101,7 @@ jobs:
       - name: Test reusable engines and standalone entry points
         run: >-
           cargo test --locked --no-fail-fast
-          -p vesta-parser -p vesta-apkg -p vesta-download
+          -p vesta-parser -p vesta-apkg -p vesta-download -p vesta-resources
           -p vesta-extract -p vesta-sync -p vesta-translate -p vesta-refine
           -p vesta-flashcards -p vesta-transcribe -p vesta-autosync -p vesta-ankiconnect -p vesta-ocr
           -p vesta-extract-cli -p vesta-sync-cli -p vesta-translate-cli

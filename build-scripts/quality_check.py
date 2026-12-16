@@ -124,6 +124,7 @@ def build_commands(args: argparse.Namespace, i18n_output: Path) -> list[tuple[Pa
     py = sys.executable
     commands = [
         (ROOT, [py, 'build-scripts/test_quality_check.py']),
+        (ROOT, [py, 'build-scripts/test_performance.py']),
         (ROOT, [py, 'build-scripts/test_release_workflows.py']),
         (ROOT, [py, 'build-scripts/test_ci_apt.py']),
         (ROOT, [py, 'build-scripts/check_tauri_versions.py']),

@@ -173,6 +173,57 @@ where
     download_to(&url, &path, progress_callback, cancel_token).await
 }
 
+/// Reuse a small CPU model across transcription and auto-sync, never sharing
+/// a live context between simultaneous clients. Callers create fresh state.
+pub fn cpu_context(
+    path: &str,
+) -> Result<std::sync::Arc<whisper_rs::WhisperContext>, whisper_rs::WhisperError> {
+    use std::{sync::Arc, time::Duration};
+    use whisper_rs::{WhisperContext, WhisperContextParameters};
+    static CACHE: vesta_resources::ModelCache<FileKey, WhisperContext> =
+        vesta_resources::ModelCache::new(Duration::from_secs(60));
+    let load = || {
+        let mut params = WhisperContextParameters::default();
+        params.use_gpu(false);
+        WhisperContext::new_with_params(path, params)
+    };
+    if let Some(key) = file_key(path) {
+        CACHE.load(key, true, load)
+    } else {
+        load().map(Arc::new)
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct FileKey {
+    path: PathBuf,
+    len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+    #[cfg(not(unix))]
+    created: std::time::SystemTime,
+}
+
+fn file_key(path: &str) -> Option<FileKey> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let path = std::fs::canonicalize(path).ok()?;
+    let meta = path.metadata().ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > 160 * 1024 * 1024 {
+        return None;
+    }
+    Some(FileKey {
+        path,
+        len: meta.len(),
+        modified: meta.modified().ok()?,
+        #[cfg(unix)]
+        identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+        #[cfg(not(unix))]
+        created: meta.created().ok()?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +248,42 @@ mod tests {
             model_file_path("tiny").unwrap().file_name().unwrap(),
             "ggml-tiny.bin"
         );
+    }
+
+    #[test]
+    fn deleted_and_oversized_models_are_not_cached() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("model.bin");
+        let path = file.to_str().unwrap();
+        std::fs::write(path, b"small").unwrap();
+        let key = file_key(path).unwrap();
+        std::fs::write(path, b"replacement").unwrap();
+        assert!(file_key(path).unwrap() != key);
+        std::fs::File::create(path)
+            .unwrap()
+            .set_len(161 * 1024 * 1024)
+            .unwrap();
+        assert!(file_key(path).is_none());
+        std::fs::remove_file(path).unwrap();
+        assert!(file_key(path).is_none());
+    }
+
+    #[test]
+    #[ignore = "requires VESTA_TEST_WHISPER pointing to a small local CPU model"]
+    fn measure_model_reuse() -> anyhow::Result<()> {
+        use std::{sync::Arc, time::Instant};
+        let path = std::env::var("VESTA_TEST_WHISPER")?;
+        let start = Instant::now();
+        let first = cpu_context(&path)?;
+        let cold = start.elapsed();
+        let weak = Arc::downgrade(&first);
+        drop(first.create_state()?);
+        drop(first);
+        let start = Instant::now();
+        let next = cpu_context(&path)?;
+        eprintln!("Whisper cold {cold:?}, warm {:?}", start.elapsed());
+        assert!(Arc::ptr_eq(&weak.upgrade().unwrap(), &next));
+        drop(next.create_state()?);
+        Ok(())
     }
 }

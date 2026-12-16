@@ -193,6 +193,62 @@ jobs:
           name: vesta-linux-rpm
           path: target/release/bundle/rpm/*.rpm
 
+  performance:
+    name: Linux release performance
+    needs: build-linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: vesta-linux-deb
+          path: packages
+      - uses: actions/download-artifact@v7
+        with:
+          name: vesta-linux-rpm
+          path: packages
+      - name: Prepare release benchmark
+        run: |
+          set -euo pipefail
+          bash build-scripts/setup_ci_apt.sh
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core binutils libvulkan1
+          dpkg-deb -x packages/*.deb unpacked
+          test -x unpacked/usr/bin/vesta
+          test -x unpacked/usr/bin/vesta-cli
+      - name: Compare with the last successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          args=()
+          runs=$(gh run list --workflow build.yml --status success --limit 8 --json databaseId --jq '.[].databaseId' || true)
+          for run in $runs; do
+            if gh run download "$run" -n vesta-performance-linux -D "previous-$run" && test -f "previous-$run/report.json"; then
+              args+=(--baseline "previous-$run/report.json")
+              break
+            fi
+          done
+          if curl --fail --location --retry 2 --max-time 60 -o latin.onnx https://huggingface.co/mpribadi/Docling-RapidOcr/resolve/main/onnx/PP-OCRv4/rec/en_PP-OCRv4_rec_mobile.onnx; then
+            args+=(--model latin.onnx)
+          else
+            echo "::warning::OCR model unavailable, skipping OCR measurements"
+          fi
+          unset GH_TOKEN
+          python3 build-scripts/performance.py --package packages/*.deb --package packages/*.rpm --profile linux-deb-vulkan --bin-dir unpacked/usr/bin "${args[@]}"
+          cat target/performance/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vesta-performance-linux
+          path: target/performance/
+          if-no-files-found: error
+
   # ===========================================================
   # Arch Linux Package (depends on core linux build)
   # ===========================================================
@@ -456,6 +512,21 @@ jobs:
         env:
           NO_STRIP: true
         run: npx tauri build --target ${{ matrix.target }} --bundles ${{ steps.bundle_targets.outputs.targets }} --config src-tauri/tauri.release-cli.conf.json -- --locked
+
+      - name: Report Windows binary and installer sizes
+        shell: pwsh
+        run: |
+          $bin = 'target/${{ matrix.target }}/release'
+          $files = @(Get-Item "$bin/vesta.exe", "$bin/vesta-cli.exe")
+          $files += Get-ChildItem "$bin/bundle" -Recurse -File -Include '*.exe','*.msi'
+          $files | Select-Object Name, Length | ConvertTo-Json | Set-Content sizes.json
+          foreach ($file in $files) {
+            "$($file.Name) — $([math]::Round($file.Length / 1MB, 2)) MiB  " >> $env:GITHUB_STEP_SUMMARY
+          }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vesta-sizes-windows-${{ matrix.arch }}
+          path: sizes.json
 
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v6

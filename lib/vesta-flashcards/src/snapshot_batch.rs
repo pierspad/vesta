@@ -293,6 +293,9 @@ pub(crate) struct SnapshotSettings {
 
 impl SnapshotSettings {
     async fn batch(&self, requests: &[SnapshotRequest]) -> Result<Vec<bool>> {
+        let _media = vesta_resources::Pool::Media
+            .acquire(1, Some(&self.cancel))
+            .await?;
         let source = self
             .batch_source
             .as_ref()
@@ -492,9 +495,9 @@ impl SnapshotSettings {
                         .context("Snapshot semaphore closed")
                     {
                         Ok(_permit) => {
-                            if cancel.is_cancelled() {
-                                Err(anyhow::anyhow!("Media generation cancelled"))
-                            } else {
+                            if let Ok(_media) =
+                                vesta_resources::Pool::Media.acquire(1, Some(&cancel)).await
+                            {
                                 extract_snapshot(
                                     &source,
                                     &request.output,
@@ -509,6 +512,8 @@ impl SnapshotSettings {
                                     &cancel,
                                 )
                                 .await
+                            } else {
+                                Err(anyhow::anyhow!("Media generation cancelled"))
                             }
                         }
                         Err(e) => Err(e),

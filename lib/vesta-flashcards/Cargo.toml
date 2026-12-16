@@ -13,6 +13,7 @@ homepage.workspace = true
 name = "vesta_flashcards"
 
 [dependencies]
+vesta-resources.workspace = true
 vesta-download.workspace = true
 anyhow = { workspace = true }
 vesta-parser = { workspace = true }

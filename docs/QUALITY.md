@@ -230,3 +230,36 @@ Automated unit and mocked-IPC tests do not certify native OS dialogs, file assoc
 5. **Local and cloud transcription**: Run local Whisper on CPU and GPU (verifying CPU fallback when GPU is disabled or unavailable), test interrupted model downloads, and test cloud STT providers with cancellation.
 6. **Translation and deck annotation**: Run multi-tier LLM translation and `.apkg`/`.tsv` refinement, testing rate-limit failover, checkpoint resume, and cancellation.
 7. **System integration and updater**: Verify opening output files/folders in the system file manager, `.apkg` association with Anki, and the in-app updater flow on supported package formats (Windows `.exe` on x64/ARM64, Linux `.deb` and `.rpm`; macOS `.dmg` bundles are updated via the release page).
+
+## Release performance
+
+The Linux performance job runs independently of publishing, using the binaries
+from the actual DEB and synthetic media. It uploads `vesta-performance-linux`
+with JSON samples and Markdown. Windows builds report executable and installer
+sizes per architecture. No user media, secrets or local paths enter the reports.
+
+Reproduce on Linux with FFmpeg (libass, libx264), DejaVu Sans and binutils:
+
+```bash
+cargo build --locked --release -p vesta-cli --features vulkan
+python3 build-scripts/performance.py --samples 3 --model /path/to/en_PP-OCRv4_rec_mobile.onnx
+```
+
+The runner measures CLI startup via `--version`, preview, validated ten-note
+APKG generation and optional OCR on ten burned-in English sentences. The
+workflow fetches the catalog model and the runner checks its pinned SHA-256.
+Download failure skips OCR with a warning. A digest mismatch fails the job.
+CER and WER compare normalized alphanumeric text in sequence, excluding timing.
+Each workload gets one warm-up and three timed processes. Peak RSS is the
+median of per-run peaks sampled across the Linux process tree every ~10 ms.
+Shared pages may be counted twice. Very short workloads omit RSS.
+
+Reports in `target/performance` include ELF sections and estimated bytes of
+identical SPIR-V modules in both binaries. Those bytes are already included
+in the file sizes. The estimate excludes padding and compares module hashes.
+Provide `--baseline previous/report.json` for local comparisons. The workflow
+searches the last eight successful builds for a baseline. Schema, architecture
+and profile must match. Warnings cover size growth over 5%, median time or
+RSS growth over 20% (at least 5 ms for time), and OCR error increases above
+one percentage point. Reproduce warnings on the same hardware before drawing
+conclusions about small changes. No report is pushed to another repository.

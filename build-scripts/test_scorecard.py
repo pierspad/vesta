@@ -136,7 +136,7 @@ class ScorecardTests(unittest.TestCase):
         parsed, errors = load_and_validate(REPO_ROOT)
         self.assertEqual(errors, [])
         metrics = compute_metrics(REPO_ROOT)
-        self.assertEqual(metrics.workspace_crates, 24)
+        self.assertEqual(metrics.workspace_crates, 25)
         self.assertEqual(metrics.ipc_total, 110)
         self.assertEqual(metrics.mcp_tools, 24)
         self.assertEqual(metrics.plugin_widgets, 26)
