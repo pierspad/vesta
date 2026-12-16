@@ -625,8 +625,14 @@ jobs:
         run: |
           $msi = (Get-Item installer/*.msi).FullName
           $dir = Join-Path $env:RUNNER_TEMP 'vesta-msi'
-          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart INSTALLDIR=`"$dir`"" -Wait -PassThru
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart ADDLOCAL=ALL INSTALLDIR=`"$dir`" /L*v `"$env:RUNNER_TEMP/install.log`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "MSI installation failed: $($p.ExitCode)" }
+          # WiX may restore a prior installation directory from the registry.
+          $location = Select-String -Path "$env:RUNNER_TEMP/install.log" -Pattern '^Property\(S\): INSTALLDIR = (.+)$' | Select-Object -Last 1
+          if ($location) { $dir = $location.Matches[0].Groups[1].Value.Trim() }
+          if (!(Test-Path "$dir/vesta.exe") -or !(Test-Path "$dir/vesta-cli.exe")) {
+            throw "MSI must install both binaries in $dir"
+          }
           & "$dir/vesta-cli.exe" --version
           if ($LASTEXITCODE -ne 0) { throw 'CLI startup failed' }
           $p = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru

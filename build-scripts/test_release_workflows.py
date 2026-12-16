@@ -200,6 +200,13 @@ def main():
     require('Get-AuthenticodeSignature' in windows_script and 'TimeStamperCertificate' in windows_script
             and 'Remove-Item $identity.PSPath -DeleteKey' in windows_script,
             'Signed Windows releases require timestamp checks and key cleanup')
+    require("ADDLOCAL=ALL" in build and "INSTALLDIR = (.+)$" in build
+            and "MSI must install both binaries" in build,
+            'MSI smoke test must select the CLI feature and verify the resolved install directory')
+    require("Test-Path ../../build-scripts/build_windows.ps1" in arm64
+            and "Signing requires a release tag" in arm64
+            and "npx tauri build --target aarch64-pc-windows-msvc" in arm64,
+            'ARM64 rebuilds of legacy tags need an unsigned fallback and a signing guard')
     sbom = release_job.find('generate_sbom.py release/vesta.cdx.json')
     require(0 <= sbom < release_job.find('sha256sum -- * > SHA256SUMS.txt'),
             'The SBOM must be present before release checksums are generated')

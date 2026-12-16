@@ -224,7 +224,14 @@ jobs:
           SIGN_RELEASE: ${{ vars.VESTA_SIGN_WINDOWS == 'true' && inputs.release_tag != '' }}
           WINDOWS_CERTIFICATE: ${{ vars.VESTA_SIGN_WINDOWS == 'true' && inputs.release_tag != '' && secrets.WINDOWS_CERTIFICATE || '' }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ vars.VESTA_SIGN_WINDOWS == 'true' && inputs.release_tag != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
-        run: ../../build-scripts/build_windows.ps1 -Target 'aarch64-pc-windows-msvc' -Bundles 'nsis'
+        run: |
+          if (Test-Path ../../build-scripts/build_windows.ps1) {
+            ../../build-scripts/build_windows.ps1 -Target 'aarch64-pc-windows-msvc' -Bundles 'nsis'
+          } elseif ($env:SIGN_RELEASE -eq 'true') {
+            throw 'Signing requires a release tag with the Windows signing script'
+          } else {
+            npx tauri build --target aarch64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.release-cli.conf.json '--' --locked
+          }
 
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v6
