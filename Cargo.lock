@@ -6284,7 +6284,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vesta"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -6330,7 +6330,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-ankiconnect"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "reqwest",
  "serde",
@@ -6340,7 +6340,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-apkg"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "same-file",
  "serde_json",
@@ -6350,7 +6350,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-autosync"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -6364,7 +6364,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-autosync-cli"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6379,7 +6379,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-cli"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "clap",
  "tempfile",
@@ -6396,7 +6396,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-download"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "futures",
@@ -6408,7 +6408,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-extract"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -6420,7 +6420,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-extract-cli"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6433,7 +6433,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-flashcards"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "dirs",
@@ -6452,7 +6452,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-flashcards-cli"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6466,7 +6466,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-mcp"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6494,7 +6494,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-ocr"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -6517,7 +6517,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-ocr-cli"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6532,7 +6532,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-parser"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "chardetng",
@@ -6544,7 +6544,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-plugins"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "dirs",
  "serde",
@@ -6555,7 +6555,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-refine"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6569,7 +6569,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-refine-cli"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6585,7 +6585,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-resources"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "tokio",
@@ -6594,7 +6594,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-sync"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -6605,7 +6605,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-sync-cli"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6617,7 +6617,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-transcribe"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "dirs",
@@ -6638,7 +6638,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-transcribe-cli"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6651,7 +6651,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-translate"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "futures",
@@ -6668,7 +6668,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-translate-cli"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "anyhow",
  "clap",
