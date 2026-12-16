@@ -12,12 +12,26 @@ and `CompositeOcrBackend` for tiered failover), and atomically publishes standar
 
 - `bitmap::parse_pgs_sup(bytes, limit)` → `Result<Vec<BitmapSubtitleCue>>` (pure-Rust Blu-ray `.sup` decoder)
 - `bitmap::extract_bitmap_subtitles(ffmpeg, ffprobe, input, stream_index, limit, cancel)` → `Result<Vec<BitmapSubtitleCue>>`
-- `hardcoded::{VideoRoi, VideoFramePreview, extract_video_preview_frame, extract_hardcoded_subtitles}` (normalized `0.0..=1.0` video ROI cropping, preview PNG extraction, FFmpeg `fps` sampling, and `32x12` spatial IoU cue deduplication)
+- `hardcoded::{VideoRoi, VideoFramePreview, extract_video_preview_frame, extract_hardcoded_subtitles}` (normalized `0.0..=1.0` video ROI cropping, preview PNG extraction, FFmpeg `fps` sampling, grayscale stroke isolation, and pixel-mask IoU cue deduplication)
 - `local::LocalOcrBackend` (PaddleOCR recognition via Tract, line segmentation and greedy CTC decoding)
 - `OcrBackend` trait, `VisionLlmBackend`, `CompositeOcrBackend`, and `build_backend_from_tiers(&tiers, diagnostics)`
 - `ocr_bitmap_track_to_srt(&config, callbacks, &cancel)` / `ocr_bitmap_track_with_backend(...)` / `preview_ocr_bitmap_track(&config, &cancel)`
 - `ocr_hardcoded_to_srt(&config, callbacks, &cancel)` / `ocr_hardcoded_with_backend(...)` / `preview_ocr_hardcoded(&config, &cancel)`
 - `model::{list_models, model_file_path, download_model, uninstall_model, validate_model_id, get_models_dir}` (`OcrModelInfo`, `OCR_MODELS`, `~/.cache/vesta/ocr/`)
+
+## Streaming extraction
+
+SRT export and preview use a bounded queue with one slot per recognition worker
+(1–16). PGS demux still uses a temporary SUP file. The decoder reads it one
+segment at a time while OCR runs. Rendered bitmap tracks retain packet metadata
+and one render batch. Only recognized text and timings accumulate for sorting
+and atomic publication. Standalone extraction functions still collect images.
+
+While streaming, progress uses SUP byte position, packet batches or video time.
+The total is zero until completion. Segment callbacks report provisional results
+in completion order. Adjacent identical burned-in text within 100 ms is merged
+before final numbering. At 3 fps or higher, sparse compact marks must persist
+across two samples. Very brief, low-contrast or stylized subtitles may be missed.
 
 ## Local inference
 

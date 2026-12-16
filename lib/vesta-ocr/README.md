@@ -13,10 +13,10 @@ cargo test -p vesta-ocr
 ## Components
 
 - `bitmap`: Pure-Rust Blu-ray PGS (`.sup`) parser and FFmpeg/FFprobe bitmap track extractor (`BitmapSubtitleCue`, `parse_pgs_sup`, `extract_bitmap_subtitles`).
-- `hardcoded`: Normalized `VideoRoi` cropping, single-frame PNG preview (`VideoFramePreview`, `extract_video_preview_frame`), and FFmpeg frame-sampling + border-contrast deduplication (`extract_hardcoded_subtitles`).
+- `hardcoded`: Normalized `VideoRoi` cropping, single-frame PNG preview (`VideoFramePreview`, `extract_video_preview_frame`), and FFmpeg frame-sampling + grayscale stroke isolation and temporal mask deduplication (`extract_hardcoded_subtitles`).
 - `local`: Tract CPU inference for verified PP-OCRv4 exports, a compatible Rust interpreter for other exports, horizontal line segmentation, and CTC greedy decoder (`LocalOcrBackend`) for offline PaddleOCR v4 mobile models without external shared libraries.
 - `backend` / `vision`: `OcrBackend` trait and `VisionLlmBackend` backed by `vesta-translate` multimodal Vision LLMs with tiered rate-limit failover.
-- `pipeline`: End-to-end bounded-concurrency `ocr_bitmap_track_to_srt`, `ocr_bitmap_track_with_backend`, `preview_ocr_bitmap_track`, `ocr_hardcoded_to_srt`, `ocr_hardcoded_with_backend`, and `preview_ocr_hardcoded`, plus `CompositeOcrBackend` / `build_backend_from_tiers`.
+- `pipeline`: Bounded producer/consumer `ocr_bitmap_track_to_srt`, `ocr_bitmap_track_with_backend`, `preview_ocr_bitmap_track`, `ocr_hardcoded_to_srt`, `ocr_hardcoded_with_backend`, and `preview_ocr_hardcoded`, plus `CompositeOcrBackend` / `build_backend_from_tiers`.
 - `model`: Local OCR model catalog (`OCR_MODELS`) and atomic downloads via `vesta-download`.
 
 ## Comparing OCR engines

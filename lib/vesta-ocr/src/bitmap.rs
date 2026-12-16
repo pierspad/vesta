@@ -36,7 +36,7 @@ pub struct BitmapSubtitleCue {
     pub start_ms: u64,
     /// Cue end timestamp in milliseconds.
     pub end_ms: u64,
-    /// PNG-encoded RGB/RGBA image bytes cropped to the subtitle bounding box.
+    /// PNG-encoded bitmap or grayscale subtitle mask.
     pub png_bytes: Vec<u8>,
     /// Width of [`Self::png_bytes`] in pixels.
     pub width: u32,
@@ -151,13 +151,62 @@ struct OpenCue {
     height: u32,
 }
 
+/// Collect for public extraction APIs, or apply backpressure during OCR.
+#[derive(Default)]
+pub(crate) struct CueSink {
+    pub(crate) collected: Vec<BitmapSubtitleCue>,
+    sender: Option<tokio::sync::mpsc::Sender<(BitmapSubtitleCue, f64)>>,
+    pub(crate) count: usize,
+    progress: f64,
+}
+
+impl CueSink {
+    pub(crate) fn streaming(sender: tokio::sync::mpsc::Sender<(BitmapSubtitleCue, f64)>) -> Self {
+        Self {
+            sender: Some(sender),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn position(&mut self, current: u64, total: u64) {
+        if total > 0 {
+            self.progress = (100.0 * current as f64 / total as f64).min(99.9);
+        }
+    }
+
+    pub(crate) async fn push(&mut self, cue: BitmapSubtitleCue) -> Result<()> {
+        if let Some(tx) = &self.sender {
+            tx.send((cue, self.progress))
+                .await
+                .context("OCR receiver closed")?;
+        } else {
+            self.collected.push(cue);
+        }
+        self.count += 1;
+        Ok(())
+    }
+
+    fn close_pgs(&mut self, open: &mut Option<OpenCue>, end: Option<u64>) -> Result<()> {
+        if let Some(cue) = close_open_cue(open, end, self.count)? {
+            if let Some(tx) = &self.sender {
+                tx.blocking_send((cue, self.progress))
+                    .context("OCR receiver closed")?;
+            } else {
+                self.collected.push(cue);
+            }
+            self.count += 1;
+        }
+        Ok(())
+    }
+}
+
 fn close_open_cue(
     open_cue: &mut Option<OpenCue>,
     close_at_ms: Option<u64>,
-    cues: &mut Vec<BitmapSubtitleCue>,
-) -> Result<()> {
+    count: usize,
+) -> Result<Option<BitmapSubtitleCue>> {
     let Some(open) = open_cue.take() else {
-        return Ok(());
+        return Ok(None);
     };
     let end_ms = match (close_at_ms, open.end_ms) {
         (Some(close_ms), Some(planned)) => planned.min(close_ms).max(open.start_ms + 1),
@@ -165,16 +214,15 @@ fn close_open_cue(
         (None, Some(planned)) => planned.max(open.start_ms + 1),
         (None, None) => open.start_ms + DEFAULT_CUE_DURATION_MS,
     };
-    let id = u32::try_from(cues.len() + 1).context("Bitmap subtitle cue count overflow")?;
-    cues.push(BitmapSubtitleCue {
+    let id = u32::try_from(count + 1).context("Bitmap subtitle cue count overflow")?;
+    Ok(Some(BitmapSubtitleCue {
         id,
         start_ms: open.start_ms,
         end_ms,
         png_bytes: open.png_bytes,
         width: open.width,
         height: open.height,
-    });
-    Ok(())
+    }))
 }
 
 fn ycbcr_to_rgba(y: u8, cr: u8, cb: u8, alpha: u8, use_bt709: bool) -> [u8; 4] {
@@ -411,6 +459,7 @@ pub(crate) fn encode_rgba_png(rgba: &[u8], width: u32, height: u32) -> Result<Ve
     {
         let mut encoder = png::Encoder::new(&mut png_bytes, width, height);
         encoder.set_color(png::ColorType::Rgba);
+        encoder.set_compression(png::Compression::Fast);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder
             .write_header()
@@ -561,19 +610,30 @@ fn resolve_object_crop(
 
 /// Parses a raw Blu-ray PGS (`.sup`) byte stream into cropped PNG subtitle cues.
 pub fn parse_pgs_sup(bytes: &[u8], limit: Option<usize>) -> Result<Vec<BitmapSubtitleCue>> {
-    if bytes.is_empty() || limit == Some(0) {
+    parse_stream(bytes, bytes.len() as u64, limit, CueSink::default())
+}
+
+fn parse_stream(
+    mut reader: impl std::io::BufRead,
+    length: u64,
+    limit: Option<usize>,
+    mut cues: CueSink,
+) -> Result<Vec<BitmapSubtitleCue>> {
+    if limit == Some(0) {
         return Ok(Vec::new());
     }
-
-    let mut cursor = ByteCursor::new(bytes);
+    let mut offset = 0u64;
+    let mut data = Vec::new();
     let mut epoch = EpochState::new();
     let mut pending_pcs: Option<PgsPcs> = None;
     let mut open_cue: Option<OpenCue> = None;
-    let mut cues = Vec::new();
     let mut last_video_height: u16 = 1080;
-
-    while cursor.remaining() > 0 {
-        let offset = cursor.pos;
+    while !reader.fill_buf()?.is_empty() {
+        let mut header = [0; 13];
+        reader
+            .read_exact(&mut header)
+            .with_context(|| format!("Truncated PGS segment header at offset {offset}"))?;
+        let mut cursor = ByteCursor::new(&header);
         let magic = cursor
             .read_slice(2)
             .with_context(|| format!("Truncated PGS segment header at offset {offset}"))?;
@@ -594,9 +654,11 @@ pub fn parse_pgs_sup(bytes: &[u8], limit: Option<usize>) -> Result<Vec<BitmapSub
                 .read_u16_be()
                 .with_context(|| format!("Truncated PGS segment length at offset {offset}"))?,
         );
-        let payload = cursor.read_slice(seg_len).with_context(|| {
+        data.resize(seg_len, 0);
+        reader.read_exact(&mut data).with_context(|| {
             format!("Truncated PGS segment payload at offset {offset} (expected {seg_len} bytes)")
         })?;
+        let payload = data.as_slice();
         let pts_ms = (u64::from(pts) * 1000) / 90_000;
 
         match seg_type {
@@ -626,10 +688,11 @@ pub fn parse_pgs_sup(bytes: &[u8], limit: Option<usize>) -> Result<Vec<BitmapSub
             }
             0x80 => {
                 if let Some(pcs) = pending_pcs.take() {
+                    cues.position(offset, length);
                     if let Some((png_bytes, width, height)) = render_pcs_cue(&pcs, &epoch)? {
-                        close_open_cue(&mut open_cue, Some(pcs.pts_ms), &mut cues)?;
-                        if limit.is_some_and(|max| cues.len() >= max) {
-                            return Ok(cues);
+                        cues.close_pgs(&mut open_cue, Some(pcs.pts_ms))?;
+                        if limit.is_some_and(|max| cues.count >= max) {
+                            return Ok(cues.collected);
                         }
                         open_cue = Some(OpenCue {
                             start_ms: pcs.pts_ms,
@@ -639,9 +702,9 @@ pub fn parse_pgs_sup(bytes: &[u8], limit: Option<usize>) -> Result<Vec<BitmapSub
                             height,
                         });
                     } else {
-                        close_open_cue(&mut open_cue, Some(pcs.pts_ms), &mut cues)?;
-                        if limit.is_some_and(|max| cues.len() >= max) {
-                            return Ok(cues);
+                        cues.close_pgs(&mut open_cue, Some(pcs.pts_ms))?;
+                        if limit.is_some_and(|max| cues.count >= max) {
+                            return Ok(cues.collected);
                         }
                     }
                 }
@@ -650,10 +713,11 @@ pub fn parse_pgs_sup(bytes: &[u8], limit: Option<usize>) -> Result<Vec<BitmapSub
                 bail!("Unsupported PGS segment type 0x{other:02X} at offset {offset}");
             }
         }
+        offset += 13 + seg_len as u64;
     }
 
-    close_open_cue(&mut open_cue, None, &mut cues)?;
-    Ok(cues)
+    cues.close_pgs(&mut open_cue, None)?;
+    Ok(cues.collected)
 }
 
 pub(crate) async fn run_cancellable_output(
@@ -803,22 +867,26 @@ fn parse_ffprobe_packet_events(json_bytes: &[u8]) -> Result<Vec<SubtitlePacketEv
     parse_ffprobe_packet_probe(json_bytes).map(|probe| probe.events)
 }
 
-/// Decodes PNG bytes into tightly packed RGBA8 pixels (`width * height * 4`).
-pub(crate) fn decode_png_to_rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
-    let mut decoder = png::Decoder::new(Cursor::new(png_bytes));
-    decoder.set_transformations(
-        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
-    );
+pub(crate) fn decode_png(bytes: &[u8]) -> Result<(Vec<u8>, png::OutputInfo)> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder
         .read_info()
         .context("Failed to read PNG image header")?;
-    let buf_size = reader
+    let size = reader
         .output_buffer_size()
         .context("PNG image exceeds decoder buffer limits")?;
-    let mut buf = vec![0u8; buf_size];
+    let mut buf = vec![0; size];
     let info = reader
         .next_frame(&mut buf)
         .context("Failed to decode PNG frame")?;
+    buf.truncate(info.buffer_size());
+    Ok((buf, info))
+}
+
+/// Decodes PNG bytes into tightly packed RGBA8 pixels (`width * height * 4`).
+pub(crate) fn decode_png_to_rgba(png_bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
+    let (buf, info) = decode_png(png_bytes)?;
     let frame = buf
         .get(..info.buffer_size())
         .context("Decoded PNG buffer smaller than expected")?;
@@ -930,6 +998,7 @@ async fn extract_pgs_from_container(
     stream_index: u32,
     limit: Option<usize>,
     cancel: Option<&CancellationToken>,
+    cues: CueSink,
 ) -> Result<Vec<BitmapSubtitleCue>> {
     let temp_dir = tempfile::tempdir().context("Failed to create temp dir for PGS extraction")?;
     let sup_path = temp_dir.path().join("track.sup");
@@ -958,12 +1027,13 @@ async fn extract_pgs_from_container(
         );
     }
 
-    let bytes = tokio::fs::read(&sup_path)
-        .await
-        .context("Failed to read extracted PGS stream")?;
-    tokio::task::spawn_blocking(move || parse_pgs_sup(&bytes, limit))
-        .await
-        .context("PGS subtitle parse task failed")?
+    let file = tokio::fs::File::open(&sup_path).await?.into_std().await;
+    tokio::task::spawn_blocking(move || {
+        let length = file.metadata()?.len();
+        parse_stream(std::io::BufReader::new(file), length, limit, cues)
+    })
+    .await
+    .context("PGS subtitle parse task failed")?
 }
 
 async fn extract_rendered_bitmap_cues(
@@ -973,6 +1043,7 @@ async fn extract_rendered_bitmap_cues(
     stream_index: u32,
     limit: Option<usize>,
     cancel: Option<&CancellationToken>,
+    mut cues: CueSink,
 ) -> Result<Vec<BitmapSubtitleCue>> {
     let mut probe_cmd = tokio::process::Command::new(ffprobe);
     probe_cmd
@@ -1037,10 +1108,10 @@ async fn extract_rendered_bitmap_cues(
         .unwrap_or(concurrency * 2);
     let sem = Arc::new(tokio::sync::Semaphore::new(concurrency));
 
-    let mut cues = Vec::new();
     let mut open_cue: Option<OpenCue> = None;
 
-    for chunk in events.chunks(chunk_size) {
+    for (chunk_index, chunk) in events.chunks(chunk_size).enumerate() {
+        cues.position(((chunk_index + 1) * chunk_size) as u64, events.len() as u64);
         if cancel.is_some_and(CancellationToken::is_cancelled) {
             bail!("Bitmap subtitle extraction cancelled");
         }
@@ -1149,9 +1220,11 @@ async fn extract_rendered_bitmap_cues(
 
         for (_, evt, cropped) in chunk_results {
             if let Some((png_bytes, width, height)) = cropped {
-                close_open_cue(&mut open_cue, Some(evt.pts_ms), &mut cues)?;
-                if limit.is_some_and(|max| cues.len() >= max) {
-                    return Ok(cues);
+                if let Some(cue) = close_open_cue(&mut open_cue, Some(evt.pts_ms), cues.count)? {
+                    cues.push(cue).await?;
+                }
+                if limit.is_some_and(|max| cues.count >= max) {
+                    return Ok(cues.collected);
                 }
                 let planned_end = evt
                     .duration_ms
@@ -1165,16 +1238,20 @@ async fn extract_rendered_bitmap_cues(
                     height,
                 });
             } else {
-                close_open_cue(&mut open_cue, Some(evt.pts_ms), &mut cues)?;
-                if limit.is_some_and(|max| cues.len() >= max) {
-                    return Ok(cues);
+                if let Some(cue) = close_open_cue(&mut open_cue, Some(evt.pts_ms), cues.count)? {
+                    cues.push(cue).await?;
+                }
+                if limit.is_some_and(|max| cues.count >= max) {
+                    return Ok(cues.collected);
                 }
             }
         }
     }
 
-    close_open_cue(&mut open_cue, None, &mut cues)?;
-    Ok(cues)
+    if let Some(cue) = close_open_cue(&mut open_cue, None, cues.count)? {
+        cues.push(cue).await?;
+    }
+    Ok(cues.collected)
 }
 
 /// Extracts and decodes bitmap subtitle cues from a media container track.
@@ -1188,6 +1265,27 @@ pub async fn extract_bitmap_subtitles(
     stream_index: u32,
     limit: Option<usize>,
     cancel: Option<&CancellationToken>,
+) -> Result<Vec<BitmapSubtitleCue>> {
+    produce_bitmap(
+        ffmpeg,
+        ffprobe,
+        input,
+        stream_index,
+        limit,
+        cancel,
+        CueSink::default(),
+    )
+    .await
+}
+
+pub(crate) async fn produce_bitmap(
+    ffmpeg: &str,
+    ffprobe: &str,
+    input: &Path,
+    stream_index: u32,
+    limit: Option<usize>,
+    cancel: Option<&CancellationToken>,
+    sink: CueSink,
 ) -> Result<Vec<BitmapSubtitleCue>> {
     if cancel.is_some_and(CancellationToken::is_cancelled) {
         bail!("Bitmap subtitle extraction cancelled");
@@ -1221,9 +1319,10 @@ pub async fn extract_bitmap_subtitles(
     }
 
     if track.codec == "hdmv_pgs_subtitle" {
-        extract_pgs_from_container(ffmpeg, input, stream_index, limit, cancel).await
+        extract_pgs_from_container(ffmpeg, input, stream_index, limit, cancel, sink).await
     } else {
-        extract_rendered_bitmap_cues(ffmpeg, ffprobe, input, stream_index, limit, cancel).await
+        extract_rendered_bitmap_cues(ffmpeg, ffprobe, input, stream_index, limit, cancel, sink)
+            .await
     }
 }
 
@@ -1751,6 +1850,7 @@ mod tests {
             2,
             Some(2),
             None,
+            CueSink::default(),
         )
         .await
         .unwrap();

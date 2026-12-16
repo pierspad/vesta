@@ -1,7 +1,7 @@
 //! Hardcoded (burned-in) video subtitle ROI preview and frame deduplication extractor.
 
 use crate::bitmap::{
-    BitmapSubtitleCue, decode_png_to_rgba, run_cancellable_output, safe_media_input_arg,
+    BitmapSubtitleCue, CueSink, decode_png, run_cancellable_output, safe_media_input_arg,
 };
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
@@ -13,9 +13,6 @@ use std::time::Duration;
 use tokio::io::AsyncReadExt as _;
 use tokio_util::sync::CancellationToken;
 
-const GRID_COLS: usize = 32;
-const GRID_ROWS: usize = 12;
-const GRID_CELLS: usize = GRID_COLS * GRID_ROWS;
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const MAX_PNG_STREAM_BUF_BYTES: usize = 32 * 1024 * 1024;
@@ -264,201 +261,199 @@ pub async fn extract_video_preview_frame(
 
 #[derive(Debug, Clone)]
 struct FrameSignature {
-    active_cells: [bool; GRID_CELLS],
+    mask: Vec<u8>,
     sharpness_score: u64,
+    strong: bool,
     width: u32,
     height: u32,
 }
 
-fn grid_iou(a: &FrameSignature, b: &FrameSignature) -> f64 {
-    let mut inter = 0usize;
-    let mut union = 0usize;
-    for (&ca, &cb) in a.active_cells.iter().zip(b.active_cells.iter()) {
-        if ca && cb {
-            inter += 1;
+// A subtitle stroke has contrasting pixels on opposite sides. A scene
+// boundary generally has contrast on only one side. Test both polarities.
+fn stroke_mask(luma: &[u8], w: usize, h: usize, invert: bool) -> (Vec<u8>, bool) {
+    let mut mask = vec![0; luma.len()];
+    let radius = (w / 160).clamp(2, 7);
+    let value = |i: usize| if invert { 255 - luma[i] } else { luma[i] };
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let i = y * w + x;
+            let v = value(i);
+            if v < 175 {
+                continue;
+            }
+            let edge = 55;
+            let across = |step: usize, n: usize| {
+                (1..=n).any(|d| value(i - d * step) < edge)
+                    && (1..=n).any(|d| value(i + d * step) < edge)
+            };
+            if across(1, radius.min(x).min(w - 1 - x)) || across(w, radius.min(y).min(h - 1 - y)) {
+                mask[i] = v;
+            }
         }
-        if ca || cb {
-            union += 1;
+    }
+    // Keep punctuation alongside glyphs, but discard sparse scene textures.
+    let mut support = vec![0usize; h];
+    for (row, n) in mask.chunks_exact(w).zip(&mut support) {
+        *n = row.iter().filter(|&&v| v > 0).count();
+    }
+    let mut start = 0;
+    let mut strong = false;
+    while start < h {
+        let mut end = start;
+        while end < h && support[end] >= 2 {
+            end += 1;
         }
+        // A line needs a sustained core of strokes. Sparse credits and
+        // isolated reflections otherwise turn into long strings of dots.
+        let dense_rows = support[start..end]
+            .iter()
+            .filter(|&&n| n >= (w / 95).max(3))
+            .count();
+        // A single short word can have few strokes but a compact bounding box.
+        let band = &mask[start * w..end * w];
+        let compact = if dense_rows < (w / 120).max(3) && end - start >= (w / 80).max(5) {
+            let (mut left, mut right) = (w, 0);
+            for (i, &v) in band.iter().enumerate() {
+                if v > 0 {
+                    left = left.min(i % w);
+                    right = right.max(i % w);
+                }
+            }
+            right.saturating_sub(left) < w / 8
+        } else {
+            false
+        };
+        if dense_rows >= (w / 120).max(3)
+            && end - start >= (w / 100).max(4)
+            && support[start..end].iter().sum::<usize>() >= (w / 7).max(24)
+        {
+            strong = true;
+        } else if !compact {
+            mask[start * w..end * w].fill(0);
+        }
+        if end < h {
+            mask[end * w..(end + 1) * w].fill(0);
+        }
+        start = end + 1;
     }
-    if union == 0 {
-        1.0
-    } else {
-        inter as f64 / union as f64
-    }
-}
-
-fn active_cell_norm_dist(a: &FrameSignature, b: &FrameSignature) -> f64 {
-    let diff = a
-        .active_cells
-        .iter()
-        .zip(b.active_cells.iter())
-        .filter(|&(ca, cb)| ca != cb)
-        .count();
-    diff as f64 / GRID_CELLS as f64
-}
-
-fn median_i32(mut vals: Vec<i32>) -> i32 {
-    if vals.is_empty() {
-        return 0;
-    }
-    let mid = vals.len() / 2;
-    let (_, med, _) = vals.select_nth_unstable(mid);
-    *med
+    (mask, strong)
 }
 
 fn analyze_roi_frame(png_bytes: &[u8]) -> Result<Option<FrameSignature>> {
-    let (rgba, w_u32, h_u32) = decode_png_to_rgba(png_bytes)?;
-    let width = w_u32 as usize;
-    let height = h_u32 as usize;
-    if width < 4 || height < 4 {
+    let (pixels, info) = decode_png(png_bytes)?;
+    let (width, height) = (info.width, info.height);
+    let (w, h) = (width as usize, height as usize);
+    if w < 4 || h < 4 {
         return Ok(None);
     }
-
-    let total_pixels = width * height;
-    let mut luma = Vec::with_capacity(total_pixels);
-    for px in rgba.as_chunks::<4>().0 {
-        let y = (299 * i32::from(px[0]) + 587 * i32::from(px[1]) + 114 * i32::from(px[2])) / 1000;
-        luma.push(y);
+    let luma = match info.color_type {
+        png::ColorType::Grayscale => pixels,
+        png::ColorType::GrayscaleAlpha => pixels.into_iter().step_by(2).collect(),
+        png::ColorType::Rgb | png::ColorType::Rgba => pixels
+            .chunks_exact(info.color_type.samples())
+            .map(|p| {
+                ((77 * u32::from(p[0]) + 150 * u32::from(p[1]) + 29 * u32::from(p[2])) >> 8) as u8
+            })
+            .collect(),
+        _ => bail!("Unsupported subtitle frame format"),
+    };
+    let (mut mask, mut strong) = stroke_mask(&luma, w, h, false);
+    if !mask.iter().any(|&v| v > 0) && luma.iter().filter(|&&v| v > 160).count() > w * h / 2 {
+        (mask, strong) = stroke_mask(&luma, w, h, true);
     }
-
-    let mut border = Vec::with_capacity(width * 2 + height * 2);
-    for x in 0..width {
-        border.push(luma[x]);
-        border.push(luma[(height - 1) * width + x]);
-    }
-    for y in 1..height.saturating_sub(1) {
-        border.push(luma[y * width]);
-        border.push(luma[y * width + (width - 1)]);
-    }
-    let border_luma = median_i32(border);
-
-    let mut cell_fg = [0usize; GRID_CELLS];
-    let mut fg_count = 0usize;
-    let mut sharpness_score = 0u64;
-
-    for y in 0..height {
-        let y0 = y.saturating_sub(1);
-        let y1 = (y + 1).min(height - 1);
-        let gy = (y * GRID_ROWS) / height;
-
-        for x in 0..width {
-            let x0 = x.saturating_sub(1);
-            let x1 = (x + 1).min(width - 1);
-            let center = luma[y * width + x];
-            let luma_diff = (center - border_luma).abs();
-            if luma_diff <= 42 {
-                continue;
-            }
-
-            let mut min_nb = center;
-            let mut max_nb = center;
-            for ny in y0..=y1 {
-                let row = &luma[ny * width..ny * width + width];
-                for &val in &row[x0..=x1] {
-                    min_nb = min_nb.min(val);
-                    max_nb = max_nb.max(val);
-                }
-            }
-            let local_contrast = max_nb - min_nb;
-            if local_contrast > 32 || luma_diff > 75 {
-                fg_count += 1;
-                sharpness_score += u64::try_from(local_contrast).unwrap_or(0);
-                let gx = (x * GRID_COLS) / width;
-                let cell_idx = gy * GRID_COLS + gx;
-                if let Some(cell) = cell_fg.get_mut(cell_idx) {
-                    *cell += 1;
-                }
-            }
+    // Keep high-contrast block captions on a uniform background.
+    if mask.iter().all(|&v| v == 0) {
+        let bg = luma[0];
+        let count = luma.iter().filter(|&&v| v.abs_diff(bg) > 180).count();
+        if count < (w * h / 500).max(1)
+            || count > w * h / 2
+            || luma.iter().filter(|&&v| v.abs_diff(bg) < 12).count() + count < w * h * 99 / 100
+        {
+            return Ok(None);
+        }
+        strong = true;
+        for (m, v) in mask.iter_mut().zip(luma) {
+            *m = v.abs_diff(bg);
         }
     }
-
-    let fg_ratio = fg_count as f64 / total_pixels as f64;
-    if !(0.002..=0.80).contains(&fg_ratio) {
-        return Ok(None);
-    }
-
-    let mut active_cells = [false; GRID_CELLS];
-    let mut active_count = 0usize;
-    for (dst, &count) in active_cells.iter_mut().zip(cell_fg.iter()) {
-        if count > 0 {
-            *dst = true;
-            active_count += 1;
-        }
-    }
-
-    if active_count < 2 {
-        return Ok(None);
-    }
-
+    let count = mask.iter().filter(|&&v| v > 0).count() as u64;
+    let sharpness_score = mask.iter().map(|&v| u64::from(v).pow(2)).sum::<u64>() / count.max(1);
     Ok(Some(FrameSignature {
-        active_cells,
+        mask,
         sharpness_score,
-        width: w_u32,
-        height: h_u32,
+        strong,
+        width,
+        height,
     }))
 }
 
 struct OpenHardcodedCue {
     start_ms: u64,
     end_ms: u64,
-    best_png_bytes: Vec<u8>,
-    best_width: u32,
-    best_height: u32,
-    best_score: u64,
-    last_png_bytes: Vec<u8>,
-    last_sig: FrameSignature,
+    best: FrameSignature,
 }
 
 impl OpenHardcodedCue {
-    fn from_frame(t_ms: u64, step_ms: u64, png_bytes: Vec<u8>, sig: FrameSignature) -> Self {
+    fn from_frame(t_ms: u64, step_ms: u64, best: FrameSignature) -> Self {
         Self {
             start_ms: t_ms,
             end_ms: t_ms + step_ms,
-            best_png_bytes: png_bytes.clone(),
-            best_width: sig.width,
-            best_height: sig.height,
-            best_score: sig.sharpness_score,
-            last_png_bytes: png_bytes,
-            last_sig: sig,
+            best,
         }
     }
-
-    fn matches(&self, png_bytes: &[u8], sig: &FrameSignature) -> bool {
-        if self.last_png_bytes == png_bytes {
-            return true;
+    fn matches(&self, sig: &FrameSignature) -> bool {
+        if self.best.width != sig.width || self.best.height != sig.height {
+            return false;
         }
-        let iou = grid_iou(&self.last_sig, sig);
-        let dist = active_cell_norm_dist(&self.last_sig, sig);
-        iou >= 0.55 && dist <= 0.14
+        let (mut common, mut union) = (0usize, 0usize);
+        for (&a, &b) in self.best.mask.iter().zip(&sig.mask) {
+            common += usize::from(a != 0 && b != 0);
+            union += usize::from(a != 0 || b != 0);
+        }
+        common * 100 >= union * 65
     }
-
-    fn merge(&mut self, t_ms: u64, step_ms: u64, png_bytes: Vec<u8>, sig: FrameSignature) {
+    fn merge(&mut self, t_ms: u64, step_ms: u64, sig: FrameSignature) {
         self.end_ms = t_ms + step_ms;
-        if sig.sharpness_score >= self.best_score {
-            self.best_score = sig.sharpness_score;
-            self.best_png_bytes = png_bytes.clone();
-            self.best_width = sig.width;
-            self.best_height = sig.height;
+        if sig.sharpness_score > self.best.sharpness_score {
+            self.best = sig;
         }
-        self.last_png_bytes = png_bytes;
-        self.last_sig = sig;
+    }
+    async fn emit(self, cues: &mut CueSink, end: Option<u64>, step_ms: u64) -> Result<()> {
+        // Require a second observation for sparse, compact marks at high sampling rates.
+        if !self.best.strong && step_ms <= 333 && self.end_ms - self.start_ms <= step_ms {
+            return Ok(());
+        }
+        let id = u32::try_from(cues.count + 1).context("Cue count overflow")?;
+        cues.push(self.into_cue(id, end)?).await
     }
 
-    fn into_cue(self, id: u32, clamp_end_ms: Option<u64>) -> BitmapSubtitleCue {
-        let mut end_ms = self.end_ms;
-        if let Some(cap) = clamp_end_ms {
-            end_ms = end_ms.min(cap);
+    fn into_cue(self, id: u32, clamp_end_ms: Option<u64>) -> Result<BitmapSubtitleCue> {
+        let end_ms = clamp_end_ms
+            .unwrap_or(self.end_ms)
+            .min(self.end_ms)
+            .max(self.start_ms + 1);
+        let FrameSignature {
+            mask,
+            width,
+            height,
+            ..
+        } = self.best;
+        let mut png_bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png_bytes, width, height);
+            encoder.set_color(png::ColorType::Grayscale);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_compression(png::Compression::Fast);
+            encoder.write_header()?.write_image_data(&mask)?;
         }
-        end_ms = end_ms.max(self.start_ms + 1);
-        BitmapSubtitleCue {
+        Ok(BitmapSubtitleCue {
             id,
             start_ms: self.start_ms,
             end_ms,
-            png_bytes: self.best_png_bytes,
-            width: self.best_width,
-            height: self.best_height,
-        }
+            width,
+            height,
+            png_bytes,
+        })
     }
 }
 
@@ -577,6 +572,30 @@ pub async fn extract_hardcoded_subtitles(
     limit: Option<usize>,
     cancel: Option<&CancellationToken>,
 ) -> Result<Vec<BitmapSubtitleCue>> {
+    produce_hardcoded(
+        ffmpeg,
+        ffprobe,
+        input,
+        roi,
+        sample_fps,
+        limit,
+        cancel,
+        CueSink::default(),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn produce_hardcoded(
+    ffmpeg: &str,
+    ffprobe: &str,
+    input: &Path,
+    roi: VideoRoi,
+    sample_fps: f64,
+    limit: Option<usize>,
+    cancel: Option<&CancellationToken>,
+    mut cues: CueSink,
+) -> Result<Vec<BitmapSubtitleCue>> {
     if cancel.is_some_and(CancellationToken::is_cancelled) {
         bail!("Hardcoded subtitle extraction cancelled");
     }
@@ -607,9 +626,32 @@ pub async fn extract_hardcoded_subtitles(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .args(["-nostdin", "-v", "error", "-i"])
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-threads",
+            "2",
+            "-filter_threads",
+            "1",
+            "-i",
+        ])
         .arg(safe_media_input_arg(input))
-        .args(["-vf", &filter, "-f", "image2pipe", "-vcodec", "png", "-"]);
+        .args([
+            "-vf",
+            &filter,
+            "-f",
+            "image2pipe",
+            "-pix_fmt",
+            "gray",
+            "-vcodec",
+            "png",
+            "-threads",
+            "2",
+            "-compression_level",
+            "1",
+            "-",
+        ]);
 
     let mut attempts = 0;
     let mut child = loop {
@@ -653,7 +695,7 @@ pub async fn extract_hardcoded_subtitles(
     let mut scan_pos = 0usize;
     let mut chunk = [0u8; 32 * 1024];
     let mut frame_idx: u64 = 0;
-    let mut cues: Vec<BitmapSubtitleCue> = Vec::new();
+
     let mut open_cue: Option<OpenHardcodedCue> = None;
     let mut hit_limit = false;
 
@@ -691,42 +733,29 @@ pub async fn extract_hardcoded_subtitles(
             let t_ms =
                 probed.start_offset_ms + ((frame_idx as f64 / sample_fps) * 1000.0).round() as u64;
             frame_idx += 1;
+            cues.position(
+                t_ms.saturating_sub(probed.start_offset_ms),
+                probed.duration_ms,
+            );
 
-            let (png_bytes, maybe_sig) = tokio::task::spawn_blocking(move || {
-                let sig = analyze_roi_frame(&png_bytes)?;
-                anyhow::Ok((png_bytes, sig))
-            })
-            .await
-            .context("Hardcoded subtitle frame analysis task failed")??;
-            match (open_cue.take(), maybe_sig) {
-                (None, None) => {}
-                (None, Some(sig)) => {
-                    open_cue = Some(OpenHardcodedCue::from_frame(t_ms, step_ms, png_bytes, sig));
-                }
-                (Some(mut open), Some(sig)) => {
-                    if open.matches(&png_bytes, &sig) {
-                        open.merge(t_ms, step_ms, png_bytes, sig);
-                        open_cue = Some(open);
-                    } else {
-                        let id = u32::try_from(cues.len() + 1).context("Cue count overflow")?;
-                        cues.push(open.into_cue(id, Some(t_ms)));
-                        if limit.is_some_and(|max| cues.len() >= max) {
-                            hit_limit = true;
-                            break;
-                        }
-                        open_cue =
-                            Some(OpenHardcodedCue::from_frame(t_ms, step_ms, png_bytes, sig));
+            let maybe_sig = tokio::task::spawn_blocking(move || analyze_roi_frame(&png_bytes))
+                .await
+                .context("Hardcoded subtitle frame analysis task failed")??;
+            if let Some(mut open) = open_cue.take() {
+                if maybe_sig.as_ref().is_some_and(|sig| open.matches(sig)) {
+                    if let Some(sig) = maybe_sig {
+                        open.merge(t_ms, step_ms, sig);
                     }
+                    open_cue = Some(open);
+                    continue;
                 }
-                (Some(open), None) => {
-                    let id = u32::try_from(cues.len() + 1).context("Cue count overflow")?;
-                    cues.push(open.into_cue(id, Some(t_ms)));
-                    if limit.is_some_and(|max| cues.len() >= max) {
-                        hit_limit = true;
-                        break;
-                    }
+                open.emit(&mut cues, Some(t_ms), step_ms).await?;
+                if limit.is_some_and(|max| cues.count >= max) {
+                    hit_limit = true;
+                    break;
                 }
             }
+            open_cue = maybe_sig.map(|sig| OpenHardcodedCue::from_frame(t_ms, step_ms, sig));
         }
 
         if hit_limit {
@@ -739,8 +768,7 @@ pub async fn extract_hardcoded_subtitles(
     }
 
     if !hit_limit && let Some(open) = open_cue.take() {
-        let id = u32::try_from(cues.len() + 1).context("Cue count overflow")?;
-        cues.push(open.into_cue(id, None));
+        open.emit(&mut cues, None, step_ms).await?;
     }
 
     if !hit_limit && let Some((mut child, stderr_task)) = guard.disarm() {
@@ -757,13 +785,64 @@ pub async fn extract_hardcoded_subtitles(
         }
     }
 
-    Ok(cues)
+    Ok(cues.collected)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn stroke_mask_rejects_scene_edges_and_keeps_both_text_polarities() {
+        let mut frame = vec![0; 128 * 32];
+        for row in frame.as_chunks_mut::<128>().0 {
+            row[96..].fill(255);
+        }
+        assert!(
+            stroke_mask(&frame, 128, 32, false)
+                .0
+                .iter()
+                .all(|&v| v == 0)
+        );
+        for y in 5..24 {
+            for x in [20, 30, 40, 50] {
+                frame[y * 128 + x] = 250;
+            }
+        }
+        let (mask, strong) = stroke_mask(&frame, 128, 32, false);
+        assert!(strong);
+        assert_eq!(mask[10 * 128 + 30], 250);
+        assert_eq!(mask[10 * 128 + 96], 0);
+        for v in &mut frame {
+            *v = 255 - *v;
+        }
+        assert_eq!(stroke_mask(&frame, 128, 32, true).0, mask);
+    }
+
+    #[tokio::test]
+    async fn sparse_marks_require_temporal_support_only_at_high_frame_rates() {
+        let sig = FrameSignature {
+            width: 8,
+            height: 8,
+            mask: vec![255; 64],
+            strong: false,
+            sharpness_score: 1,
+        };
+        let mut sink = CueSink::default();
+        let single = OpenHardcodedCue::from_frame(0, 333, sig.clone());
+        single.emit(&mut sink, None, 333).await.unwrap();
+        assert_eq!(sink.count, 0);
+        let mut pair = OpenHardcodedCue::from_frame(0, 333, sig.clone());
+        pair.merge(333, 333, sig.clone());
+        pair.emit(&mut sink, None, 333).await.unwrap();
+        assert_eq!(sink.collected[0].end_ms, 666);
+        OpenHardcodedCue::from_frame(2000, 1000, sig)
+            .emit(&mut sink, None, 1000)
+            .await
+            .unwrap();
+        assert_eq!(sink.count, 2);
+    }
 
     #[test]
     fn video_roi_validate_and_clamp() {

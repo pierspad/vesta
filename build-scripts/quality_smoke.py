@@ -687,10 +687,19 @@ def main():
                 f'{i+1}\n00:00:{i*2:02},000 --> 00:00:{i*2+1:02},000\nSecond deck cue {i+1}.\n\n'
                 for i in range(10)), encoding='utf-8')
 
+            # Burn a small 'HI' into the OCR region without relying on system fonts.
+            # The moving test pattern alone contains no subtitles.
+            caption = ','.join([
+                'drawbox=x=130:y=182:w=60:h=30:color=black:t=fill',
+                'drawbox=x=146:y=188:w=2:h=18:color=white:t=fill',
+                'drawbox=x=156:y=188:w=2:h=18:color=white:t=fill',
+                'drawbox=x=146:y=196:w=12:h=2:color=white:t=fill',
+                'drawbox=x=166:y=188:w=2:h=18:color=white:t=fill',
+            ])
             video = temp / 'fixture.mp4'
             run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
                  'testsrc2=size=320x240:rate=10:duration=20', '-f', 'lavfi', '-i',
-                 'sine=frequency=440:sample_rate=16000:duration=20', '-c:v', 'libx264',
+                 'sine=frequency=440:sample_rate=16000:duration=20', '-vf', caption, '-c:v', 'libx264',
                  '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', video])
             mkv = temp / 'with_subs.mkv'
             run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-i', video, '-i', subtitles,

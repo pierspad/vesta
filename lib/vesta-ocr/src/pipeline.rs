@@ -1,19 +1,19 @@
 //! End-to-end bitmap and hardcoded video subtitle OCR pipelines and preview generators.
 
 use crate::backend::OcrBackend;
-use crate::bitmap::{BitmapSubtitleCue, extract_bitmap_subtitles};
-use crate::hardcoded::{VideoRoi, extract_hardcoded_subtitles};
+use crate::bitmap::CueSink;
+use crate::bitmap::{BitmapSubtitleCue, produce_bitmap};
+use crate::hardcoded::{VideoRoi, produce_hardcoded};
 use crate::local::LocalOcrBackend;
 use crate::vision::VisionLlmBackend;
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
 use std::future::Future;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(test)]
 use tokio::sync::Mutex;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -35,7 +35,7 @@ pub struct OcrProgress {
     pub percentage: f64,
     /// Number of cues processed so far.
     pub current: usize,
-    /// Total number of cues to process.
+    /// Total number of cues, or zero while extraction is still streaming.
     pub total: usize,
 }
 
@@ -374,128 +374,77 @@ fn format_srt_segments(segments: &[OcrSegment]) -> String {
     out
 }
 
-async fn recognize_extracted_cues(
-    cues: Vec<BitmapSubtitleCue>,
+async fn recognize_stream<F: Future<Output = Result<Vec<BitmapSubtitleCue>>>>(
+    produce: impl FnOnce(CueSink) -> F,
     language: Option<&str>,
     backend: Arc<dyn OcrBackend>,
     concurrency: usize,
     callbacks: &OcrCallbacks,
     cancel: &CancellationToken,
+    hardcoded: bool,
 ) -> Result<Vec<OcrSegment>> {
-    if cancel.is_cancelled() {
-        bail!("OCR cancelled by user");
-    }
-
-    let total = cues.len();
-    callbacks.progress(
-        "ocr",
-        format!("Recognizing {total} subtitle cues..."),
-        0.0,
-        0,
-        total,
-    );
-
-    if cues.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let worker_count = concurrency.clamp(1, 16).min(total);
-    let timings: Vec<(u64, u64)> = cues.iter().map(|c| (c.start_ms, c.end_ms)).collect();
-    let queue_items: VecDeque<(usize, BitmapSubtitleCue)> = cues.into_iter().enumerate().collect();
-    let queue = Arc::new(Mutex::new(queue_items));
-    let results: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(vec![None; total]));
-    let completed = Arc::new(AtomicUsize::new(0));
-    let language = language.map(ToString::to_string);
-
-    let mut workers = JoinSet::new();
-    for _ in 0..worker_count {
-        let queue = queue.clone();
-        let results = results.clone();
-        let completed = completed.clone();
-        let backend = backend.clone();
-        let callbacks = callbacks.clone();
-        let language = language.clone();
-        let token = cancel.clone();
-
-        workers.spawn(async move {
-            loop {
-                if token.is_cancelled() {
-                    bail!("OCR cancelled by user");
-                }
-                let next = { queue.lock().await.pop_front() };
-                let Some((idx, cue)) = next else {
-                    return Ok::<(), anyhow::Error>(());
-                };
-
-                let recognized = backend
-                    .recognize_cue(&cue, language.as_deref(), &token)
-                    .await?;
-                let trimmed = recognized.trim().to_string();
-
-                {
-                    let mut guard = results.lock().await;
-                    if let Some(slot) = guard.get_mut(idx) {
-                        *slot = Some(trimmed.clone());
-                    }
-                }
-
-                let done = completed.fetch_add(1, Ordering::AcqRel) + 1;
-                let pct = ((done as f64 / total as f64) * 100.0).min(100.0);
-                callbacks.progress(
-                    "ocr",
-                    format!("Recognized {done}/{total} subtitle cues..."),
-                    pct,
-                    done,
-                    total,
-                );
-
-                if !trimmed.is_empty() {
-                    callbacks.segment(OcrSegment {
-                        id: cue.id,
-                        start_ms: cue.start_ms,
-                        end_ms: cue.end_ms,
-                        text: trimmed,
+    let capacity = concurrency.clamp(1, 16);
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<(BitmapSubtitleCue, f64)>(capacity);
+    let consumer = async {
+        let mut jobs = JoinSet::<Result<(OcrSegment, f64)>>::new();
+        let mut segments = Vec::new();
+        let mut finished = false;
+        let mut done = 0;
+        let mut percentage = 0f64;
+        while !finished || !jobs.is_empty() {
+            tokio::select! {
+                item = rx.recv(), if !finished && jobs.len() < capacity => {
+                    let Some((cue, position)) = item else {
+                        finished = true;
+                        continue;
+                    };
+                    let backend = backend.clone();
+                    let token = cancel.clone();
+                    let language = language.map(str::to_owned);
+                    jobs.spawn(async move {
+                        let text = backend.recognize_cue(&cue, language.as_deref(), &token).await?;
+                        let segment = OcrSegment {
+                            id: cue.id,
+                            start_ms: cue.start_ms,
+                            end_ms: cue.end_ms,
+                            text: text.trim().to_owned(),
+                        };
+                        Ok((segment, position))
                     });
                 }
+                Some(job) = jobs.join_next(), if !jobs.is_empty() => {
+                    let (segment, position) = job.context("OCR worker task failed")??;
+                    done += 1;
+                    percentage = percentage.max(position);
+                    callbacks.progress("ocr", format!("Recognized {done} subtitle cues..."), percentage, done, 0);
+                    if !segment.text.is_empty() {
+                        callbacks.segment(segment.clone());
+                        segments.push(segment);
+                    }
+                }
+            }
+        }
+        Ok::<_, anyhow::Error>(segments)
+    };
+    let (_, mut segments) = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => bail!("OCR cancelled by user"),
+        result = async { tokio::try_join!(produce(CueSink::streaming(tx)), consumer) } => result?,
+    };
+    segments.sort_unstable_by_key(|s| s.id);
+    if hardcoded {
+        segments.dedup_by(|next, prev| {
+            if next.start_ms <= prev.end_ms.saturating_add(100) && next.text == prev.text {
+                prev.end_ms = prev.end_ms.max(next.end_ms);
+                true
+            } else {
+                false
             }
         });
     }
-
-    while let Some(joined) = workers.join_next().await {
-        match joined {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => {
-                workers.abort_all();
-                return Err(err);
-            }
-            Err(join_err) => {
-                workers.abort_all();
-                return Err(join_err).context("OCR worker task failed");
-            }
-        }
+    for (i, s) in segments.iter_mut().enumerate() {
+        s.id = u32::try_from(i + 1).context("Subtitle count overflow")?;
     }
-
-    if cancel.is_cancelled() {
-        bail!("OCR cancelled by user");
-    }
-
-    let ordered_texts = std::mem::take(&mut *results.lock().await);
-    let mut segments = Vec::new();
-    for ((start_ms, end_ms), maybe_text) in timings.into_iter().zip(ordered_texts) {
-        let text = maybe_text.unwrap_or_default();
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let id = u32::try_from(segments.len() + 1).context("Subtitle count overflow")?;
-        segments.push(OcrSegment {
-            id,
-            start_ms,
-            end_ms,
-            text: trimmed.to_string(),
-        });
-    }
-
     Ok(segments)
 }
 
@@ -545,23 +494,24 @@ async fn ocr_bitmap_track_with_backend_concurrency(
     persistence::ensure_distinct_files(&config.input_path, &config.output_path)?;
     callbacks.progress("extract", "Extracting bitmap subtitle frames...", 0.0, 0, 0);
 
-    let cues = extract_bitmap_subtitles(
-        &config.ffmpeg_path,
-        &config.ffprobe_path,
-        &config.input_path,
-        config.track_index,
-        config.preview_limit,
-        Some(cancel),
-    )
-    .await?;
-
-    let segments = recognize_extracted_cues(
-        cues,
+    let segments = recognize_stream(
+        |sink| {
+            produce_bitmap(
+                &config.ffmpeg_path,
+                &config.ffprobe_path,
+                &config.input_path,
+                config.track_index,
+                config.preview_limit,
+                Some(cancel),
+                sink,
+            )
+        },
         config.language.as_deref(),
         backend,
         concurrency,
         &callbacks,
         cancel,
+        false,
     )
     .await?;
 
@@ -603,22 +553,24 @@ async fn preview_ocr_bitmap_track_with_backend(
     }
     let limit = Some(config.preview_limit.unwrap_or(DEFAULT_PREVIEW_LIMIT));
     let callbacks = OcrCallbacks::default();
-    let cues = extract_bitmap_subtitles(
-        &config.ffmpeg_path,
-        &config.ffprobe_path,
-        &config.input_path,
-        config.track_index,
-        limit,
-        Some(cancel),
-    )
-    .await?;
-    let segments = recognize_extracted_cues(
-        cues,
+    let segments = recognize_stream(
+        |sink| {
+            produce_bitmap(
+                &config.ffmpeg_path,
+                &config.ffprobe_path,
+                &config.input_path,
+                config.track_index,
+                limit,
+                Some(cancel),
+                sink,
+            )
+        },
         config.language.as_deref(),
         backend,
         concurrency,
         &callbacks,
         cancel,
+        false,
     )
     .await?;
     Ok(format_srt_segments(&segments))
@@ -655,24 +607,25 @@ async fn ocr_hardcoded_with_backend_concurrency(
         0,
     );
 
-    let cues = extract_hardcoded_subtitles(
-        &config.ffmpeg_path,
-        &config.ffprobe_path,
-        &config.input_path,
-        config.roi,
-        config.sample_fps,
-        config.preview_limit,
-        Some(cancel),
-    )
-    .await?;
-
-    let segments = recognize_extracted_cues(
-        cues,
+    let segments = recognize_stream(
+        |sink| {
+            produce_hardcoded(
+                &config.ffmpeg_path,
+                &config.ffprobe_path,
+                &config.input_path,
+                config.roi,
+                config.sample_fps,
+                config.preview_limit,
+                Some(cancel),
+                sink,
+            )
+        },
         config.language.as_deref(),
         backend,
         concurrency,
         &callbacks,
         cancel,
+        true,
     )
     .await?;
 
@@ -716,23 +669,25 @@ pub async fn preview_ocr_hardcoded(
     let concurrency = backend.recommended_concurrency();
     let limit = Some(config.preview_limit.unwrap_or(DEFAULT_PREVIEW_LIMIT));
     let callbacks = OcrCallbacks::default();
-    let cues = extract_hardcoded_subtitles(
-        &config.ffmpeg_path,
-        &config.ffprobe_path,
-        &config.input_path,
-        config.roi,
-        config.sample_fps,
-        limit,
-        Some(cancel),
-    )
-    .await?;
-    let segments = recognize_extracted_cues(
-        cues,
+    let segments = recognize_stream(
+        |sink| {
+            produce_hardcoded(
+                &config.ffmpeg_path,
+                &config.ffprobe_path,
+                &config.input_path,
+                config.roi,
+                config.sample_fps,
+                limit,
+                Some(cancel),
+                sink,
+            )
+        },
         config.language.as_deref(),
         backend,
         concurrency,
         &callbacks,
         cancel,
+        true,
     )
     .await?;
     Ok(format_srt_segments(&segments))
@@ -784,6 +739,78 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<String>> + Send + 'a>> {
             Box::pin(async move { bail!("{}", self.message) })
         }
+    }
+
+    fn test_cue(id: u32) -> BitmapSubtitleCue {
+        BitmapSubtitleCue {
+            id,
+            start_ms: u64::from(id) * 1000,
+            end_ms: u64::from(id) * 1000 + 500,
+            width: 1,
+            height: 1,
+            png_bytes: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn recognition_starts_before_extraction_finishes() {
+        let ready = Arc::new(tokio::sync::Notify::new());
+        let signal = ready.clone();
+        let callbacks = OcrCallbacks {
+            on_segment: Some(Arc::new(move |_| signal.notify_one())),
+            ..Default::default()
+        };
+        let cancel = CancellationToken::new();
+        let run = recognize_stream(
+            |mut sink| async move {
+                sink.push(test_cue(1)).await?;
+                ready.notified().await;
+                for id in 2..12 {
+                    sink.push(test_cue(id)).await?;
+                }
+                Ok(sink.collected)
+            },
+            None,
+            Arc::new(MockOcrBackend { delay_ms: 0 }),
+            1,
+            &callbacks,
+            &cancel,
+            false,
+        );
+        let result = tokio::time::timeout(Duration::from_secs(3), run)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.len(), 10);
+        assert_eq!(result[1].text, "Subtitle cue 3");
+        assert_eq!(result[9].id, 10);
+    }
+
+    #[tokio::test]
+    async fn worker_failure_interrupts_a_full_queue() {
+        let cancel = CancellationToken::new();
+        let callbacks = OcrCallbacks::default();
+        let run = recognize_stream(
+            |mut sink| async move {
+                for id in 1..100 {
+                    sink.push(test_cue(id)).await?;
+                }
+                anyhow::bail!("Producer should have been blocked");
+            },
+            None,
+            Arc::new(FailingBackend {
+                message: "backend failed",
+            }),
+            1,
+            &callbacks,
+            &cancel,
+            false,
+        );
+        let err = tokio::time::timeout(Duration::from_secs(3), run)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(err.to_string(), "backend failed");
     }
 
     fn pgs_segment(pts_ms: u64, seg_type: u8, payload: &[u8]) -> Vec<u8> {
