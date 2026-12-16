@@ -29,6 +29,15 @@ class PerformanceTests(unittest.TestCase):
             output.return_value = ''
             self.assertNotIn(library.name, perf.binaries(base)[0])
 
+    def test_backend_introduction_included_in_regressions(self):
+        base = {'profile': [1], 'workloads': {}, 'binaries': {
+            'vesta': {'bytes': 100}, 'vesta-cli': {'bytes': 100}}}
+        now = copy.deepcopy(base)
+        now['binaries']['libvesta-whisper.so'] = {'bytes': 12}
+        self.assertEqual(len(perf.compare(now, base)), 1)
+        now['binaries']['vesta']['bytes'] = 88
+        self.assertEqual(perf.compare(now, base), [])
+
     def test_ocr_metrics(self):
         text = '\n\n'.join(f'{i}\n00:00:00,000 --> 00:00:01,000\n{s}!'
                            for i, s in enumerate(perf.LINES))

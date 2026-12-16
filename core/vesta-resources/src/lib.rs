@@ -56,6 +56,32 @@ impl Pool {
     }
 }
 
+// Do not retain an idle model when Linux reports less than 5% available
+// memory (bounded to 512 MiB). Unknown counters preserve normal TTL expiry.
+#[cfg(any(target_os = "linux", test))]
+fn low_memory(meminfo: &str) -> bool {
+    let kib = |key: &str| {
+        meminfo.lines().find_map(|line| {
+            let mut fields = line.strip_prefix(key)?.split_whitespace();
+            let value = fields.next()?.parse::<u64>().ok()?;
+            (fields.next()? == "kB").then_some(value)
+        })
+    };
+    matches!((kib("MemTotal:"), kib("MemAvailable:")),
+        (Some(total), Some(available)) if available < (total / 20).min(512 * 1024))
+}
+
+fn memory_pressure() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/proc/meminfo").is_ok_and(|s| low_memory(&s))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 struct Entry<K, T> {
     key: K,
     value: Arc<T>,
@@ -115,11 +141,20 @@ impl<K: Eq + Send + 'static, T: Send + Sync + 'static> ModelCache<K, T> {
     fn expire(&self) {
         let mut wait = self.ttl;
         loop {
-            std::thread::sleep(wait);
+            let interval = if cfg!(target_os = "linux") {
+                wait.min(Duration::from_secs(5))
+            } else {
+                wait
+            };
+            std::thread::sleep(interval);
+            let pressure = memory_pressure();
             let mut slot = self.entry.lock().unwrap_or_else(|e| e.into_inner());
             let Some(entry) = slot.as_mut() else { return };
             if Arc::strong_count(&entry.value) > 1 {
                 entry.touched = Instant::now();
+            } else if pressure {
+                slot.take();
+                return;
             }
             wait = self.ttl.saturating_sub(entry.touched.elapsed());
             if wait.is_zero() {
@@ -133,6 +168,16 @@ impl<K: Eq + Send + 'static, T: Send + Sync + 'static> ModelCache<K, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn memory_pressure_requires_valid_counters() {
+        assert!(low_memory("MemTotal: 4000000 kB\nMemAvailable: 100000 kB"));
+        assert!(!low_memory("MemTotal: 4000000 kB\nMemAvailable: 300000 kB"));
+        assert!(!low_memory(
+            "MemTotal: 64000000 kB\nMemAvailable: 550000 kB"
+        ));
+        assert!(!low_memory("MemTotal: 4000000 kB\nMemFree: 1 kB"));
+        assert!(!low_memory("MemTotal: 4000000 kB\nMemAvailable: 5 MB"));
+    }
     #[test]
     fn bounded_settings() {
         for (setting, want) in [

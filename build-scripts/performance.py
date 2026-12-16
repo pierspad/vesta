@@ -197,10 +197,19 @@ def workloads(cli, root, samples, model):
     return results
 
 
+def installed_bytes(report):
+    return sum(report['binaries'].get(name, {}).get('bytes', 0)
+               for name in ('vesta', 'vesta-cli', 'libvesta-whisper.so'))
+
+
 def compare(now, previous):
     if not previous or now['profile'] != previous.get('profile'):
         return []
     warnings = []
+    old_total = installed_bytes(previous)
+    new_total = installed_bytes(now)
+    if old_total and new_total > old_total * 1.05:
+        warnings.append(f'Combined desktop and CLI size increased by {new_total/old_total-1:.1%}')
     for name, item in now['binaries'].items():
         old = previous['binaries'].get(name, {}).get('bytes')
         if old and item['bytes'] > old * 1.05:
@@ -229,8 +238,7 @@ def markdown(report):
         sections = item['sections']
         lines.append(f'| {name} | {item["bytes"]/2**20:.2f} | {sections.get(".text",0)/2**20:.2f} | '
                      f'{sections.get(".rodata",0)/2**20:.2f} | {item["spirv_bytes"]/2**20:.2f} |')
-    installed = sum(item['bytes'] for name, item in report['binaries'].items()
-                    if name in ('vesta', 'vesta-cli', 'libvesta-whisper.so'))
+    installed = installed_bytes(report)
     lines += ['', f'Desktop, CLI and private backend: {installed/2**20:.2f} MiB in total.']
     lines += ['', f'Identical SPIR-V in desktop and CLI: {report["shared_spirv_bytes"]/2**20:.2f} MiB per binary.']
     lines += ['', '| Workload | Median ms | Peak RSS MiB | Units/s | CER | WER |',

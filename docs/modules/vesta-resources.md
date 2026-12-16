@@ -35,3 +35,8 @@ up to one additional interval after its last client exits.
 Run `cargo test --locked -p vesta-resources` for contention and expiry tests.
 To measure setup with local models, set `VESTA_TEST_ONNX` and `VESTA_TEST_WHISPER`
 and run `cargo test --locked --release -p vesta-ocr -p vesta-transcribe --lib measure_model_reuse -- --ignored --nocapture`.
+
+On Linux the cache reaper checks host `MemAvailable` every five seconds while
+a cache is populated. It releases idle models early below 5% of total RAM
+(capped at 512 MiB). Active users retain their models. This host signal does
+not measure GPU or container limits. Missing counters preserve TTL expiry.
