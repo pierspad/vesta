@@ -39,7 +39,7 @@
     <button type="button" onclick={runAction} disabled={busy}
       class="{available ? 'btn-primary' : 'btn-secondary'} shrink-0 px-4 py-2 text-xs disabled:opacity-50 disabled:cursor-not-allowed">{actionLabel}</button>
   </div>
-  {#if available && updates.managerHint}
+  {#if available && updates.managerHint && updates.installation?.channel !== "aur"}
     <p class="text-xs leading-relaxed text-gray-400">{updates.managerHint}</p>
   {/if}
 </section>

@@ -34,6 +34,13 @@ pub(crate) const ALLOWED_PLUGIN_CLI_COMMANDS: &[&str] = &[
     "extract",
     "ocr",
 ];
+fn allows_cli(scopes: &[String], command: &str) -> bool {
+    ALLOWED_PLUGIN_CLI_COMMANDS.contains(&command)
+        && scopes
+            .iter()
+            .any(|s| s == "vesta:cli" || s.strip_prefix("vesta:cli:") == Some(command))
+}
+
 const DEFAULT_PLUGIN_CLI_TIMEOUT_SECS: u64 = 120;
 const MIN_PLUGIN_CLI_TIMEOUT_SECS: u64 = 1;
 const MAX_PLUGIN_CLI_TIMEOUT_SECS: u64 = 1800;
@@ -546,7 +553,7 @@ async fn kill_and_reap_child(
 #[derive(Clone)]
 struct PluginHostRequestContext {
     plugin_id: String,
-    has_cli_scope: bool,
+    cli_scopes: Vec<String>,
     cli_binary_override: Option<PathBuf>,
     cli_semaphore: Arc<Semaphore>,
     latest_values: Arc<Mutex<HashMap<String, serde_json::Value>>>,
@@ -589,7 +596,7 @@ impl PluginHostRequestContext {
                 .await;
             }
             "vesta.cli" => {
-                if !self.has_cli_scope {
+                if self.cli_scopes.is_empty() {
                     send_rpc_error(
                         &self.stdin_tx,
                         &id,
@@ -610,6 +617,16 @@ impl PluginHostRequestContext {
                         return;
                     }
                 };
+                if !allows_cli(&self.cli_scopes, &command) {
+                    send_rpc_error(
+                        &self.stdin_tx,
+                        &id,
+                        -32003,
+                        format!("Missing vesta:cli:{command} permission"),
+                    )
+                    .await;
+                    return;
+                }
                 let Some(cli_bin) = self.resolve_cli_binary() else {
                     send_rpc_error(
                         &self.stdin_tx,
@@ -854,6 +871,10 @@ impl PluginRuntimeManager {
         expert_mode: bool,
         init_timeout: Duration,
     ) -> Result<Arc<ActivePluginProcess>, String> {
+        if std::env::var_os("VESTA_SAFE_MODE").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            return Err("Plugin execution disabled by VESTA_SAFE_MODE".into());
+        }
+        manifest.validate()?;
         {
             let mut procs = self.processes.lock().await;
             if let Some(existing) = procs.get(&manifest.id) {
@@ -877,7 +898,6 @@ impl PluginRuntimeManager {
             }
         }
 
-        manifest.validate()?;
         let start_gen = slot.generation.load(Ordering::SeqCst);
         let scopes = normalize_plugin_scopes(&manifest.id, &manifest.permissions.scopes)?;
         let has_downloads_scope = scopes.iter().any(|s| s == "filesystem:downloads");
@@ -950,7 +970,11 @@ impl PluginRuntimeManager {
         let exited = Arc::new(AtomicBool::new(false));
         let shutdown_notify = Arc::new(Notify::new());
         let child_handle = Arc::new(std::sync::Mutex::new(Some(child)));
-        let has_cli_scope = scopes.iter().any(|s| s == "vesta:cli");
+        let cli_scopes = scopes
+            .iter()
+            .filter(|s| *s == "vesta:cli" || s.starts_with("vesta:cli:"))
+            .cloned()
+            .collect();
         let cli_binary_override = {
             #[cfg(test)]
             {
@@ -987,7 +1011,7 @@ impl PluginRuntimeManager {
         let downloads_dir_for_reader = downloads_dir.clone();
         let host_request_ctx = PluginHostRequestContext {
             plugin_id: manifest.id.clone(),
-            has_cli_scope,
+            cli_scopes,
             cli_binary_override,
             cli_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_PLUGIN_CLI)),
             latest_values: latest_values.clone(),

@@ -140,6 +140,8 @@ test("WhisperSettingsPanel #whisper-bench-recommendation handles diagnostics fal
 
   const card = page.locator("#whisper-bench-recommendation");
   const badge = card.getByTestId("whisper-bench-tier-badge");
+  await expect(badge).toBeHidden();
+  await card.locator("summary").click();
   const source = card.getByTestId("whisper-bench-source");
   const refreshBtn = card.getByRole("button", { name: "Refresh recommendation", exact: true });
 

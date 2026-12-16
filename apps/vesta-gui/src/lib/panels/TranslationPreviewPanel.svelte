@@ -2,13 +2,13 @@
   import { locale } from "$lib/i18n";
   import EmptyStatusLabel from "$lib/components/EmptyStatusLabel.svelte";
   import type { SubtitlePair } from "$lib/services/translate";
-  let { source = [], pairs, loaded, translating, class: className = "" } = $props<{
+  let { source = [], pairs, loaded, translating, class: className = "" }: {
     source?: { id: number; text: string }[];
     pairs: SubtitlePair[];
     loaded: boolean;
     translating: boolean;
     class?: string;
-  }>();
+  } = $props();
   let t = $derived($locale);
   let originals = $derived(pairs.length ? pairs.map((pair: SubtitlePair) => ({ id: pair.id, text: pair.original })) : source);
 </script>

@@ -45,9 +45,12 @@
     </button>
   </div>
 
+  <!-- Preserve selection and widget inputs across master toggles. -->
+  <div hidden={!filters.enabled}>
+    <PluginSlot point="flashcards.filter" active={active && filters.enabled} bind:requests={filters.pluginFilters} />
+  </div>
   {#if filters.enabled}
   <div class="space-y-3">
-    <PluginSlot point="flashcards.filter" {active} bind:requests={filters.pluginFilters} />
     <!-- Length Filter -->
     <div class="space-y-2">
       <span class="flex items-center gap-1.5 text-xs font-semibold text-gray-400 uppercase tracking-wider">

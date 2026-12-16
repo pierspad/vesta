@@ -23,7 +23,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 480, height: 520 
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('Optional setup', { exact: true })).toBeVisible();
     await expect(dialog.locator('.markdown-content')).toHaveCount(0);
-    await expect(dialog.getByText('New version available: v1.4.0', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Vesta v1.4.0 is available', { exact: true })).toBeVisible();
     if (process.env.VESTA_UI_REVIEW_DIR) await page.screenshot({ path: `${process.env.VESTA_UI_REVIEW_DIR}/notifications-${viewport.width}.png` });
     const details = dialog.getByRole('button', { name: 'Installed version v1.3.0' });
     await details.click();

@@ -2,7 +2,7 @@
   import CodeEditor from "$lib/components/CodeEditor.svelte";
   import LoadingSpinner from "$lib/components/LoadingSpinner.svelte";
   import { locale } from "$lib/i18n";
-  let { title, text, loading, saving, error, onclose, hasPrevious, hasNext, onprevious, onnext, onselect, ondownload } = $props<{ title: string; text: string; loading: boolean; saving: boolean; error: string; hasPrevious: boolean; hasNext: boolean; onprevious: () => void; onnext: () => void; onselect: () => void; ondownload: () => void; onclose: () => void }>();
+  let { title, text, loading, saving, error, onclose, hasPrevious, hasNext, onprevious, onnext, onselect, ondownload }: { title: string; text: string; loading: boolean; saving: boolean; error: string; hasPrevious: boolean; hasNext: boolean; onprevious: () => void; onnext: () => void; onselect: () => void; ondownload: () => void; onclose: () => void } = $props();
   let t = $derived($locale);
   let dialog: HTMLDialogElement;
   $effect(() => {

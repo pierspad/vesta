@@ -6,6 +6,48 @@ Plugins **never write native GUI code**. Instead, they describe their user inter
 
 ---
 
+## First plugin in five minutes
+
+From the repository root, use a fresh directory with Python 3 installed.
+
+```sh
+python3 docs/plugin-sdk/vesta_plugin.py init my-plugin --id my-plugin
+python3 docs/plugin-sdk/vesta_plugin.py validate my-plugin
+python3 docs/plugin-sdk/vesta_plugin.py test my-plugin
+python3 docs/plugin-sdk/vesta_plugin.py package my-plugin my-plugin.zip
+```
+
+Install the ZIP from Plugins, review the requested permissions, enable it and open its tab.
+Use the generated example to test an event before adding external dependencies.
+The smoke test executes the plugin process. Only run it on code you trust.
+
+### Recovery and compatibility
+
+Close all instances first. Run `VESTA_SAFE_MODE=1 vesta` on Linux or set
+`$env:VESTA_SAFE_MODE = '1'` in PowerShell before starting Vesta. This blocks
+plugin process startup without changing installed packages, preferences or data.
+Disable the problematic plugin, close the app and unset the variable before restarting.
+On macOS, invoke the executable inside the application bundle from the same shell.
+
+Manifest `apiVersion` must be the integer `1`. The plugin release version is separate.
+Older hosts reject unknown scopes. Use `vesta:cli:ocr` if OCR is the only CLI workflow
+needed. The legacy `vesta:cli` permission grants every allowed CLI workflow.
+A scope restricts the host bridge only. An external executable still has the user's
+operating system privileges. Review source code before granting access.
+
+```python
+@plugin.on_initialize
+def ready(params):
+    if plugin.can_run_cli("ocr"):
+        pass  # Enable the optional OCR action in your render handler.
+
+@plugin.on_shutdown
+def close():
+    pass  # Release short-lived resources without calling the host.
+```
+
+Shutdown is best effort. The host waits up to 500 ms. Save user changes as they happen.
+
 ## Neutrality & Security Disclaimer
 
 > **Important Notice:**
@@ -351,7 +393,7 @@ Opens **Synchronize** with the downloaded subtitle and optional matching video. 
 
 ### `vesta.cli` (Request from Plugin → Vesta)
 Executes one of Vesta's headless CLI workflow commands (`flashcards`, `translate`, `transcribe`, `sync`, `autosync`, `refine`, `extract`, `ocr`) using the bundled `vesta-cli` / `vesta` executable.
-- **Required permission scope**: `"vesta:cli"` in `vesta-plugin.json` (`permissions`). Requests without this scope fail with JSON-RPC error `-32003`.
+- **Required permission scope**: `"vesta:cli:<command>"` or `"vesta:cli"` in `vesta-plugin.json` (`permissions`). Requests without this scope fail with JSON-RPC error `-32003`.
 - **Allowed `command` values**: `"flashcards"`, `"translate"`, `"transcribe"`, `"sync"`, `"autosync"`, `"refine"`, `"extract"`, `"ocr"` (`"mcp"` and unknown commands are rejected with `-32602`).
 - **Parameters**:
   - `command`: string (required, one of the 8 workflow operations above)
@@ -607,7 +649,7 @@ Vesta includes a zero-dependency Python SDK helper (`vesta_plugin.py`) located u
   - `plugin.notify(msg, level="info")`, `plugin.log(msg, level="info")`, `plugin.progress(id, value, label="")`, `plugin.update_ui(screen="main", root=None, patch=None, footer=None)`
   - `plugin.open_in_flashcards(video_path, subtitle_path, subtitle_language="")` and `plugin.open_in_synchronize(subtitle_path, video_path="")`
   - `plugin.get_values(screen="main") -> dict`
-  - `plugin.run_cli(command, args=None, timeout_secs=None, parse_json=False) -> dict` (requires `"vesta:cli"` permission scope; when `parse_json=True` and `ok` is true, parses JSON `stdout` into `result["json"]`)
+  - `plugin.run_cli(command, args=None, timeout_secs=None, parse_json=False) -> dict` (requires a matching command scope or `"vesta:cli"`; when `parse_json=True` and `ok` is true, parses JSON `stdout` into `result["json"]`)
   - Runtime properties updated automatically across RPC calls: `plugin.locale`, `plugin.expert_mode`, `plugin.data_dir`, `plugin.downloads_dir` (from `permissions.downloadsDir` or `VESTA_DOWNLOADS_DIR`), `plugin.scopes` (from `permissions.scopes` or `VESTA_PLUGIN_SCOPES`), `plugin.host` (`vestaVersion`, `platform`, `capabilities`), and `plugin.settings`.
 
 ```python

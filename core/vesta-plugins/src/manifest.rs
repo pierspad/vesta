@@ -164,11 +164,19 @@ pub fn normalize_plugin_scopes(
                 "Plugin '{plugin_id}' declares an empty permission scope"
             ));
         }
-        let canonical = match trimmed.to_ascii_lowercase().as_str() {
+        let lower = trimmed.to_ascii_lowercase();
+        let canonical = match lower.as_str() {
             "flashcards:read" => "flashcards:read",
             "network" => "network",
             "filesystem:downloads" => "filesystem:downloads",
             "vesta:cli" => "vesta:cli",
+            scope
+                if scope.strip_prefix("vesta:cli:").is_some_and(|command| {
+                    crate::runtime::ALLOWED_PLUGIN_CLI_COMMANDS.contains(&command)
+                }) =>
+            {
+                scope
+            }
             _ => {
                 return Err(format!(
                     "Plugin '{plugin_id}' declares unsupported permission scope '{trimmed}'"

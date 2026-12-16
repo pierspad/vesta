@@ -193,3 +193,13 @@ it("migrates legacy srt-* keys to vesta-* equivalents, preserves existing vesta-
     vi.unstubAllGlobals();
   }
 });
+
+it("migrates every legacy key once and preserves newer settings", () => {
+  for (const [oldKey, key] of Object.entries(config.LEGACY_KEY_RENAMES)) {
+    const migrated = config.normalizeLegacyKeys({ [oldKey]: "legacy", untouched: "keep" });
+    expect(migrated).toEqual({ changed: true, values: { [key]: "legacy", untouched: "keep" } });
+    expect(config.normalizeLegacyKeys(migrated.values)).toEqual({ changed: false, values: migrated.values });
+    expect(config.normalizeLegacyKeys({ [oldKey]: "legacy", [key]: "current" }).values)
+      .toEqual({ [key]: "current" });
+  }
+});

@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { message } = $props<{ message: string }>();
+  let { message }: { message: string } = $props();
 </script>
 
 <div class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4" role="status" aria-live="polite">

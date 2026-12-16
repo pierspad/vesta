@@ -622,7 +622,10 @@ def Response(
 
 PROVIDER_KINDS = ("translate", "ocr", "transcribe")
 EXTENSION_KINDS = ("flashcards.filter", "flashcards.panel", "synchronize.panel", "translate.panel", "transcribe.panel")
-SCOPES = ("flashcards:read", "network", "filesystem:downloads", "vesta:cli")
+CLI_WORKFLOWS = ("flashcards", "translate", "transcribe", "sync", "autosync", "refine", "extract", "ocr")
+SCOPES = ("flashcards:read", "network", "filesystem:downloads", "vesta:cli") + tuple(
+    "vesta:cli:" + command for command in CLI_WORKFLOWS
+)
 
 
 class VestaPlugin:
@@ -647,8 +650,20 @@ class VestaPlugin:
         self._event_handlers: Dict[str, Callable[[str, str, str, Dict[str, Any]], Any]] = {}
         self._prefix_event_handlers: List[Tuple[str, Callable[[str, str, str, Dict[str, Any]], Any]]] = []
         self._init_handler: Optional[Callable[[Dict[str, Any]], None]] = None
+        self._shutdown_handler: Optional[Callable[[], None]] = None
         self._req_id = 1000
         self._inbox: List[Dict[str, Any]] = []
+
+    def can_run_cli(self, command: str) -> bool:
+        """Check the initialized host grants before enabling a workflow action."""
+        return command in CLI_WORKFLOWS and (
+            "vesta:cli" in self.scopes or "vesta:cli:" + command in self.scopes
+        )
+
+    def on_shutdown(self, func: Callable[[], None]) -> Callable[[], None]:
+        """Register a short best-effort cleanup callback for graceful shutdown."""
+        self._shutdown_handler = func
+        return func
 
     def on_initialize(self, func: Callable[[Dict[str, Any]], None]):
         self._init_handler = func
@@ -806,7 +821,7 @@ class VestaPlugin:
         timeout_secs: Optional[int] = None,
         parse_json: bool = False,
     ) -> Dict[str, Any]:
-        """Execute a Vesta CLI workflow (`flashcards`, `translate`, `transcribe`, `sync`, `autosync`, `refine`, `extract`, `ocr`). Requires the `vesta:cli` permission scope."""
+        """Execute a Vesta CLI workflow (`flashcards`, `translate`, `transcribe`, `sync`, `autosync`, `refine`, `extract`, `ocr`). Requires `vesta:cli:<command>` or the broader `vesta:cli` scope."""
         params: Dict[str, Any] = {
             "command": command,
             "args": list(args) if args is not None else [],
@@ -999,6 +1014,11 @@ class VestaPlugin:
                     self._reply(req_id, result={"ok": True})
 
             elif method == "shutdown":
+                if self._shutdown_handler:
+                    try:
+                        self._shutdown_handler()
+                    except Exception as exc:
+                        sys.stderr.write(f"Error in shutdown handler: {exc}\n")
                 if req_id is not None:
                     self._reply(req_id, result={"status": "ok"})
                 break

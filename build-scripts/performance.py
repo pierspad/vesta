@@ -262,6 +262,7 @@ def main():
     parser.add_argument('--bin-dir', type=Path, default=Path('target/release'))
     parser.add_argument('--output', type=Path, default=Path('target/performance'))
     parser.add_argument('--baseline', type=Path)
+    parser.add_argument('--strict', action='store_true', help='Fail after saving a report if a budget is exceeded')
     parser.add_argument('--package', action='append', type=Path, default=[])
     parser.add_argument('--model', type=Path)
     parser.add_argument('--samples', type=int, default=3, choices=range(1, 11))
@@ -287,6 +288,8 @@ def main():
     print(summary)
     for warning in report['warnings']:
         print('::warning::' + warning)
+    if args.strict and report['warnings']:
+        raise SystemExit('Performance budget exceeded, inspect report.json')
 
 
 if __name__ == '__main__':

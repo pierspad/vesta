@@ -130,11 +130,12 @@
 />
 
 <!-- Hardware & Benchmark Recommendation -->
-<section
+<details
   id="whisper-bench-recommendation"
   aria-labelledby="whisper-bench-recommendation-title"
-  class="glass-card p-4 mt-4 mb-4 flex flex-col gap-3"
+  class="glass-card p-4 mt-4 mb-4 space-y-3"
 >
+  <summary class="cursor-pointer text-sm font-bold text-white" id="whisper-bench-recommendation-title">{t("settings.whisper.benchTitle")}</summary>
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-3 min-w-0">
       <div class="w-9 h-9 rounded-lg bg-cyan-500/20 text-cyan-300 flex items-center justify-center shrink-0">
@@ -143,9 +144,7 @@
         </svg>
       </div>
       <div class="min-w-0">
-        <h3 id="whisper-bench-recommendation-title" class="text-sm font-bold text-white">
-          {t("settings.whisper.benchTitle")}
-        </h3>
+
         <div class="flex flex-wrap items-center gap-2 mt-1">
           <span
             data-testid="whisper-bench-tier-badge"
@@ -237,7 +236,7 @@
       </p>
     {/if}
   </div>
-</section>
+</details>
 
 <!-- Whisper Tiers (priority list + failover) -->
 <div id="transcribe-tiers" class="glass-card flex flex-col mb-6 mt-4 {highlightedModelId === 'transcribe-tiers' ? 'requirement-pulse' : ''}">

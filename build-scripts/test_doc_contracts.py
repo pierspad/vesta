@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -461,6 +462,25 @@ app.run()
         errs = mod.validate_ui_response(bad_resp)
         self.assertTrue(any("footer.left[0]" in e for e in errs))
         self.assertTrue(any("footer.bottom" in e for e in errs))
+
+    def test_plugin_shutdown_and_granular_permissions(self):
+        from unittest.mock import Mock
+        mod = self._load_plugin_sdk()
+        plugin = mod.VestaPlugin()
+        plugin.scopes = ["vesta:cli:ocr"]
+        self.assertTrue(plugin.can_run_cli("ocr"))
+        self.assertFalse(plugin.can_run_cli("translate"))
+        plugin.scopes = ["vesta:cli"]
+        self.assertFalse(plugin.can_run_cli("mcp"))
+        schema = json.loads((Path(__file__).resolve().parents[1] / "docs/plugin-sdk/manifest.schema.json").read_text())
+        self.assertEqual(set(schema["properties"]["permissions"]["oneOf"][0]["items"]["enum"]), set(mod.SCOPES))
+        cleanup = Mock()
+        plugin.on_shutdown(cleanup)
+        plugin._next_message = Mock(return_value={"method": "shutdown", "id": 7})
+        plugin._reply = Mock()
+        plugin.run()
+        cleanup.assert_called_once_with()
+        plugin._reply.assert_called_once_with(7, result={"status": "ok"})
 
     def test_plugin_sdk_prefix_events_initialize_context_and_state(self) -> None:
         import os

@@ -8,6 +8,8 @@ import {
   detectMediaType,
   deriveDeckNameFromFile,
   escapeRegExp,
+  removableTokenRegex,
+  delimitedHintRegex,
   extractEpisodeNumber,
   getFileExtension,
   isMediaFile,
@@ -389,4 +391,12 @@ it("does not discard additional subtitle languages in a grouped import", () => {
  expect(result).toHaveLength(2);
  expect(result.flatMap(row => [row.targetSubsPath, row.nativeSubsPath]).filter(Boolean).sort()).toEqual(
    ["Show.E01.en.srt", "Show.E01.fr.srt", "Show.E01.it.srt"]);
+});
+
+it("ignores empty alternatives and treats tag punctuation literally", () => {
+  expect(removableTokenRegex(["", "  ", "---"])).toBeNull();
+  expect(delimitedHintRegex([" "])).toBeNull();
+  expect(delimitedHintRegex(["", " en ", "en"])?.test("Show..jp.srt")).toBe(false);
+  expect(delimitedHintRegex(["C++"])?.test("Show.C++.srt")).toBe(true);
+  expect("Show.WEB-DL.mkv".replace(removableTokenRegex(["WEB", "WEB DL"])!, "")).toBe("Show..mkv");
 });

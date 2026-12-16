@@ -1,8 +1,8 @@
 <script lang="ts">
-  let { onTabChange, settingsSection = $bindable("overview") } = $props<{
+  let { onTabChange, settingsSection = $bindable("overview") }: {
     onTabChange: (tab: string) => void;
     settingsSection?: string;
-  }>();
+  } = $props();
 </script>
 
 <nav>

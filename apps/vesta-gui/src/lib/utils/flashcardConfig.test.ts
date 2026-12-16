@@ -88,9 +88,11 @@ describe("buildFlashcardConfig", () => {
       cardFilters: {
         ...baseInputs.cardFilters,
         enabled: false,
+        pluginFilters: [{pluginId: "sentence", id: "text", locale: "en", values: { text: "train" }}],
       },
     });
 
+    expect(configDisabled).not.toHaveProperty("plugin_filters");
     expect(configDisabled.filters.min_chars).toBeNull();
     expect(configDisabled.filters.max_chars).toBeNull();
     expect(configDisabled.filters.min_duration_ms).toBeNull();

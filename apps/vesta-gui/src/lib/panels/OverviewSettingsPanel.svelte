@@ -415,8 +415,8 @@
         <div><h3 class="text-sm font-bold text-white">{t("settings.backup.title")}</h3></div>
       </div>
       <div class="flex shrink-0 gap-2">
-        <button type="button" class="btn-secondary px-3 py-2 text-xs" disabled={configBusy} onclick={importConfiguration}>{t("settings.backup.import")}</button>
-        <button type="button" class="btn-secondary px-3 py-2 text-xs" disabled={configBusy} onclick={exportConfiguration}>{t("settings.backup.export")}</button>
+        <button type="button" class="btn-secondary px-3 py-2 text-xs" disabled={configBusy} onclick={importConfiguration}><svg aria-hidden="true" class="inline-block size-4 me-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>{t("settings.backup.import")}</button>
+        <button type="button" class="btn-secondary px-3 py-2 text-xs" disabled={configBusy} onclick={exportConfiguration}><svg aria-hidden="true" class="inline-block size-4 me-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>{t("settings.backup.export")}</button>
       </div>
     </div>
     <p class="mt-4 border-t border-white/5 pt-3 text-xs leading-relaxed text-gray-300">{t("settings.backup.warning")}</p>

@@ -1,13 +1,13 @@
 <script lang="ts">
   import LanguageSelect from "$lib/components/LanguageSelect.svelte";
 
-  let { kind, title, description, value, onchange } = $props<{
+  let { kind, title, description, value, onchange }: {
     kind: "native" | "study";
     title: string;
     description: string;
     value: string;
     onchange: (value: string) => void;
-  }>();
+  } = $props();
 </script>
 
 <div class="rounded-xl border border-white/10 bg-white/[0.03] p-5">

@@ -65,7 +65,7 @@
         <div class="notice-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/></svg></div>
         <div class="notice-content">
           <h3 class="notice-title">{t("settings.updatesNewVersionAvailable", { version: updates.latestVersion })}</h3>
-          {#if updates.managerHint}<p class="notice-description">{updates.managerHint}</p>{/if}
+          {#if updates.managerHint && updates.installation?.channel !== "aur"}<p class="notice-description">{updates.managerHint}</p>{/if}
           {#if !updates.managerHint}
             <div class="notice-actions">
               {#if updates.canInstall}

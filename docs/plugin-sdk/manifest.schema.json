@@ -57,7 +57,15 @@
               "flashcards:read",
               "network",
               "filesystem:downloads",
-              "vesta:cli"
+              "vesta:cli",
+              "vesta:cli:flashcards",
+              "vesta:cli:translate",
+              "vesta:cli:transcribe",
+              "vesta:cli:sync",
+              "vesta:cli:autosync",
+              "vesta:cli:refine",
+              "vesta:cli:extract",
+              "vesta:cli:ocr"
             ]
           }
         },
@@ -71,7 +79,15 @@
                   "flashcards:read",
                   "network",
                   "filesystem:downloads",
-                  "vesta:cli"
+                  "vesta:cli",
+                  "vesta:cli:flashcards",
+                  "vesta:cli:translate",
+                  "vesta:cli:transcribe",
+                  "vesta:cli:sync",
+                  "vesta:cli:autosync",
+                  "vesta:cli:refine",
+                  "vesta:cli:extract",
+                  "vesta:cli:ocr"
                 ]
               }
             }

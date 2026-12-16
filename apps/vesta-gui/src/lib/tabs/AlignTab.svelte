@@ -19,7 +19,7 @@
   import FooterActions from '$lib/components/FooterActions.svelte';
   import { errorMessage } from '$lib/utils/errorMessage';
 
-  let { active = false } = $props<{ active?: boolean }>();
+  let { active = false }: { active?: boolean } = $props();
 
   let t = $derived($locale);
 

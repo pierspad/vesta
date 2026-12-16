@@ -83,13 +83,15 @@ export function escapeRegExp(value: string): string {
 }
 
 export function delimitedHintRegex(hints: string[], flags = "i"): RegExp | null {
+  hints = [...new Set(hints.map(hint => hint.trim()).filter(Boolean))];
   if (hints.length === 0) return null;
   return new RegExp(`(^|[\\s._\\[\\]()-])(${hints.map(escapeRegExp).join("|")})(?=($|[\\s._\\[\\]()-]))`, flags);
 }
 
 export function removableTokenRegex(tokens: string[]): RegExp | null {
+  tokens = [...new Set(tokens.map(token => token.trim()).filter(token => /[^\s._-]/.test(token)))];
   if (tokens.length === 0) return null;
-  const alternatives = tokens.filter(Boolean).sort((a, b) => b.length - a.length)
+  const alternatives = tokens.sort((a, b) => b.length - a.length)
     .map(token => token.split(/[\s._-]+/).map(escapeRegExp).join("[\\s._-]+"));
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}])`, "giu");
 }

@@ -4,7 +4,6 @@
   import { locale } from "$lib/i18n";
   import * as vestaConfig from "$lib/config/vestaConfig";
   import { invokeCommand } from "$lib/services/tauriClient";
-  import { writeClipboard } from "$lib/utils/clipboard";
   import { guardedOpen } from "$lib/utils/dialogGuard";
 
   interface McpCliInfo {
@@ -29,8 +28,6 @@
   let info = $state<McpCliInfo>(FALLBACK_INFO);
   let readRoot = $state(vestaConfig.getItem(MCP_READ_ROOT_KEY) || "");
   let outputRoot = $state(vestaConfig.getItem(MCP_OUTPUT_ROOT_KEY) || "");
-  let copiedState = $state<"idle" | "copied" | "failed">("idle");
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   let effectiveReadRoot = $derived(readRoot.trim() || info.default_read_root);
   let effectiveOutputRoot = $derived(outputRoot.trim() || info.default_output_root);
@@ -75,10 +72,6 @@
 
     return () => {
       mounted = false;
-      if (copyTimer) {
-        clearTimeout(copyTimer);
-        copyTimer = null;
-      }
     };
   });
 
@@ -103,15 +96,6 @@
     else updateOutputRoot(selected);
   }
 
-  async function copyMcpConfig() {
-    const ok = await writeClipboard(mcpConfigJson, t("settings.mcp.copied"));
-    copiedState = ok ? "copied" : "failed";
-    if (copyTimer) clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      copiedState = "idle";
-      copyTimer = null;
-    }, 2500);
-  }
 </script>
 
 <section id="settings-mcp-card" class="glass-card p-5 mb-6 flex flex-col gap-4" aria-label={t("settings.mcp.title")}>
@@ -130,31 +114,11 @@
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="text-sm font-bold text-white">{t("settings.mcp.title")}</h3>
-          <span
-            class="text-[11px] px-2 py-0.5 rounded-full font-medium border {info.bundled
-              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-              : 'bg-white/5 text-gray-300 border-white/10'}"
-          >
-            {info.bundled ? t("settings.mcp.cliDetected") : t("settings.mcp.cliFallback")}
-          </span>
+          {#if !info.bundled}<span class="text-xs text-amber-300">{t("settings.mcp.cliFallback")}</span>{/if}
         </div>
       </div>
     </div>
 
-    <button
-      type="button"
-      onclick={copyMcpConfig}
-      class="btn-secondary shrink-0 px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-    >
-      <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        {#if copiedState === "copied"}
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-        {:else}
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-        {/if}
-      </svg>
-      {t("settings.mcp.copyConfig")}
-    </button>
   </div>
 
   <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -219,12 +183,4 @@
 
   <CodeEditor value={mcpConfigJson} language="json" readonly heightClass="h-80" id="mcp-json" />
 
-  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-    <p class="text-gray-400 leading-relaxed">{t("settings.mcp.hint")}</p>
-    {#if copiedState === "failed"}
-      <p role="status" class="text-red-300">{t("settings.mcp.copyFailed")}</p>
-    {:else if copiedState === "copied"}
-      <p role="status" class="text-emerald-300">{t("settings.mcp.copied")}</p>
-    {/if}
-  </div>
 </section>

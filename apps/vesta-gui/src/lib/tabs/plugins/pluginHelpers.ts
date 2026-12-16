@@ -53,6 +53,7 @@ export function formatPermission(perm: string, t: (key: string) => string): stri
   if (perm === "network") return t("plugins.permNetwork");
   if (perm === "filesystem:downloads") return t("plugins.permDownloads");
   if (perm === "vesta:cli") return t("plugins.permVestaCli");
+  if (perm.startsWith("vesta:cli:")) return t("plugins.permVestaCli") + " · " + perm.slice(10);
   if (perm.startsWith("filesystem:")) return perm.replace("filesystem:", "Filesystem: ");
   return perm;
 }

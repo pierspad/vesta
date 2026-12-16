@@ -410,3 +410,25 @@ test("Flashcards exports directly to AnkiConnect (RF-03) and Refine cancels AI r
   await expect.poll(async () => (await called(page, "refine_cancel")).length).toBe(1);
   await expect(page.getByRole("status").filter({ hasText: /1/ }).first()).toBeVisible();
 });
+
+test("Flashcards keeps the audio preview in reach when scrolling longer settings", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto("/browser-tests/harness.html");
+  await page.getByRole("button", { name: "Upload media" }).click();
+  const play = page.getByRole("button", { name: /^Play$/ });
+  await expect(play).toBeEnabled();
+  const grid = page.locator(".panels-grid:visible");
+  await expect(grid).toHaveAttribute("data-columns", /[23]/);
+  // Simulate an extension adding a long panel without installing external code.
+  await grid.evaluate(node => {
+    const other = node.querySelectorAll('[role="listitem"]')[1];
+    other.style.minHeight = "1900px";
+    const viewport = node.closest("[data-workflow-scroll]");
+    viewport.scrollTop = viewport.scrollHeight;
+  });
+  await expect(play).toBeInViewport();
+  await page.setViewportSize({ width: 600, height: 850 });
+  await expect(grid).toHaveAttribute("data-columns", "1");
+  await play.scrollIntoViewIfNeeded();
+  await expect(play).toBeInViewport();
+});

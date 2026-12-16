@@ -3,7 +3,7 @@
   import { tick } from "svelte";
   import { locale } from "$lib/i18n";
   import { formatSubtitleTime } from "$lib/utils/transcriptionPaths";
-  let { segments } = $props<{ segments: { start_ms: number; end_ms: number; text: string }[] }>();
+  let { segments }: { segments: { start_ms: number; end_ms: number; text: string }[] } = $props();
   let t = $derived($locale);
   let scrollContainer = $state<HTMLDivElement | null>(null);
   let scrollRaf: number | null = null;

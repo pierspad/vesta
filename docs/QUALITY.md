@@ -279,3 +279,12 @@ conclusions about small changes. No report is pushed to another repository.
 Run `cargo run --release -p vesta --example vesta-benchmark -- target.srt native.srt video.mp4 output apkg`.
 This Cargo example stays out of Tauri installers. Inspect duplicate dependencies
 with `cargo tree --locked -p vesta -d` before changing shared versions.
+
+### Release performance budget
+
+The Linux job compares only matching profiles. Size increases above 5% and
+time or RSS increases above 20% generate warnings. Set the repository variable
+`VESTA_STRICT_PERFORMANCE=true` to fail the performance job on regression.
+The job remains independent of installer publication and retains its report.
+For local comparisons pass `--baseline previous/report.json --strict` to
+`build-scripts/performance.py`. A first run establishes the baseline.

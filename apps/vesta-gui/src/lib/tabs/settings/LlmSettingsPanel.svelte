@@ -90,7 +90,7 @@
       onchange={onPersistPrompt}
       language="prompt"
       placeholder={DEFAULT_REFINEMENT_PROMPT}
-      heightClass="h-[450px]"
+      heightClass="h-[720px]"
       class={highlightedModelId === "default-refinement-prompt" ? "editor-highlight-pulse" : ""}
     />
   </div>

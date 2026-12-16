@@ -56,10 +56,10 @@
   const TRANSCRIBE_QUALITY_KEY = "vesta-transcribe-quality";
   const TRANSCRIBE_VAD_KEY = "vesta-transcribe-vad";
 
-  let { onGoToSettings, active = false } = $props<{
+  let { onGoToSettings, active = false }: {
     onGoToSettings?: (section?: "overview" | "llm" | "whisper" | "language" | "anki" | "shortcuts", highlightItemId?: string) => void;
     active?: boolean;
-  }>();
+  } = $props();
 
   let t = $derived($locale);
 

@@ -252,9 +252,13 @@ jobs:
             echo "::warning::OCR model unavailable, skipping OCR measurements"
           fi
           unset GH_TOKEN
+          if [[ "${{ vars.VESTA_STRICT_PERFORMANCE == 'true' }}" == true ]]; then
+            args+=(--strict)
+          fi
           python3 build-scripts/performance.py --package packages/*.deb --package packages/*.rpm --profile linux-deb-vulkan --bin-dir unpacked/usr/bin "${args[@]}"
           cat target/performance/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: vesta-performance-linux
           path: target/performance/

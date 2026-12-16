@@ -248,9 +248,9 @@ describe("Settings panels", () => {
     const updated = JSON.parse(target.querySelector("textarea")!.value);
     expect(updated.mcpServers.vesta.args[2]).toBe("/custom/anime");
 
-    const copyBtn = Array.from(target.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
-      b.textContent?.includes("Copy MCP configuration"),
-    )!;
+    const buttons = target.querySelectorAll<HTMLButtonElement>('#settings-mcp-card button[aria-label="Copy"]');
+    expect(buttons).toHaveLength(1);
+    const copyBtn = buttons[0];
     copyBtn.click();
     await settle();
     expect(mocks.copy).toHaveBeenCalledTimes(1);

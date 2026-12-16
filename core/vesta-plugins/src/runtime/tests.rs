@@ -1256,7 +1256,7 @@ async fn ui_get_values_drops_lock_before_await_and_accepts_string_rpc_id() {
 
     let ctx = PluginHostRequestContext {
         plugin_id: "lock-test".to_string(),
-        has_cli_scope: false,
+        cli_scopes: vec![],
         cli_binary_override: None,
         cli_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_PLUGIN_CLI)),
         latest_values: latest_values.clone(),
@@ -1363,4 +1363,37 @@ for line in sys.stdin:
     assert!(second.is_alive());
     assert!(!Arc::ptr_eq(&first, &second));
     runtime.stop_plugin(&manifest.id).await;
+}
+
+#[test]
+fn command_permissions_do_not_grant_other_workflows() {
+    let scopes = normalize_plugin_scopes("test", &["VESTA:CLI:OCR".into()]).unwrap();
+    assert!(allows_cli(&scopes, "ocr"));
+    assert!(!allows_cli(&scopes, "translate"));
+    assert!(allows_cli(&["vesta:cli".into()], "translate"));
+    assert!(!allows_cli(&["vesta:cli".into()], "mcp"));
+    assert!(normalize_plugin_scopes("test", &["vesta:cli:mcp".into()]).is_err());
+}
+
+#[tokio::test]
+async fn safe_mode_blocks_before_creating_plugin_data() {
+    // Use a separate test process so parallel tests never inherit the switch.
+    if std::env::var_os("VESTA_TEST_SAFE_MODE_CHILD").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("safe_mode_blocks_before_creating_plugin_data")
+            .env("VESTA_TEST_SAFE_MODE_CHILD", "1")
+            .env("VESTA_SAFE_MODE", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = PluginRuntimeManager::new();
+    let manifest = python_manifest("safe-mode", "raise SystemExit(1)", vec![]);
+    let result = runtime
+        .ensure_running(&manifest, dir.path(), None, "en", &HashMap::new(), false)
+        .await;
+    assert!(matches!(result, Err(error) if error.contains("VESTA_SAFE_MODE")));
+    assert!(!dir.path().join("data").exists());
 }
