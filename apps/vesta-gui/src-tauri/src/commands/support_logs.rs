@@ -49,9 +49,13 @@ pub fn support_log_start(app: AppHandle) -> Result<String, String> {
         .map_err(|e| e.to_string())?
         .join("support");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    // Sortable local date/time; hyphens keep the filename valid on Windows.
+    // Sortable UTC date/time; hyphens keep the filename valid on Windows.
     // Nanoseconds distinguish consecutive sessions without opaque epoch identifiers.
-    let timestamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S%.9f");
+    let timestamp = time::OffsetDateTime::now_utc()
+        .format(time::macros::format_description!(
+            "[year]-[month]-[day]_[hour]-[minute]-[second].[subsecond digits:9]"
+        ))
+        .map_err(|e| e.to_string())?;
     let path = folder.join(format!("vesta-session-{timestamp}.jsonl"));
     let mut file = OpenOptions::new()
         .write(true)

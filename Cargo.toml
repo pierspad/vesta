@@ -39,7 +39,7 @@ tauri = { version = "2.12", features = [] }
 tauri-build = { version = "2.7", features = [] }
 ffmpeg-sidecar = { version = "2.7.0", features = ["download_ffmpeg"] }
 sha2 = "0.11"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+time = { version = "0.3", features = ["formatting", "macros"] }
 
 # Internal crates
 vesta-cli = { path = "./cli/vesta-cli", version = "1.6.1" }

@@ -1,9 +1,7 @@
 //! Bundled sample media: a short clip + reference SRTs published as a
 //! release asset, so a tester without a media file handy can still run a
-//! meaningful benchmark in one click. Reuses the same 90s clip already
-//! committed for the golden Detour test suite
-//! (`Test_Subs/fixtures/detour/detour_clip_90s.mp4`) rather than shipping
-//! new, unvetted media — see the `zip-sample` job in `whisper-bench.yml`.
+//! meaningful benchmark in one click. Synthetic speech uses legacy filenames
+//! for launcher compatibility and a separate cache from the old movie sample.
 
 use std::io::{Read as _, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -123,7 +121,7 @@ pub async fn ensure_sample_media(app: &AppHandle, log: impl Fn(String)) -> Resul
         .path()
         .app_local_data_dir()
         .map_err(|e| format!("Failed to get app data dir: {e}"))?
-        .join("sample");
+        .join("sample-synthetic-v1");
     let media_path = dest_dir.join(SAMPLE_MEDIA_FILE);
     if media_path.exists() {
         return Ok(media_path);

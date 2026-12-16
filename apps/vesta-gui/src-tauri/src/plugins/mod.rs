@@ -6,7 +6,6 @@ pub mod runtime;
 pub mod url;
 
 use archive::{fetch_and_extract_plugin, find_local_plugin_dir, load_manifest_from_dir};
-use chrono::Utc;
 use manifest::PluginManifest;
 use registry::{InstalledPlugin, PluginRegistry};
 use runtime::PluginRuntimeManager;
@@ -16,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::AppHandle;
+use time::OffsetDateTime;
 use tokio::sync::Mutex;
 use url::{ResolvedPluginSource, resolve_plugin_url};
 
@@ -155,7 +155,7 @@ impl PluginManager {
             Err(err) => {
                 eprintln!("Warning: {err}");
                 if registry_file.exists() {
-                    let ts = Utc::now().timestamp();
+                    let ts = OffsetDateTime::now_utc().unix_timestamp();
                     let backup_path = base_dir.join(format!("plugins.json.corrupt.{ts}"));
                     if let Err(rename_err) = fs::rename(&registry_file, &backup_path) {
                         eprintln!(
@@ -375,7 +375,9 @@ impl PluginManager {
             Ok(())
         })();
 
-        let now = Utc::now().to_rfc3339();
+        let now = OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .map_err(|e| e.to_string())?;
         let (installed_at, updated_at) = match existing_installed_at {
             Some(prev) => (prev, Some(now)),
             None => (now.clone(), Some(now)),

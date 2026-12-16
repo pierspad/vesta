@@ -407,6 +407,8 @@ jobs:
   # build-arm64.yml workflow triggered after core release upload.
   # ===========================================================
   build-windows:
+    outputs:
+      bundles: ${{ steps.bundle_targets.outputs.targets }}
     name: Build (windows-${{ matrix.arch }})
     runs-on: windows-latest
     timeout-minutes: 90
@@ -523,7 +525,10 @@ jobs:
         shell: pwsh
         env:
           NO_STRIP: true
-        run: npx tauri build --target ${{ matrix.target }} --bundles ${{ steps.bundle_targets.outputs.targets }} --config src-tauri/tauri.release-cli.conf.json -- --locked
+          SIGN_RELEASE: ${{ vars.VESTA_SIGN_WINDOWS == 'true' && (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
+          WINDOWS_CERTIFICATE: ${{ vars.VESTA_SIGN_WINDOWS == 'true' && (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) && secrets.WINDOWS_CERTIFICATE || '' }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ vars.VESTA_SIGN_WINDOWS == 'true' && (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+        run: ../../build-scripts/build_windows.ps1 -Target '${{ matrix.target }}' -Bundles '${{ steps.bundle_targets.outputs.targets }}'
 
       - name: Report Windows binary and installer sizes
         shell: pwsh
@@ -559,13 +564,81 @@ jobs:
 
 
 
+  smoke-deb:
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: vesta-linux-deb
+      - name: Install, run and remove DEB
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ./*.deb
+          version=$(dpkg-query -W -f='${Version}' vesta)
+          test "$(vesta-cli --version)" = "vesta $version"
+          test "$(vesta --version)" = "vesta $version"
+          vesta-cli mcp --help >/dev/null
+          vesta-cli transcribe run --help >/dev/null
+          sudo apt-get purge -y vesta
+          test ! -e /usr/bin/vesta-cli
+          test ! -e /usr/bin/vesta
+          test ! -e /usr/lib/vesta/libvesta-whisper.so
+
+  smoke-windows:
+    needs: build-windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: packages-windows-x64-nsis
+          path: installer
+      - name: Install NSIS, run both executables and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'vesta-test'
+          $setup = Get-Item installer/*-setup.exe
+          $p = Start-Process $setup.FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup failed: $($p.ExitCode)" }
+          $app = Start-Process "$dir/vesta.exe" -ArgumentList '--version' -Wait -PassThru
+          if ($app.ExitCode -ne 0) { throw 'Desktop startup failed' }
+          & "$dir/vesta-cli.exe" mcp --help
+          if ($LASTEXITCODE -ne 0) { throw 'CLI startup failed' }
+          $remove = Start-Process "$dir/uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path "$dir/vesta-cli.exe")) { throw 'Removal failed' }
+      - uses: actions/download-artifact@v7
+        if: needs.build-windows.outputs.bundles == 'nsis,msi'
+        with:
+          name: packages-windows-x64-msi
+          path: installer
+      - name: Install and remove MSI
+        if: needs.build-windows.outputs.bundles == 'nsis,msi'
+        shell: pwsh
+        run: |
+          $msi = (Get-Item installer/*.msi).FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'vesta-msi'
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart INSTALLDIR=`"$dir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "MSI installation failed: $($p.ExitCode)" }
+          & "$dir/vesta-cli.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw 'CLI startup failed' }
+          $p = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path "$dir/vesta-cli.exe")) { throw 'MSI removal failed' }
+
   # ===========================================================
   # GitHub Release
   # ===========================================================
   release:
     name: Create Release
-    needs: [build-linux, build-linux-arch, build-linux-flatpak, build-windows]
-    if: ${{ always() && (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) && needs.build-linux.result == 'success' && needs.build-linux-arch.result == 'success' && needs.build-linux-flatpak.result == 'success' && needs.build-windows.result == 'success' }}
+    needs: [build-linux, build-linux-arch, build-linux-flatpak, build-windows, smoke-deb, smoke-windows]
+    if: ${{ always() && (inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) && needs.build-linux.result == 'success' && needs.build-linux-arch.result == 'success' && needs.build-linux-flatpak.result == 'success' && needs.build-windows.result == 'success' && needs.smoke-deb.result == 'success' && needs.smoke-windows.result == 'success' }}
     # Keep the current image when ubuntu-latest migrates to Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -597,6 +670,11 @@ jobs:
 
       - name: Display artifact structure
         run: ls -R artifacts
+
+      - name: Generate source SBOM
+        env:
+          RUSTC_WRAPPER: ""
+        run: python3 build-scripts/generate_sbom.py release/vesta.cdx.json
 
       - name: Prepare release files
         run: |

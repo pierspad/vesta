@@ -35,7 +35,7 @@ ffmpeg-sidecar.workspace = true
 sysinfo = "0.39"
 reqwest = { workspace = true }
 sha2.workspace = true
-chrono.workspace = true
+time.workspace = true
 flate2 = "1.1"
 tar = "0.4"
 zip.workspace = true

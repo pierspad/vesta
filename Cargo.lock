@@ -6288,7 +6288,6 @@ version = "1.6.1"
 dependencies = [
  "anyhow",
  "axum",
- "chrono",
  "dirs",
  "ffmpeg-sidecar",
  "flate2",
@@ -6307,6 +6306,7 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-opener",
  "tempfile",
+ "time",
  "tokio",
  "tokio-util",
  "tower",

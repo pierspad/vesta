@@ -106,7 +106,7 @@ def main():
     release_job = build[release_job_start:]
     require("inputs.release_tag != '' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))"
             in release_job, 'a manual run without a release tag must never publish')
-    required_builds = ('build-linux', 'build-linux-arch', 'build-linux-flatpak', 'build-windows')
+    required_builds = ('build-linux', 'build-linux-arch', 'build-linux-flatpak', 'build-windows', 'smoke-deb', 'smoke-windows')
     for job in required_builds:
         require(f"needs.{job}.result == 'success'" in release_job,
                 f'release publishing must require successful {job}')
@@ -158,7 +158,8 @@ def main():
     )
     require(release_cli_conf.get('bundle', {}).get('externalBin') == ['binaries/vesta-cli'],
             'tauri.release-cli.conf.json must declare binaries/vesta-cli as externalBin')
-    require('tauri.release-cli.conf.json' in build and 'vesta-cli-x86_64-unknown-linux-gnu' in build
+    windows_script = (ROOT / 'build-scripts/build_windows.ps1').read_text()
+    require('tauri.release-cli.conf.json' in windows_script and 'vesta-cli-x86_64-unknown-linux-gnu' in build
             and 'vesta-cli-${{ matrix.target }}.exe' in build
             and 'tauri.shared-whisper.conf.json' in build,
             'build.yml must bundle vesta-cli in Linux and Windows installers')
@@ -185,6 +186,23 @@ def main():
             and 'vesta-cli.exe' in arm64,
             'build-arm64.yml must bundle and smoke-check vesta-cli in Windows ARM64 and macOS ARM64 installers')
 
+    require('needs: build-macos-arm64' in arm64 and 'smoke-macos:' in arm64
+            and 'ditto "$mount_point"/*.app' in arm64
+            and 'xcrun notarytool submit' in arm64 and 'xcrun stapler validate' in arm64
+            and 'spctl --assess' in arm64, 'macOS verification must run on a separate runner')
+    for workflow in (build, arm64):
+        require('build_windows.ps1 -Target' in workflow and 'vars.VESTA_SIGN_WINDOWS' in workflow,
+                'Windows release targets must share the signing path')
+        for line in workflow.splitlines():
+            if 'secrets.APPLE_' in line or 'secrets.WINDOWS_' in line:
+                require('vars.VESTA_SIGN_' in line and "inputs.release_tag != ''" in line,
+                        'Preview builds cannot receive signing credentials')
+    require('Get-AuthenticodeSignature' in windows_script and 'TimeStamperCertificate' in windows_script
+            and 'Remove-Item $identity.PSPath -DeleteKey' in windows_script,
+            'Signed Windows releases require timestamp checks and key cleanup')
+    sbom = release_job.find('generate_sbom.py release/vesta.cdx.json')
+    require(0 <= sbom < release_job.find('sha256sum -- * > SHA256SUMS.txt'),
+            'The SBOM must be present before release checksums are generated')
     check_shell_behavior(build, arm64)
     print('Release workflow safety checks passed (including executable shell fixtures).')
 

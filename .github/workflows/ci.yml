@@ -69,7 +69,7 @@ jobs:
       - name: Install pinned advisory checker
         run: cargo install cargo-audit --locked --version 0.22.2
       - name: Audit locked Rust dependencies
-        run: cargo audit
+        run: python3 build-scripts/audit_rust.py
       - name: Audit locked frontend dependencies
         working-directory: apps/vesta-gui
         run: npm audit

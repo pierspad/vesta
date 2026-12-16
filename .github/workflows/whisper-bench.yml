@@ -20,8 +20,7 @@ name: whisper-bench
 #     downloads only the worker it needs from this release (see
 #     apps/whisper-bench/src-tauri/src/workers.rs) instead of bundling all of
 #     them.
-#   - `zip-sample` job: packages the test clip already checked into the repo
-#     (Test_Subs/fixtures/detour) as downloadable sample media for the app.
+#   - `zip-sample` generates synthetic speech and original reference subtitles.
 #
 # CUDA and ROCm remain opt-in for manual runs (heavy toolchains, slow builds);
 # SYCL (Intel oneAPI) is the same and the most experimental of the three.
@@ -34,7 +33,7 @@ on:
       - "build-scripts/check_vulkan_rte.py"
       - "cli/vesta-transcribe-cli/**"
       - "lib/vesta-transcribe/**"
-      - "Test_Subs/fixtures/detour/**"
+      - "build-scripts/generate_whisper_sample.py"
       - ".github/workflows/whisper-bench.yml"
   workflow_dispatch:
     inputs:
@@ -303,8 +302,6 @@ jobs:
 
   # ===========================================================
   # Sample media downloadable from the app ("Use bundled sample episode"):
-  # reuses the clip already committed for the Detour golden suite instead of
-  # adding new unverified media.
   # ===========================================================
   zip-sample:
     name: Package sample media
@@ -315,10 +312,9 @@ jobs:
       - name: Zip sample episode + reference SRTs
         run: |
           mkdir -p dist-out
-          zip -j dist-out/whisper-bench-sample.zip \
-            Test_Subs/fixtures/detour/detour_clip_90s.mp4 \
-            Test_Subs/fixtures/detour/detour_clip_90s_en.srt \
-            Test_Subs/fixtures/detour/detour_clip_90s_it.srt
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng ffmpeg
+          python3 build-scripts/generate_whisper_sample.py
       - uses: actions/upload-artifact@v6
         with:
           name: whisper-bench-sample

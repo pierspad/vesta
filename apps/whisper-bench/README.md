@@ -40,7 +40,7 @@ The `whisper-bench` GitHub Actions workflow (Actions → whisper-bench → Run w
 
 - `launcher`: Builds Linux and Windows binaries with CPU + Vulkan enabled.
 - `worker`: Builds `vesta-transcribe-cli` with `--features cuda|rocm|sycl` as opt-in choices from manual workflow dispatch checkboxes (due to large toolchains and slow compile times), running with `continue-on-error`. These backends are only compiled in CI (GitHub runners lack physical GPUs) and not tested against real hardware.
-- `zip-sample`: Packages the test clip in `Test_Subs/fixtures/detour` into an in-app downloadable sample.
+- `zip-sample` generates 90 seconds of synthetic English speech with original English and Italian subtitles using espeak-ng and FFmpeg. Legacy filenames preserve compatibility. Do not compare scores with the earlier film sample.
 
 All assets are uploaded to the rolling `whisper-bench-latest` prerelease tag, which the launcher references at runtime to resolve worker and sample URLs.
 

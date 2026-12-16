@@ -174,7 +174,7 @@ CI runs a dedicated `security` job against both checked-in lockfiles:
 
 ```bash
 cargo install cargo-audit --locked --version 0.22.2
-cargo audit
+python3 build-scripts/audit_rust.py
 (cd apps/vesta-gui && npm audit)
 ```
 

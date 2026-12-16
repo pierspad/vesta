@@ -221,7 +221,10 @@ jobs:
           NO_STRIP: true
           GGML_NATIVE: "OFF"
           GGML_CCACHE: "OFF"
-        run: npx tauri build --target aarch64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.release-cli.conf.json -- --locked
+          SIGN_RELEASE: ${{ vars.VESTA_SIGN_WINDOWS == 'true' && inputs.release_tag != '' }}
+          WINDOWS_CERTIFICATE: ${{ vars.VESTA_SIGN_WINDOWS == 'true' && inputs.release_tag != '' && secrets.WINDOWS_CERTIFICATE || '' }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ vars.VESTA_SIGN_WINDOWS == 'true' && inputs.release_tag != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+        run: ../../build-scripts/build_windows.ps1 -Target 'aarch64-pc-windows-msvc' -Bundles 'nsis'
 
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v6
@@ -330,7 +333,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -404,26 +407,31 @@ jobs:
       - name: Build Tauri app
         working-directory: ${{ env.TAURI_APP_DIR }}
         env:
-          APPLE_SIGNING_IDENTITY: '-'
+          SIGN_RELEASE: ${{ vars.VESTA_SIGN_MACOS == 'true' && inputs.release_tag != '' }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.VESTA_SIGN_MACOS == 'true' && inputs.release_tag != '' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_CERTIFICATE: ${{ vars.VESTA_SIGN_MACOS == 'true' && inputs.release_tag != '' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ vars.VESTA_SIGN_MACOS == 'true' && inputs.release_tag != '' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ vars.VESTA_SIGN_MACOS == 'true' && inputs.release_tag != '' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ vars.VESTA_SIGN_MACOS == 'true' && inputs.release_tag != '' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ vars.VESTA_SIGN_MACOS == 'true' && inputs.release_tag != '' && secrets.APPLE_TEAM_ID || '' }}
           GGML_NATIVE: "OFF"
-        run: npx tauri build --target aarch64-apple-darwin --bundles dmg --config src-tauri/tauri.release-cli.conf.json -- --locked
-
-      - name: Verify macOS disk image and app
-        shell: bash
         run: |
           set -euo pipefail
-          bundle=target/aarch64-apple-darwin/release/bundle
-          mount_point=$(mktemp -d)
-          hdiutil attach "$bundle"/dmg/*.dmg -readonly -nobrowse -mountpoint "$mount_point"
-          trap 'hdiutil detach "$mount_point"; rmdir "$mount_point"' EXIT
-          app=("$mount_point"/*.app)
-          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${app[0]}/Contents/Info.plist")
-          lipo "${app[0]}/Contents/MacOS/$executable" -verify_arch arm64
-          codesign --verify --deep --strict "${app[0]}"
-          "${app[0]}/Contents/MacOS/$executable" --version
-          lipo "${app[0]}/Contents/MacOS/vesta-cli" -verify_arch arm64
-          "${app[0]}/Contents/MacOS/vesta-cli" --version
-          "${app[0]}/Contents/MacOS/vesta-cli" mcp --help >/dev/null
+          if [[ "$SIGN_RELEASE" == true ]]; then
+            for key in APPLE_SIGNING_IDENTITY APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+              [[ -n "${!key}" ]] || { echo "Missing $key"; exit 1; }
+            done
+          else
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+            export APPLE_SIGNING_IDENTITY=-
+          fi
+          npx tauri build --target aarch64-apple-darwin --bundles dmg --config src-tauri/tauri.release-cli.conf.json -- --locked
+          if [[ "$SIGN_RELEASE" == true ]]; then
+            images=(../../target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
+            xcrun notarytool submit "${images[0]}" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            xcrun stapler staple "${images[0]}"
+            xcrun stapler validate "${images[0]}"
+          fi
 
       - name: Upload macOS disk image
         uses: actions/upload-artifact@v6
@@ -432,6 +440,39 @@ jobs:
           path: target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
           compression-level: 0
+
+  smoke-macos:
+    needs: build-macos-arm64
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: packages-macos-arm64
+          path: target/aarch64-apple-darwin/release/bundle/dmg
+      - name: Verify macOS disk image and app
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle=target/aarch64-apple-darwin/release/bundle
+          mount_point=$(mktemp -d)
+          hdiutil attach "$bundle"/dmg/*.dmg -readonly -nobrowse -mountpoint "$mount_point"
+          trap 'hdiutil detach "$mount_point"; rmdir "$mount_point"' EXIT
+          ditto "$mount_point"/*.app "$RUNNER_TEMP/Vesta.app"
+          app=("$RUNNER_TEMP/Vesta.app")
+          if [[ "${{ vars.VESTA_SIGN_MACOS == 'true' && inputs.release_tag != '' }}" == true ]]; then
+            xcrun stapler validate "${app[0]}"
+            spctl --assess --type execute "${app[0]}"
+          fi
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${app[0]}/Contents/Info.plist")
+          lipo "${app[0]}/Contents/MacOS/$executable" -verify_arch arm64
+          codesign --verify --deep --strict "${app[0]}"
+          "${app[0]}/Contents/MacOS/$executable" --version
+          lipo "${app[0]}/Contents/MacOS/vesta-cli" -verify_arch arm64
+          "${app[0]}/Contents/MacOS/vesta-cli" --version
+          "${app[0]}/Contents/MacOS/vesta-cli" mcp --help >/dev/null
 
       - name: Attach macOS ARM64 disk image to release
         if: ${{ inputs.release_tag != '' }}
