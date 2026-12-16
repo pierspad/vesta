@@ -606,6 +606,7 @@ jobs:
             -o -name "*.exe" -o -name "*.msi" -o -name "*.dmg" \
             -o -name "*.pkg.tar.zst" -o -name "*.flatpak" \
           \) -exec cp {} release/ \;
+          (cd release && sha256sum -- * > SHA256SUMS.txt)
           echo "=== Release files ==="
           ls -lh release/
 

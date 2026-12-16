@@ -303,6 +303,11 @@ jobs:
             echo "::error::Release $RELEASE_TAG does not exist yet; refusing to attach partial asset."
             exit 1
           fi
+          sums=SHA256SUMS-windows-arm64.txt
+          for file in "${files[@]}"; do
+            (cd "$(dirname "$file")" && sha256sum "$(basename "$file")")
+          done > "$sums"
+          files+=("$sums")
           for i in {1..5}; do
             echo "Upload attempt $i of 5..."
             if gh release upload "$RELEASE_TAG" "${files[@]}" --clobber; then
@@ -446,6 +451,11 @@ jobs:
             echo "::error::Release $RELEASE_TAG does not exist yet; refusing to attach partial asset."
             exit 1
           fi
+          sums=SHA256SUMS-macos-arm64.txt
+          for file in "${files[@]}"; do
+            (cd "$(dirname "$file")" && shasum -a 256 "$(basename "$file")")
+          done > "$sums"
+          files+=("$sums")
           for i in {1..5}; do
             echo "Upload attempt $i of 5..."
             if gh release upload "$RELEASE_TAG" "${files[@]}" --clobber; then

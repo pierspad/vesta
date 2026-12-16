@@ -47,3 +47,8 @@ Update the English catalog and all 15 supported locales when changing interface
 copy. Preserve interpolation tokens and run `npm run check:i18n` in
 `apps/vesta-gui/` (or `bash build-scripts/check-i18n.sh` from the repository
 root). Product names and formats can remain untranslated.
+
+## Community
+
+See the [roadmap](docs/ROADMAP.md) and [code of conduct](CODE_OF_CONDUCT.md).
+Report security issues through the [private contact instructions](SECURITY.md).

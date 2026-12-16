@@ -46,8 +46,13 @@ def check_shell_behavior(build, arm64):
             (package / name).touch()
         subprocess.run(['bash', '-c', collect], cwd=root, check=True, capture_output=True)
         require({path.name for path in (root / 'release').iterdir()} ==
-                {path.name for path in artifacts.iterdir()},
+                {path.name for path in artifacts.iterdir()} | {'SHA256SUMS.txt'},
                 'release must collect Linux, Windows, Arch, and Flatpak installers')
+
+        subprocess.run(['sha256sum', '-c', 'SHA256SUMS.txt'], cwd=root / 'release',
+                       check=True, capture_output=True)
+        for platform in ('windows', 'macos'):
+            require(f'SHA256SUMS-{platform}-arm64.txt' in arm64, 'missing ARM checksum list')
 
         env = {**os.environ, 'GITHUB_REPOSITORY': 'vesta-learning/vesta'}
         for tag, succeeds in [('v0.29.1', True), ('v0.29.0', False)]:
