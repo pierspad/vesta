@@ -341,7 +341,17 @@ fn main() {
     add_link_search_path(&out.join("build")).unwrap();
 
     println!("cargo:rustc-link-search=native={}", destination.display());
-    if cfg!(feature = "intel-sycl") {
+    println!("cargo:rerun-if-env-changed=VESTA_SHARED_WHISPER");
+    let shared = env::var("VESTA_SHARED_WHISPER").as_deref() == Ok("1");
+    if shared {
+        assert!(
+            env::var("HOST").as_deref() == Ok(target.as_str())
+                && target == "x86_64-unknown-linux-gnu"
+                && cfg!(feature = "vulkan"),
+            "VESTA_SHARED_WHISPER requires a native Linux x86_64 Vulkan build"
+        );
+        build_vesta_backend(&destination);
+    } else if cfg!(feature = "intel-sycl") {
         println!("cargo:rustc-link-lib=whisper");
         println!("cargo:rustc-link-lib=ggml");
         println!("cargo:rustc-link-lib=ggml-base");
@@ -355,7 +365,7 @@ fn main() {
     if cfg!(target_os = "macos") || cfg!(feature = "openblas") {
         println!("cargo:rustc-link-lib=static=ggml-blas");
     }
-    if cfg!(feature = "vulkan") {
+    if !shared && cfg!(feature = "vulkan") {
         if cfg!(feature = "intel-sycl") {
             println!("cargo:rustc-link-lib=ggml-vulkan");
         } else {
@@ -392,6 +402,51 @@ fn main() {
 
     // for whatever reason this file is generated during build and triggers cargo complaining
     _ = std::fs::remove_file("bindings/javascript/package.json");
+}
+
+// Keep the GGML backend registry, CPU fallback and Vulkan shaders together.
+// Use the exact PIC archives produced above, never a system GGML installation.
+fn build_vesta_backend(out: &std::path::Path) {
+    let lib = ["lib", "lib64"]
+        .map(|dir| out.join(dir))
+        .into_iter()
+        .find(|dir| dir.join("libwhisper.a").is_file())
+        .expect("Missing installed Whisper archive");
+    let exports = out.join("vesta-whisper.map");
+    std::fs::write(
+        &exports,
+        "VESTA_1 { global: whisper_*; ggml_*; local: *; };\n",
+    )
+    .expect("Cannot write the Whisper symbol map");
+    let status = std::process::Command::new("c++")
+        .args([
+            "-shared",
+            "-pthread",
+            "-Wl,-z,defs,-z,relro,-z,now,-s,--gc-sections",
+            "-Wl,-soname,libvesta-whisper.so",
+        ])
+        .arg(format!("-Wl,--version-script={}", exports.display()))
+        .arg("-Wl,--whole-archive")
+        .arg(lib.join("libwhisper.a"))
+        .arg("-Wl,--no-whole-archive,--start-group")
+        .args(
+            [
+                "libggml.a",
+                "libggml-base.a",
+                "libggml-cpu.a",
+                "libggml-vulkan.a",
+            ]
+            .map(|file| lib.join(file)),
+        )
+        .args(["-Wl,--end-group", "-lvulkan", "-o"])
+        .arg(out.join("libvesta-whisper.so"))
+        .status()
+        .expect("Cannot invoke the C++ linker");
+    assert!(
+        status.success(),
+        "Failed to link the shared Whisper backend"
+    );
+    println!("cargo:rustc-link-lib=dylib=vesta-whisper");
 }
 
 // From https://github.com/alexcrichton/cc-rs/blob/fba7feded71ee4f63cfe885673ead6d7b4f2f454/src/lib.rs#L2462

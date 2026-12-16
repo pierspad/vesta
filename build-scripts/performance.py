@@ -76,8 +76,17 @@ def shader_bytes(modules):
 
 def binaries(base):
     items, modules = {}, {}
-    for name in ('vesta', 'vesta-cli', 'vesta-flashcards'):
-        path = base / name
+    paths = [base / name for name in ('vesta', 'vesta-cli', 'vesta-flashcards')]
+    backend = 'libvesta-whisper.so'
+    linked = any(path.is_file() and f'[{backend}]' in subprocess.check_output(
+        ['readelf', '-d', path], text=True) for path in paths[:2])
+    if linked:
+        library = base.parent / 'lib' / 'vesta' / backend
+        if not library.is_file():
+            raise FileNotFoundError(library)
+        paths.append(library)
+    for path in paths:
+        name = path.name
         if path.is_file():
             with path.open('rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
                 modules[name] = shader_sizes(data)
@@ -220,6 +229,9 @@ def markdown(report):
         sections = item['sections']
         lines.append(f'| {name} | {item["bytes"]/2**20:.2f} | {sections.get(".text",0)/2**20:.2f} | '
                      f'{sections.get(".rodata",0)/2**20:.2f} | {item["spirv_bytes"]/2**20:.2f} |')
+    installed = sum(item['bytes'] for name, item in report['binaries'].items()
+                    if name in ('vesta', 'vesta-cli', 'libvesta-whisper.so'))
+    lines += ['', f'Desktop, CLI and private backend: {installed/2**20:.2f} MiB in total.']
     lines += ['', f'Identical SPIR-V in desktop and CLI: {report["shared_spirv_bytes"]/2**20:.2f} MiB per binary.']
     lines += ['', '| Workload | Median ms | Peak RSS MiB | Units/s | CER | WER |',
               '|---|---:|---:|---:|---:|---:|']

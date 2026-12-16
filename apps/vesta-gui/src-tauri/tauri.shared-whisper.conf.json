@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/vesta-cli"],
+    "resources": { "../../../target/lib/vesta/libvesta-whisper.so": "libvesta-whisper.so" }
+  }
+}

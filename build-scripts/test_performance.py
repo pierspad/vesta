@@ -1,11 +1,34 @@
 import copy
 import struct
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import performance as perf
 
 
 class PerformanceTests(unittest.TestCase):
+    @patch.object(perf.subprocess, 'check_output')
+    def test_shared_backend_counted_once_only_when_linked(self, output):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / 'bin'
+            base.mkdir()
+            for name in ('vesta', 'vesta-cli'):
+                (base / name).write_bytes(b'executable')
+            library = base.parent / 'lib/vesta/libvesta-whisper.so'
+            output.return_value = '[libvesta-whisper.so]'
+            with self.assertRaises(FileNotFoundError):
+                perf.binaries(base)
+            library.parent.mkdir(parents=True)
+            library.write_bytes(struct.pack('<6I', 0x07230203, 0x10500, 0, 1, 0, 0x10038))
+            items, duplicate = perf.binaries(base)
+            self.assertEqual(len(items), 3)
+            self.assertEqual(items[library.name]['spirv_bytes'], 24)
+            self.assertEqual(duplicate, 0)
+            output.return_value = ''
+            self.assertNotIn(library.name, perf.binaries(base)[0])
+
     def test_ocr_metrics(self):
         text = '\n\n'.join(f'{i}\n00:00:00,000 --> 00:00:01,000\n{s}!'
                            for i, s in enumerate(perf.LINES))

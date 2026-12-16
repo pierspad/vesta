@@ -238,6 +238,16 @@ from the actual DEB and synthetic media. It uploads `vesta-performance-linux`
 with JSON samples and Markdown. Windows builds report executable and installer
 sizes per architecture. No user media, secrets or local paths enter the reports.
 
+Linux x86_64 DEB and RPM builds use one private Whisper/GGML Vulkan
+library. Run `bash build-scripts/build_shared_cli.sh` first, stage the CLI
+sidecar as in the release workflow and build Tauri with
+`VESTA_SHARED_WHISPER=1`, feature `vulkan` and `tauri.shared-whisper.conf.json`.
+Both executables resolve `../lib/vesta/libvesta-whisper.so` relative to their
+own directory. Keep these files together when repackaging (including Flatpak).
+Run `bash build-scripts/check_shared_whisper.sh unpacked/usr` after extraction.
+The performance report includes the linked library once. Standalone Cargo
+builds retain static Whisper linkage by default.
+
 Reproduce on Linux with FFmpeg (libass, libx264), DejaVu Sans and binutils:
 
 ```bash

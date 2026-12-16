@@ -155,8 +155,18 @@ def main():
             'tauri.release-cli.conf.json must declare binaries/vesta-cli as externalBin')
     require('tauri.release-cli.conf.json' in build and 'vesta-cli-x86_64-unknown-linux-gnu' in build
             and 'vesta-cli-${{ matrix.target }}.exe' in build
-            and 'externalBin: ["binaries/vesta-cli"]' in build,
+            and 'tauri.shared-whisper.conf.json' in build,
             'build.yml must bundle vesta-cli in Linux and Windows installers')
+    shared = json.loads((ROOT / 'apps/vesta-gui/src-tauri/tauri.shared-whisper.conf.json').read_text())['bundle']
+    require(shared['externalBin'] == ['binaries/vesta-cli']
+            and shared['resources']['../../../target/lib/vesta/libvesta-whisper.so'] == 'libvesta-whisper.so'
+            and 'bash build-scripts/build_shared_cli.sh' in build
+            and 'VESTA_SHARED_WHISPER: "1"' in build
+            and 'require("./src-tauri/tauri.shared-whisper.conf.json").bundle' in build
+            and 'check_shared_whisper.sh unpacked-rpm/usr' in build
+            and 'check_shared_whisper.sh unpacked-deb/usr' in build
+            and 'flatpak-files/libvesta-whisper.so /app/lib/vesta/libvesta-whisper.so' in flatpak_manifest,
+            'Linux release packages must carry and check one private Whisper backend')
     require('dpkg-deb -c ../../target/release/bundle/deb/*.deb | grep -q' not in build
             and 'DEB_CONTENTS=$(dpkg-deb -c ../../target/release/bundle/deb/*.deb)' in build
             and "grep -q 'usr/bin/vesta-cli' <<< \"$DEB_CONTENTS\"" in build,
