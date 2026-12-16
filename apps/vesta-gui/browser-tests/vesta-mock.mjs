@@ -519,6 +519,8 @@ mockIPC((command, args) => {
       if (window.sessionStorage.getItem("test-extensions")) {
         const manifest = { ...DEMO_PLUGIN_MANIFEST, id: "study-filter", permissions: ["flashcards:read"], extensions: [
           { type: "flashcards.filter", id: "contains", label: "Keep matching sentences" },
+          { type: "translate.panel", id: "glossary", label: "Glossary helper" },
+          { type: "transcribe.panel", id: "speech", label: "Speech helper" },
           { type: "synchronize.panel", id: "timing", label: "Timing help" },
         ] };
         return [{ ...manifest, manifest, sourceUrl: "local", installedAt: "2026-12-15", enabled: true, settings: {} }];

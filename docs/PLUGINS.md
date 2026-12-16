@@ -109,6 +109,8 @@ API v1 plugins may opt into host-defined positions in Expert mode. Installed plu
 | Type | Host position | Additional access |
 |---|---|---|
 | `flashcards.panel` | Flashcards, above Card Filters | UI only |
+| `translate.panel` | Translate, above options | UI only |
+| `transcribe.panel` | Transcribe, above options | UI only |
 | `synchronize.panel` | Synchronize, below sync status | UI only |
 | `flashcards.filter` | Flashcards, inside enabled Card Filters | Requires `flashcards:read` |
 
@@ -664,3 +666,22 @@ python3 docs/plugin-sdk/vesta_plugin.py test ./my-plugin
 3. Switch the install bar to **Local Folder** and select a plugin generated with the SDK, or choose **Repository URL** and paste `https://github.com/vesta-learning/subtitles-veplugin` for the first-party Subtitles example.
 4. Click **Install Plugin**, review the manifest and requested permissions, and click **Confirm & Install**.
 5. Click **Open** on the installed plugin card (or use the 2x2 action icons to update, view details, open settings, or uninstall).
+
+### Install the Python SDK locally
+
+From the repository root in an activated virtual environment:
+
+```bash
+python -m pip install ./docs/plugin-sdk
+vesta-plugin init demo
+vesta-plugin validate demo
+vesta-plugin test demo
+vesta-plugin package demo demo.zip
+```
+
+The package command validates the manifest without executing the plugin.
+By default it includes only the manifest, `main.py` and `vesta_plugin.py`.
+For a custom layout, list **all** other files explicitly with repeated
+`--file` arguments relative to the plugin directory. Use forward slashes.
+The manifest is always included. Existing ZIP files are never overwritten.
+Inspect the ZIP and test the extracted directory before distributing it.

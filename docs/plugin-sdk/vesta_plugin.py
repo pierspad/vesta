@@ -1065,12 +1065,23 @@ def validate_manifest(plugin_dir: str) -> List[str]:
     scopes = manifest.get("permissions", [])
     if isinstance(scopes, dict):
         scopes = scopes.get("scopes", [])
+    if not isinstance(scopes, list) or not all(isinstance(s, str) for s in scopes):
+        errors.append("Manifest permission scopes must be a list of strings")
+    else:
+        for scope in scopes:
+            if isinstance(manifest.get("permissions"), list) and scope.startswith(
+                ("sharedCredential:", "shared_credential:", "sharedCredentials:", "shared:")
+            ):
+                continue
+            if scope.strip().lower() not in ("flashcards:read", "network", "filesystem:downloads", "vesta:cli"):
+                errors.append("Unsupported permission scope")
+
     if not isinstance(extensions, list):
         errors.append("Manifest extensions must be a list")
     else:
         seen = set()
         for ext in extensions:
-            if not isinstance(ext, dict) or ext.get("type") not in ("flashcards.filter", "flashcards.panel", "synchronize.panel"):
+            if not isinstance(ext, dict) or ext.get("type") not in ("flashcards.filter", "flashcards.panel", "synchronize.panel", "translate.panel", "transcribe.panel"):
                 errors.append("Invalid extension type")
                 continue
             key, label = ext.get("id"), ext.get("label")
@@ -1086,9 +1097,16 @@ def validate_manifest(plugin_dir: str) -> List[str]:
                 errors.append("Flashcard filters require the flashcards:read scope")
 
     entry = manifest.get("entry")
-    if not isinstance(entry, dict) or not isinstance(entry.get("command"), list) or not entry["command"]:
+    def valid_command(cmd):
+        return isinstance(cmd, list) and bool(cmd) and all(isinstance(arg, str) for arg in cmd) and bool(cmd[0].strip())
+
+    if not isinstance(entry, dict) or not valid_command(entry.get("command")):
         errors.append("Manifest 'entry.command' must be a non-empty list of strings")
 
+    elif not isinstance(entry.get("os", {}), dict) or not all(
+        valid_command(cmd) for cmd in entry.get("os", {}).values()
+    ):
+        errors.append("Invalid OS-specific plugin command")
     return errors
 
 
@@ -1281,6 +1299,37 @@ if __name__ == "__main__":
             fh.write(main_py)
 
 
+def package_plugin(directory: str, output: str, files: List[str]) -> None:
+    """Pack a manifest and an explicit file list in stable order without running the plugin."""
+    from pathlib import Path
+    import zipfile
+
+    root = Path(directory).resolve(strict=True)
+    names = {"vesta-plugin.json", *files}
+    if not files:
+        names.update(("main.py", "vesta_plugin.py"))
+    for name in names:
+        parts = name.split("/")
+        if any(part in ("", ".", "..") for part in parts) or chr(92) in name or ":" in name:
+            raise ValueError(f"Expected a relative plugin path: {name}")
+        path = root
+        for part in parts:
+            path = path / part
+            if path.is_symlink():
+                raise ValueError(f"Symlinks cannot be packaged: {name}")
+        if not path.is_file() or root not in path.resolve().parents:
+            raise ValueError(f"Missing or external plugin file: {name}")
+    errors = validate_manifest(str(root))
+    if errors:
+        raise ValueError("; ".join(errors))
+    with zipfile.ZipFile(output, "x") as archive:
+        for name in sorted(names):
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, (root / name).read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+
+
 def _cli_main(argv: List[str]) -> int:
     import argparse
 
@@ -1302,7 +1351,17 @@ def _cli_main(argv: List[str]) -> int:
     p_test.add_argument("directory", nargs="?", default=".", help="Plugin directory (default: .)")
     p_test.add_argument("--screen", default="main", help="Screen name to render (default: main)")
 
+    package = sub.add_parser("package", help="Create a reproducible plugin ZIP")
+    package.add_argument("directory")
+    package.add_argument("output")
+    package.add_argument("--file", action="append", default=[], help="Relative file to include (repeatable)")
     args = parser.parse_args(argv)
+    if args.cmd == "package":
+        try:
+            package_plugin(args.directory, args.output, args.file)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        return 0
     if args.cmd == "init":
         scaffold_plugin(args.directory, plugin_id=args.id, name=args.name)
         print(f"Scaffolded plugin '{args.id}' in {args.directory}")
@@ -1326,5 +1385,9 @@ def _cli_main(argv: List[str]) -> int:
     return 1
 
 
+def main() -> int:
+    return _cli_main(sys.argv[1:])
+
+
 if __name__ == "__main__":
-    raise SystemExit(_cli_main(sys.argv[1:]))
+    raise SystemExit(main())

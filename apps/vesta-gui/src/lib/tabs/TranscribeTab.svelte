@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PluginSlot from "$lib/components/PluginSlot.svelte";
   import { localShortcutAction } from "$lib/utils/shortcuts";
   import { isInputActive } from "$lib/utils/keyboardFocus";
   import WorkflowWorkspace from "$lib/components/WorkflowWorkspace.svelte";
@@ -536,7 +537,8 @@
         />
       {/snippet}
       <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
-        <div class="min-w-0">
+        <div class="min-w-0 flex flex-col gap-4">
+          <PluginSlot point="transcribe.panel" {active} />
           <TranscribeOptionsPanel
             {active}
             {isTranscribing}

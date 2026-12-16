@@ -201,6 +201,8 @@ test("opt-in plugin screens extend Flashcards and Synchronize and pass filter va
   await page.reload();
   await page.evaluate(() => window.browserFixture.setPluginScreens({
     contains: { root: { type: "textInput", id: "term", label: "Required text", defaultValue: "" } },
+    glossary: { root: { type: "text", text: "Check vocabulary first" } },
+    speech: { root: { type: "text", text: "Check speech first" } },
     timing: { root: { type: "text", text: "Check timing first" } },
   }));
   await page.getByRole("button", { name: "Upload media" }).click();
@@ -221,6 +223,16 @@ test("opt-in plugin screens extend Flashcards and Synchronize and pass filter va
   await page.getByRole("button", {name: "Synchronize", exact:true}).click();
   await page.getByRole("switch", {name: /Timing help/}).click();
   await expect(page.getByText("Check timing first")).toBeVisible();
+  for (const [tab, title, text] of [
+    ["Translate", /Glossary helper/, "Check vocabulary first"],
+    ["Transcribe", /Speech helper/, "Check speech first"],
+  ]) {
+    await page.getByRole("button", { name: tab, exact: true }).click();
+    const extension = page.getByRole("switch", { name: title });
+    await expect(extension).not.toBeChecked();
+    await extension.click();
+    await expect(page.getByText(text)).toBeVisible();
+  }
 });
 
 test("uses MP3 in simple mode and restores the expert codec and bitrate", async ({page}) => {

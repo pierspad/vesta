@@ -225,6 +225,25 @@ vesta-cli refine inspect \\
             )
             self.assertEqual(res_test.returncode, 0, res_test.stderr)
 
+    def test_plugin_sdk_package(self):
+        import subprocess
+        import tempfile
+        import zipfile
+        sdk = [sys.executable, str(cdc.ROOT / "docs/plugin-sdk/vesta_plugin.py")]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run([*sdk, "init", tmp], check=True, capture_output=True)
+            (root / ".env").write_text("private")
+            for name in ("a.zip", "b.zip"):
+                subprocess.run([*sdk, "package", tmp, str(root/name)], check=True)
+            self.assertEqual((root/"a.zip").read_bytes(), (root/"b.zip").read_bytes())
+            with zipfile.ZipFile(root/"a.zip") as archive:
+                self.assertEqual(set(archive.namelist()), {"main.py", "vesta-plugin.json", "vesta_plugin.py"})
+            for args in (["a.zip"], ["c.zip", "--file", "../outside"]):
+                result = subprocess.run([*sdk, "package", tmp, *args], cwd=root, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((root/"c.zip").exists())
+
     def test_plugin_sdk_run_cli_request_and_json_parsing(self) -> None:
         import importlib.util
         import io

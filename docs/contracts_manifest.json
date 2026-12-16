@@ -604,7 +604,7 @@
       }
     },
     "plugin_sdk": {
-      "hash": "17e359438c815db6",
+      "hash": "397e514a4dec2ff3",
       "widget_types": [
         "button",
         "card",
@@ -690,6 +690,8 @@
         "Text": "2d3b3fa7350403e6",
         "TextArea": "f24d97b9470361cb",
         "TextInput": "c53dae0fc028974b",
+        "main": "4f53cda18c2baa0c",
+        "package_plugin": "03eb787c8d61ec03",
         "scaffold_plugin": "f3f0dc573707c3f0",
         "smoke_test_plugin": "2339aeb028da6f93",
         "validate_manifest": "cb195a58e0e991c5",

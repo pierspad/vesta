@@ -252,7 +252,11 @@ impl PluginManifest {
         for ext in &self.extensions {
             if !matches!(
                 ext.kind.as_str(),
-                "flashcards.filter" | "flashcards.panel" | "synchronize.panel"
+                "flashcards.filter"
+                    | "flashcards.panel"
+                    | "synchronize.panel"
+                    | "translate.panel"
+                    | "transcribe.panel"
             ) {
                 return Err(format!("Unsupported extension type '{}'", ext.kind));
             }

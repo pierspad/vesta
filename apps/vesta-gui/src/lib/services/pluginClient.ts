@@ -31,7 +31,7 @@ export type PluginPermissions =
     };
 
 export interface PluginExtension {
-  type: "flashcards.filter" | "flashcards.panel" | "synchronize.panel";
+  type: "flashcards.filter" | "flashcards.panel" | "synchronize.panel" | "translate.panel" | "transcribe.panel";
   id: string;
   label: string;
 }

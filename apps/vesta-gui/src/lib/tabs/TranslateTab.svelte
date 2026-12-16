@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PluginSlot from "$lib/components/PluginSlot.svelte";
   import { localShortcutAction } from "$lib/utils/shortcuts";
   import { isInputActive } from "$lib/utils/keyboardFocus";
   import { RequirementFeedback } from "$lib/utils/requirementFeedback.svelte";
@@ -588,6 +589,7 @@
         />
       {/snippet}
       <div class="flex flex-1 min-h-full flex-col gap-4">
+        <PluginSlot point="translate.panel" {active} />
         <TranslateOptionsPanel
           bind:targetLang
           bind:batchSize
