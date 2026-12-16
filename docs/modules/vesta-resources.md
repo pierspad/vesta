@@ -40,3 +40,15 @@ On Linux the cache reaper checks host `MemAvailable` every five seconds while
 a cache is populated. It releases idle models early below 5% of total RAM
 (capped at 512 MiB). Active users retain their models. This host signal does
 not measure GPU or container limits. Missing counters preserve TTL expiry.
+
+## Local Whisper admission
+
+Set `VESTA_RAM_MIB` and/or `VESTA_VRAM_MIB` to positive integer MiB
+before startup to limit simultaneous local transcription and auto-sync
+inference on any OS. Each process accounts for model file size plus a
+256 MiB workspace estimate, with decoded audio added to RAM. GPU jobs also
+reserve the model and workspace estimate in VRAM. A job larger than the
+budget runs alone in that pool. Missing, invalid or zero settings disable
+the respective budget. Waiting is cancellable. These estimates govern
+concurrency, not hard allocation limits. They exclude retained caches,
+other applications, OCR, and audio preparation before inference.

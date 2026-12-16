@@ -881,6 +881,22 @@ pub async fn run_auto_sync_with_cloud(
     } else {
         vesta_transcribe::transcribe::default_n_threads()
     };
+    let memory = if is_cloud {
+        None
+    } else {
+        Some(
+            vesta_resources::memory::reserve_whisper(
+                config.model_path.metadata()?.len(),
+                prepared_segments
+                    .iter()
+                    .map(|s| std::mem::size_of_val(s.audio_data.as_slice()) as u64)
+                    .sum(),
+                use_gpu,
+                cancel_token,
+            )
+            .await?,
+        )
+    };
     let inference = if is_cloud {
         None
     } else {
@@ -893,6 +909,7 @@ pub async fn run_auto_sync_with_cloud(
     let spawn_res = tokio::task::spawn_blocking(
         move || -> Result<(Vec<MatchCandidate>, usize, bool), String> {
             let _inference = inference;
+            let _memory = memory;
             let mut all_matches: Vec<MatchCandidate> = Vec::new();
 
             let mut whisper_state = if is_cloud {

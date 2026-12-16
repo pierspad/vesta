@@ -667,11 +667,19 @@ async fn transcribe_with_model_path_resolver(
     let cancel_clone = cancel_token.clone();
     let wav_path_buf = wav_path.to_path_buf();
 
+    let memory = vesta_resources::memory::reserve_whisper(
+        model_path.metadata()?.len(),
+        wav_path_buf.metadata()?.len().saturating_mul(2),
+        config.use_gpu && crate::gpu_supported(),
+        cancel_token,
+    )
+    .await?;
     let permit = vesta_resources::Pool::Inference
         .acquire(crate::transcribe::default_n_threads(), Some(cancel_token))
         .await?;
     let result = tokio::task::spawn_blocking(move || -> Result<TranscriptionOutcome> {
         let _permit = permit;
+        let _memory = memory;
         let audio_data = read_wav_to_f32(&wav_path_buf)?;
         run_local(
             &config_clone,

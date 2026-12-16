@@ -1,6 +1,6 @@
 # Using Vesta Rust libraries downstream
 
-Vesta's parser, download, APKG, extraction, OCR, translation, synchronization, autosync, flashcard, refinement, transcription, and AnkiConnect crates can be consumed independently of the desktop application. The integration smoke project under `build-scripts/library-smoke` is deliberately outside Cargo's workspace when the check runs: it creates a temporary Cargo project and points its dependencies at the library directories by absolute path.
+Vesta's plugin, resource, parser, download, APKG, extraction, OCR, translation, synchronization, autosync, flashcard, refinement, transcription, and AnkiConnect crates can be consumed independently of the desktop application. The integration smoke project under `build-scripts/library-smoke` is deliberately outside Cargo's workspace when the check runs: it creates a temporary Cargo project and points its dependencies at the library directories by absolute path.
 
 Run the downstream compile and API smoke check from any working directory:
 
@@ -14,7 +14,7 @@ Use `--offline` when all required crates are already cached:
 python3 /path/to/vesta/build-scripts/check_library_integration.py --offline
 ```
 
-The check resolves all 13 core and library crates, rejects Tauri/GTK/WebKit in the resolved dependency graph, confirms that no Whisper GPU backend is enabled (`vesta-transcribe`, `vesta-autosync`, `whisper-rs`, `whisper-rs-sys`), and compiles/runs a consumer binary locally without network requests, Anki, or FFmpeg.
+The check resolves all 14 core and library crates, rejects Tauri/GTK/WebKit in the resolved dependency graph, confirms that no Whisper GPU backend is enabled (`vesta-transcribe`, `vesta-autosync`, `whisper-rs`, `whisper-rs-sys`), and compiles/runs a consumer binary locally without network requests, Anki, or FFmpeg.
 
 The headless CPU CI job runs this command with `--individual`, which creates a separate temporary consumer and runs `cargo check` for each crate before the combined smoke project to catch dependency or feature assumptions hidden by feature unification.
 

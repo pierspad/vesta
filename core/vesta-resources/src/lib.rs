@@ -1,4 +1,5 @@
 //! Shared admission control and short-lived model reuse within a Vesta process.
+pub mod memory;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, SemaphorePermit};

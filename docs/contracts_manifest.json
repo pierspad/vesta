@@ -768,7 +768,7 @@
       ]
     },
     "rust_libraries": {
-      "hash": "dd17030215265385",
+      "hash": "b2293b083fd319ae",
       "crates": {
         "vesta-ankiconnect": {
           "path": "lib/vesta-ankiconnect",
@@ -929,11 +929,12 @@
         },
         "vesta-resources": {
           "path": "core/vesta-resources",
-          "symbol_count": 6,
+          "symbol_count": 9,
           "files": {
-            "src/lib.rs": "687ead6c71f67f27"
+            "src/lib.rs": "a87fdc331c62de9e",
+            "src/memory.rs": "9120b1d8ff21252a"
           },
-          "hash": "beed9e2a34a89cd8",
+          "hash": "93eebde09096cec8",
           "docs": [
             "core/vesta-resources/README.md",
             "docs/modules/vesta-resources.md",
