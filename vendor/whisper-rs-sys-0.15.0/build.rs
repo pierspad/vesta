@@ -105,6 +105,8 @@ fn main() {
 
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let whisper_root = out.join("whisper.cpp");
+    const RTE: &str = "ggml/src/ggml-vulkan/vulkan-shaders/rte.glsl";
+    println!("cargo:rerun-if-changed=whisper.cpp/{RTE}");
 
     if !whisper_root.exists() {
         std::fs::create_dir_all(&whisper_root).unwrap();
@@ -116,6 +118,10 @@ fn main() {
             )
         });
     } else {
+        sync_cached_file(
+            &PathBuf::from("whisper.cpp").join(RTE),
+            &whisper_root.join(RTE),
+        );
         // Keep vendored CMake patches synchronized when Cargo restores a cached OUT_DIR.
         sync_cached_file(
             std::path::Path::new("whisper.cpp/ggml/CMakeLists.txt"),

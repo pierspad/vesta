@@ -30,6 +30,8 @@ on:
     branches: [main]
     paths:
       - "apps/whisper-bench/**"
+      - "vendor/whisper-rs-sys-*/**"
+      - "build-scripts/check_vulkan_rte.py"
       - "cli/vesta-transcribe-cli/**"
       - "lib/vesta-transcribe/**"
       - "Test_Subs/fixtures/detour/**"
@@ -129,6 +131,9 @@ jobs:
           $sdk = Get-ChildItem "C:\VulkanSDK" -Directory | Sort-Object Name -Descending | Select-Object -First 1
           "VULKAN_SDK=$($sdk.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "$($sdk.FullName)\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Check Vulkan rounding mode includes
+        run: python build-scripts/check_vulkan_rte.py
 
       - name: Build launcher (cpu + vulkan)
         shell: bash
