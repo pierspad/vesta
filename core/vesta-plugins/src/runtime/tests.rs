@@ -1,5 +1,5 @@
 use super::*;
-use crate::plugins::manifest::{PluginEntry, PluginPermissions};
+use crate::manifest::{PluginEntry, PluginPermissions};
 
 static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -1326,4 +1326,41 @@ for line in sys.stdin:
             .contains_key("clean-eof-plugin"),
         "clean stdout EOF must remove process entry from runtime.processes"
     );
+}
+
+#[tokio::test]
+async fn cancelled_filter_interrupts_its_child_and_allows_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = PluginRuntimeManager::new();
+    let manifest = python_manifest(
+        "cancel-filter",
+        r#"
+import json,sys,time
+for line in sys.stdin:
+    msg=json.loads(line)
+    if msg["method"] == "flashcards.filter":
+        time.sleep(20)
+    print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":{}}),flush=True)
+"#,
+        vec!["flashcards:read"],
+    );
+    let settings = HashMap::new();
+    let launch = || runtime.ensure_running(&manifest, dir.path(), None, "en", &settings, true);
+    let first = launch().await.unwrap();
+    let job = PluginRuntimeManager::send_raw_request(
+        &first,
+        "flashcards.filter",
+        serde_json::json!({}),
+        Duration::from_secs(30),
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), job)
+            .await
+            .is_err()
+    );
+    assert!(!first.is_alive());
+    let second = launch().await.unwrap();
+    assert!(second.is_alive());
+    assert!(!Arc::ptr_eq(&first, &second));
+    runtime.stop_plugin(&manifest.id).await;
 }

@@ -162,3 +162,10 @@ cargo build --release -p vesta-cli -p vesta-mcp
 ```
 
 `vesta-mcp` (and `vesta-cli mcp`) exposes 24 stdio JSON-RPC tools (`get_configuration`, `inspect_subtitles`, `list_embedded_subtitles`, `extract_embedded_subtitle`, `preview_video_frame`, `preview_flashcards`, `generate_flashcards`, `batch_generate_flashcards`, `export_dueling_subtitles`, `merge_apkg`, `sync_subtitles`, `autosync_subtitles`, `inspect_deck`, `edit_deck_cards`, `refine_flashcards`, `ankiconnect`, `translate_subtitles`, `transcribe_media`, `ocr_subtitles`, `manage_local_models`, `get_job`, `cancel_job`, `list_plugins`, `call_plugin`). See [`MCP.md`](MCP.md).
+
+### Plugin host boundary
+
+`core/vesta-plugins` owns the desktop plugin subprocess runtime and the
+manifest and framing shared with MCP. The Tauri adapter handles native events
+and media access. Embedders can run without a window or GTK. See the
+[runtime guide](modules/vesta-plugins.md).

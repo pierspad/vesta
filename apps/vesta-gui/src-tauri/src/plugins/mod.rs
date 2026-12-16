@@ -578,7 +578,7 @@ impl PluginManager {
             .ensure_running(
                 &manifest,
                 &plugin_dir,
-                app_handle,
+                app_handle.map(runtime::host),
                 locale,
                 &settings,
                 expert_mode,
@@ -619,7 +619,7 @@ impl PluginManager {
             .ensure_running(
                 &manifest,
                 &plugin_dir,
-                app_handle,
+                app_handle.map(runtime::host),
                 locale,
                 &settings,
                 expert_mode,

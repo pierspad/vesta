@@ -1,5 +1,6 @@
 //! Desktop-independent Vesta plugin API v1.
 pub mod manifest;
+pub mod runtime;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 pub const MAX_PLUGIN_RPC_LINE_BYTES: usize = 4 * 1024 * 1024;

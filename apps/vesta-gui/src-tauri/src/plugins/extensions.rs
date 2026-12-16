@@ -85,7 +85,7 @@ impl PluginManager {
                 .ensure_running(
                     &manifest,
                     &self.plugins_dir().join(&plugin_id),
-                    app.clone(),
+                    app.clone().map(super::runtime::host),
                     &locale,
                     &settings,
                     true,
