@@ -4,7 +4,8 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 const subtitle = "/fixtures/Episode01.ja.srt";
 const video = "/fixtures/Episode01.mp4";
 const output = "/exports";
-const text = "Synthetic subtitle for the browser test";
+const demo = import.meta.env?.VITE_README_DEMO;
+const text = demo ? "The last train arrived at seven." : "Synthetic subtitle for the browser test";
 const calls = [];
 const preferences = {
   "vesta-first-run-setup-complete": "true",
@@ -181,7 +182,7 @@ mockIPC((command, args) => {
       window.__onMockResetInstallation?.();
       return null;
     case "get_app_info":
-      return { version: "0.34.0", name: "Vesta", license: "GPL-3.0-only" };
+      return { version: demo ?? "0.34.0", name: "Vesta", license: "GPL-3.0-only" };
     case "get_mcp_cli_info":
       return {
         command: "/usr/bin/vesta-cli",

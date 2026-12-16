@@ -18,6 +18,23 @@ Vesta is a desktop successor to subs2srs for language learners. Each subtitle be
 
 Deck generation, subtitle editing, local Whisper transcription, and PaddleOCR run locally without cloud APIs. Optional cloud providers support tiered failover, and the **AI Kill Switch** in the sidebar cuts off AI features immediately.
 
+[Flashcard workflow on pierspad.com](https://pierspad.com/en/projects/2026-09-24-vesta/)
+
+| Build flashcards | Extract subtitles | Annotate a deck |
+| :---: | :---: | :---: |
+| [![Flashcards with a selected episode](docs/screenshots/flashcards.webp)](docs/screenshots/flashcards.webp) | [![Subtitle tracks in a video](docs/screenshots/extract.webp)](docs/screenshots/extract.webp) | [![Editing notes on a card](docs/screenshots/annotate.webp)](docs/screenshots/annotate.webp) |
+
+<details>
+<summary>Refresh the screenshots</summary>
+
+Run `npm ci --prefix apps/vesta-gui` once. Install Chromium and the WebP tools
+(`cwebp`), then run `bash build-scripts/readme-screenshots.sh` from the repository root.
+Alternatively, install Playwright's browser with `npx playwright install chromium`
+from `apps/vesta-gui`. The script opens the Svelte interface using simulated
+desktop commands and demo files in a clean browser profile.
+
+</details>
+
 ## Get started
 
 [Download the latest release](https://github.com/vesta-learning/vesta/releases/latest) for **Windows** (x64 / ARM64), **macOS** (Apple silicon), or **Linux** (DEB, RPM, Arch, Flatpak). Branch build artifacts and installer tests are covered in [setup and installer testing](docs/SETUP_TESTING.md).
